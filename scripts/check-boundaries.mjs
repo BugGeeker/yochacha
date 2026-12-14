@@ -23,6 +23,7 @@ const publicFeatures = new Set([
   "media/variants.ts",
   "media/videoCaption.ts",
   "media/useReadingQuality.ts",
+  "media/useRetainedImages.ts",
   "media/ReadingImage.vue",
   "media/useReadingImage.ts",
   "media/useMediaVariants.ts",

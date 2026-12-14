@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRetainedImages } from "../media/useRetainedImages";
 import { locale } from "../../locale";
 import { useViewport } from "./useViewport";
 import { ArrowUp, ScanEye } from "@yochacha/ui";
@@ -21,6 +22,11 @@ const { near, visible, recentVideos, root, tail, times, sizes } = useViewport(
   () => emit("load"),
   (i, f) => emit("progress", i, f),
 );
+const { idle, remember } = useRetainedImages(
+  () => props.items,
+  () => near,
+  false,
+);
 </script>
 <template>
   <section class="reader" :aria-label="$t('连续阅读')" ref="root">
@@ -33,12 +39,14 @@ const { near, visible, recentVideos, root, tail, times, sizes } = useViewport(
         item,
         i,
         near.has(item.id),
+        idle.has(item.id),
         recentVideos.has(item.id),
         visible.has(item.id),
         covered,
         sizes.get(item.id),
       ]"
       :data-reading="item.id"
+      @load.capture="item.kind === 'image' && remember(item, $event)"
       :data-kind="item.kind"
     >
       <div
@@ -51,7 +59,9 @@ const { near, visible, recentVideos, root, tail, times, sizes } = useViewport(
         }"
       >
         <ReadingMedia
-          v-if="near.has(item.id) || recentVideos.has(item.id)"
+          v-if="
+            near.has(item.id) || idle.has(item.id) || recentVideos.has(item.id)
+          "
           :key="item.grant ?? item.id"
           :near="near.has(item.id)"
           :card="item"

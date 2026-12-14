@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRetainedImages } from "../media/useRetainedImages";
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from "vue";
 import { type Card } from "@yochacha/api-client";
 import ReadingImage from "../media/ReadingImage.vue";
@@ -66,10 +67,25 @@ const layout = computed(() => {
   });
   return { cards, end: Math.max(...levels) };
 });
+const nearby = computed<Set<string>>((previous) => {
+  const top = scroll.value - 500;
+  const bottom = scroll.value + height.value + 500;
+  const ids = new Set<string>();
+  for (const p of layout.value.cards) {
+    if (p.y + p.h > top && p.y < bottom) ids.add(p.c.id);
+  }
+  if (previous?.size === ids.size && [...ids].every((id) => previous.has(id)))
+    return previous;
+  return ids;
+});
+const { idle, remember } = useRetainedImages(
+  () => props.items,
+  () => nearby.value,
+  true,
+);
 const visible = computed(() =>
   layout.value.cards.filter(
-    (p) =>
-      p.y + p.h + 500 > scroll.value && p.y < scroll.value + height.value + 500,
+    (p) => nearby.value.has(p.c.id) || idle.has(p.c.id),
   ),
 );
 watch(
@@ -99,6 +115,7 @@ watch(
       >
         <ReadingImage
           v-if="listImageId(c) && broken.get(c.id) !== listImageId(c)"
+          @load="remember(c, $event)"
           @error="broken.set(c.id, listImageId(c)!)"
           :src="listImageUrl(c)"
           :style="

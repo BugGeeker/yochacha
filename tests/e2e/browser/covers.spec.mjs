@@ -64,6 +64,23 @@ test("封面选择与移动端回顶、刷新和历史位置", async ({ page }) 
     expect((await a(p)).cover).toBe(batch.items[1]);
     await button("窗边").click();
     await expect(page.locator(".reader article")).toHaveCount(30);
+    const verifyReturn = async (selector) => {
+      const first = page.locator(selector).first();
+      await expect
+        .poll(() => first.evaluate((img) => img.naturalWidth))
+        .toBeGreaterThan(0);
+      const node = await first.elementHandle();
+      const src = await first.getAttribute("src");
+      await move(2500);
+      await expect(first).not.toBeInViewport();
+      await move(0);
+      await expect(first).toBeInViewport();
+      expect(await first.evaluate((img, old) => img === old, node)).toBe(true);
+      await expect(first).toHaveAttribute("src", src);
+      await node.dispose();
+    };
+    await page.setViewportSize({ width: 390, height: 844 });
+    await verifyReturn(".reader article:first-child img");
     for (const [width, height] of [
       [320, 620],
       [390, 844],
@@ -153,6 +170,7 @@ test("封面选择与移动端回顶、刷新和历史位置", async ({ page }) 
     await expect(page).toHaveURL(/view=grid/);
     await expect(fill).toHaveCount(1);
     await expect(page.locator(".preview").first()).toBeVisible();
+    await verifyReturn(".tile:first-child img");
     await move(1720);
     await expect(page.locator(".toolbar")).toHaveClass(/collapsed/);
     await move(1600);

@@ -9,7 +9,7 @@ interface Entry {
   url?: string;
 }
 
-// 一次阅读独占。离屏后立即释放图片 URL，只保留限量的编码数据。
+// 一次阅读独占。最后一个节点卸载后释放图片 URL，只保留限量的编码数据。
 export class ReadingImages {
   private entries = new Map<string, Entry>();
   private retained = 0;
