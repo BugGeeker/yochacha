@@ -24,8 +24,13 @@
   touch-action: pan-y pinch-zoom;
   user-select: none;
 }
-.viewer-viewport.pannable {
-  touch-action: auto;
+html:has(.viewer[open]),
+.viewer[open],
+.viewer .frame {
+  overscroll-behavior-x: none;
+}
+.viewer .frame.zoom {
+  touch-action: pan-y pinch-zoom;
 }
 .viewer-track {
   position: relative;

@@ -11,12 +11,23 @@ export function usePendingCovers(cards: Ref<Card[]>, refresh: () => void) {
       ),
     (pending, _, cleanup) => {
       if (!pending) return;
-      const timers = [900, 3000, 8000].map((delay) =>
-        window.setTimeout(() => {
-          if (!document.hidden) refresh();
-        }, delay),
+      // A cold NAS may still be processing the first import after 8s.
+      let missed = false;
+      function check() {
+        missed = document.hidden;
+        if (!missed) refresh();
+      }
+      function resume() {
+        if (missed && !document.hidden) check();
+      }
+      document.addEventListener("visibilitychange", resume);
+      const timers = [900, 3000, 8000, 18000, 38000].map((delay) =>
+        window.setTimeout(check, delay),
       );
-      cleanup(() => timers.forEach((t) => clearTimeout(t)));
+      cleanup(() => {
+        document.removeEventListener("visibilitychange", resume);
+        timers.forEach((t) => clearTimeout(t));
+      });
     },
     { immediate: true },
   );

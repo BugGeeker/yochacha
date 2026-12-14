@@ -245,7 +245,6 @@ onBeforeUnmount(() => {
     </header>
     <div
       class="viewer-viewport"
-      :class="{ pannable: zoom }"
       @touchstart.passive="start"
       @touchmove="drag"
       @touchend="end"

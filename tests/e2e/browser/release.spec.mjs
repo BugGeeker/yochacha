@@ -114,7 +114,9 @@ test("首次登录缩略图自动重试并保留无障碍名称", async ({ page 
     await a("sessions", login);
     const id = await importFile(a, fixture(), "sample.png", "");
     await expect
-      .poll(async () => (await a("gallery")).items[0].thumbnail)
+      .poll(async () => (await a("gallery")).items[0].thumbnail, {
+        timeout: 50000,
+      })
       .toBeTruthy();
     let count = 0;
     await page.route("**/assets/" + id + "/variants/**", (route) =>
@@ -151,7 +153,9 @@ test("作品集首屏预加载，浏览器缓存命中仍须通过权限检查",
     const id = await importFile(a, fixture(), "preview.png", "new:album");
     const collection = "collections/" + (await a("collections")).items[0].id;
     await expect
-      .poll(async () => (await a(collection)).items[0].thumbnail)
+      .poll(async () => (await a(collection)).items[0].thumbnail, {
+        timeout: 50000,
+      })
       .toBeTruthy();
     const { thumbnail } = (await a(collection)).items[0];
     const url = s.base + "/api/assets/" + id + "/variants/" + thumbnail;
