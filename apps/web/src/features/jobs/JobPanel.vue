@@ -173,7 +173,7 @@ function update(action: () => Promise<unknown>) {
             >{{ $t("暂停处理") }}</Button
           >
         </template>
-        <p v-if="j.error">{{ j.error }}</p>
+        <p v-if="j.error">{{ $t(j.error) }}</p>
         <Button
           v-if="
             j.state === 'waiting' ||

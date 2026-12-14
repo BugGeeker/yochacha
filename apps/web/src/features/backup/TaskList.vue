@@ -41,7 +41,7 @@ const date = (time: number) =>
         "
         >{{ $t("保留至") }} {{ date(t.updated + (days ?? 7) * 86400) }}</small
       >
-      <small v-if="t.error" class="error">{{ t.error }}</small>
+      <small v-if="t.error" class="error">{{ $t(t.error) }}</small>
       <small v-if="t.kind === 'server' && t.phase === 'ready'"
         >{{ t.id }}.ycb</small
       >

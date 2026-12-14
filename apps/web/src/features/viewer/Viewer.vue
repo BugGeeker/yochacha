@@ -98,7 +98,9 @@ function adjacent(direction: -1 | 1) {
 }
 const previous = computed(() => adjacent(-1));
 const next = computed(() => adjacent(1));
-const slides = computed(() =>
+// Keep the incoming slide's decoded preview mounted until the original is ready.
+type Slide = { item: Card; position: number; posterId: Card["thumbnail"] };
+const slides = computed<Slide[]>((prior) =>
   [previous.value, props.index, next.value].flatMap((index, position) => {
     const item = props.items[index];
     return item
@@ -106,7 +108,9 @@ const slides = computed(() =>
           {
             item,
             position: position - 1,
-            posterId: preview(item, position - 1),
+            posterId:
+              prior?.find((slide) => slide.item.id === item.id)?.posterId ??
+              preview(item, position - 1),
           },
         ]
       : [];

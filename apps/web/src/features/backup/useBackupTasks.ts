@@ -4,6 +4,7 @@ import {
   type Backups,
 } from "@yochacha/api-client";
 import { onUnmounted, ref } from "vue";
+import { translate } from "../../locale";
 import { bytes, message } from "../../shared/format";
 export function useBackupTasks(token: () => string | undefined) {
   const ctrl = new AbortController();
@@ -35,9 +36,9 @@ export function useBackupTasks(token: () => string | undefined) {
           const speed = ((t.done - last.done) * 1000) / (time - last.time);
           rates.value[t.id] =
             bytes(speed) +
-            "/秒 · 约 " +
+            translate("/秒 · 约 ") +
             Math.ceil((t.total - t.done) / speed) +
-            " 秒";
+            translate(" 秒");
         }
         next.set(t.id, { done: t.done, phase: t.phase, time });
       }

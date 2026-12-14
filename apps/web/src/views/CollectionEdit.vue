@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { issueLabel } from "../shared/format";
+import { translate } from "../locale";
 import { usePendingCovers } from "../composables/usePendingCovers";
 import { readDrop } from "../features/imports/sources";
 
@@ -115,8 +117,8 @@ const summary = computed(() =>
   [
     draft.title,
     draft.creator,
-    draft.issue ? "第 " + draft.issue + " 期" : "",
-    items.value.length + " 项",
+    draft.issue ? issueLabel(draft.issue) : "",
+    items.value.length + translate(" 项"),
   ]
     .filter(Boolean)
     .join(" · "),

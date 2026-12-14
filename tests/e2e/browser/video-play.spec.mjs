@@ -157,6 +157,7 @@ test("连续阅读的触屏播放图标、缓冲和重试", async ({ page, brows
     await expect(caption).toHaveCSS("opacity", "1");
     await expect(poster).toHaveCSS("opacity", "1");
 
+    let failures = 0;
     let release;
     const held = new Promise((resolve) => {
       release = resolve;
@@ -164,10 +165,11 @@ test("连续阅读的触屏播放图标、缓冲和重试", async ({ page, brows
     await page.route(
       "**/assets/" + id + "/playback*",
       async (route) => {
+        failures++;
         await held;
         await route.fulfill({ status: 503, json: { message: "暂时不可用" } });
       },
-      { times: 1 },
+      { times: 4 },
     );
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(play).toHaveAttribute("data-state", "loading");
@@ -180,6 +182,7 @@ test("连续阅读的触屏播放图标、缓冲和重试", async ({ page, brows
     await expect(poster).toHaveCSS("transform", "none");
     release();
     await expect(play).toHaveAccessibleName("重试播放 " + title);
+    expect(failures).toBe(4);
     await expect(play).toHaveText("");
     await play.tap();
     await expect(play).toHaveAttribute("data-state", "playing");

@@ -24,7 +24,9 @@ const date = (time: number) =>
     </p>
     <small
       >{{ $t("恢复期间画廊暂停服务。账号密码和共享权限将回到快照时的状态。")
-      }}{{ setup ? "" : "现有数据保留在旧库，后续变更不会自动合并。" }}</small
+      }}{{
+        setup ? "" : $t("现有数据保留在旧库，后续变更不会自动合并。")
+      }}</small
     >
     <TextField :label="$t('快照中的管理员用户名')" v-model="admin" required />
     <TextField

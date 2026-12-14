@@ -1,5 +1,5 @@
 import { inject } from "vue";
-import type { Card } from "@yochacha/api-client";
+import { ApiError, type Card } from "@yochacha/api-client";
 import { readingImages } from "./readingImages";
 import { playback, type ImageQuality } from "./variants";
 
@@ -22,7 +22,12 @@ export function useMediaVariants() {
           refresh,
         ) ?? playback(card, signal, quality));
       } catch (error) {
-        if (signal.aborted || attempt >= delays.length) throw error;
+        const permanent =
+          error instanceof ApiError &&
+          error.status < 500 &&
+          ![408, 429].includes(error.status);
+        if (signal.aborted || permanent || attempt >= delays.length)
+          throw error;
         await new Promise<void>((resolve) => {
           const finish = () => {
             clearTimeout(timer);

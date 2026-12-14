@@ -5,6 +5,7 @@ import {
   uploadChunk,
   finishUpload,
 } from "@yochacha/api-client";
+import { translate } from "../../locale";
 import { bytes } from "../../shared/format";
 const chunk = 4 * 1024 * 1024;
 async function digest(data: ArrayBuffer) {
@@ -25,7 +26,7 @@ export function useBackupUpload(
     try {
       for (let start = 0; start < file.size; start += chunk) {
         signal.throwIfAborted();
-        hint.value = "正在识别文件 · " + bytes(file.size);
+        hint.value = translate("正在识别文件 · ") + bytes(file.size);
         hashes.push(
           await digest(await file.slice(start, start + chunk).arrayBuffer()),
         );
@@ -44,7 +45,7 @@ export function useBackupUpload(
       );
       if (t.chunkSize !== chunk) throw Error("请刷新页面后重试");
 
-      hint.value = "正在核对服务器已接收的分块";
+      hint.value = translate("正在核对服务器已接收的分块");
       const prior = await uploadStatus({ id: t.id, setupToken }, signal);
       const accepted = new Set(prior.accepted);
       let done = prior.done;
@@ -56,16 +57,16 @@ export function useBackupUpload(
           ((done - prior.done) * 1000) / Math.max(performance.now() - begin, 1);
         percent.value = Math.floor((done * 100) / file.size);
         hint.value =
-          "上传 " +
+          translate("上传 ") +
           bytes(done) +
           " / " +
           bytes(file.size) +
           (speed
             ? " · " +
               bytes(speed) +
-              "/秒 · 约 " +
+              translate("/秒 · 约 ") +
               Math.ceil((file.size - done) / speed) +
-              " 秒"
+              translate(" 秒")
             : "");
         await uploadChunk(
           { id: t.id, idx: i, body: part, sha256: hash, setupToken },
@@ -74,7 +75,7 @@ export function useBackupUpload(
         done += part.size;
       }
       percent.value = 100;
-      hint.value = "正在验证完整备份";
+      hint.value = translate("正在验证完整备份");
       await finishUpload({ id: t.id, setupToken }, signal);
       return t.id;
     } finally {
