@@ -32,6 +32,8 @@ import {
 } from "../features/media/useReadingQuality";
 import { ReadingImages, readingImages } from "../features/media/readingImages";
 import GalleryHeading from "../features/gallery/GalleryHeading.vue";
+// The wall must mount in the same render as its cards before scroll restoration.
+import Wall from "../features/gallery/Wall.vue";
 import Reader from "../features/reader/Reader.vue";
 const ImportPanel = defineAsyncComponent(
   () => import("../features/imports/ImportPanel.vue"),
@@ -48,8 +50,6 @@ const JobPanel = defineAsyncComponent(
 const CreatorEditor = defineAsyncComponent(
   () => import("../features/creators/CreatorEditor.vue"),
 );
-const loadWall = () => import("../features/gallery/Wall.vue");
-const Wall = defineAsyncComponent(loadWall);
 const Viewer = defineAsyncComponent(
   () => import("../features/viewer/Viewer.vue"),
 );
@@ -91,7 +91,7 @@ const {
   refresh,
   navigate,
   close,
-} = useGallery(props.user.id, loadWall, preloadAlbum);
+} = useGallery(props.user.id, preloadAlbum);
 const { quality } = useReadingQuality();
 function preloadAlbum(cards: Card[], anchor?: string) {
   const pool = pictures.value;

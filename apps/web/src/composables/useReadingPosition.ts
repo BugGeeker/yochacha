@@ -116,10 +116,9 @@ export function useReadingPosition(page: () => string, count: () => number) {
       : undefined;
   }
   async function restore(pos: Position | undefined, valid: () => boolean) {
+    // Reader and Wall now mount synchronously. Restore in the same rendering
+    // turn so a delayed scrollTo cannot undo the first user scroll.
     await nextTick();
-    await new Promise<void>((resolve) =>
-      requestAnimationFrame(() => resolve()),
-    );
     if (!valid()) return;
     let y = pos?.y ?? 0;
     if (pos?.anchor) {

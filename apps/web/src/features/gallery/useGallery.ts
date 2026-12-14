@@ -14,7 +14,6 @@ import { useShared } from "./useShared";
 import { loadThrough } from "./pagination";
 export function useGallery(
   user: string,
-  loadWall: () => Promise<unknown>,
   preload: (cards: Card[], anchor?: string) => void,
 ) {
   const {
@@ -99,15 +98,7 @@ export function useGallery(
     if (!keep) loading.value = true;
     error.value = "";
     try {
-      if (reset) {
-        // 刷新较深的瀑布流位置时，先确保异步组件可挂载。
-        await Promise.all([
-          readSearch(() => ticket === seq),
-          prev?.y && !reading.value && !directory.value
-            ? loadWall()
-            : undefined,
-        ]);
-      }
+      if (reset) await readSearch(() => ticket === seq);
       if (ticket !== seq) return;
       if (cid.value) {
         const result = await detail();
