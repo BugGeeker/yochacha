@@ -31,16 +31,12 @@ export async function playback(
     const original = items.find((v) => v.purpose === "original");
     const display = items.find((v) => v.purpose === "display");
     const reading = items.find((v) => v.purpose === "reading");
+    // Optimized lists never fetch originals. Opening the viewer is explicit.
     const ordered =
       quality === "original"
         ? [original, display, reading]
-        : [display, reading, original];
-    const large =
-      original?.mime === "image/jpeg" && original.size >= 512 * 1024;
-    const choices = ordered.filter(
-      (v): v is Variant =>
-        !!v && !(quality === "optimized" && large && v === original),
-    );
+        : [display, reading];
+    const choices = ordered.filter((v): v is Variant => !!v);
     // 原件已回收时使用完整显示版。旧图补算期间，优化模式先显示缩略图。
     if (!choices.length && c.thumbnail)
       return [

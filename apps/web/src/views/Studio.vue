@@ -26,7 +26,10 @@ import { type Account, type Status, type Card } from "@yochacha/api-client";
 import { useBackToTop } from "../composables/useBackToTop";
 import { useGallery } from "../features/gallery/useGallery";
 import { mediaUrl } from "../features/media/variants";
-import { useReadingQuality } from "../features/media/useReadingQuality";
+import {
+  listImageId,
+  useReadingQuality,
+} from "../features/media/useReadingQuality";
 import { ReadingImages, readingImages } from "../features/media/readingImages";
 import GalleryHeading from "../features/gallery/GalleryHeading.vue";
 import Reader from "../features/reader/Reader.vue";
@@ -108,12 +111,7 @@ function preloadAlbum(cards: Card[], anchor?: string) {
     connection?.saveData || connection?.effectiveType?.includes("2g");
   const size = limited ? 1 : reading.value ? 3 : 6;
   const keys = cards.slice(start, start + size).flatMap((c) => {
-    const id =
-      !reading.value || c.kind === "video"
-        ? c.thumbnail
-        : quality.value === "optimized"
-          ? c.reading
-          : null;
+    const id = listImageId(c, !reading.value);
     if (c.grant) return [];
     if (!id && reading.value && c.kind === "image") {
       // Start the version lookup while the reader is mounting. The image
@@ -137,11 +135,8 @@ const pictures = shallowRef<ReadingImages>();
 provide(readingImages, pictures);
 watch(
   [reading, () => route.path, () => route.query.filter],
-  ([enabled], _, cleanup) => {
-    const pool =
-      (enabled || cid.value) && mode.value !== "shared"
-        ? new ReadingImages()
-        : undefined;
+  (_values, _, cleanup) => {
+    const pool = mode.value !== "shared" ? new ReadingImages() : undefined;
     pictures.value = pool;
     cleanup(() => pool?.clear());
   },

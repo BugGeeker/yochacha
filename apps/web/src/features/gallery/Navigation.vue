@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CompactSelect from "../../shared/CompactSelect.vue";
 import { locale, languages, saveLocale } from "../../locale";
 import { useReadingQuality } from "../media/useReadingQuality";
 const { quality, choose, temporary } = useReadingQuality();
@@ -14,7 +15,7 @@ async function selectLanguage(event: Event) {
     failure.value = "保存失败";
   }
 }
-import { computed, ref } from "vue";
+import { computed, ref, nextTick, watch } from "vue";
 import {
   Mark,
   Layers,
@@ -45,6 +46,13 @@ const emit = defineEmits<{
   navigate: [mode: Mode];
   manage: [panel: "settings" | "security" | "jobs"];
 }>();
+const identity = ref<HTMLButtonElement>();
+watch(expanded, async (open) => {
+  if (open) {
+    await nextTick();
+    identity.value?.scrollIntoView({ block: "nearest" });
+  }
+});
 const visibleLinks = computed(() =>
   links.filter((l) => l.key !== "shared" || props.hasShared),
 );
@@ -95,21 +103,27 @@ const visibleLinks = computed(() =>
         >
           <KeyRound />{{ $t("账号安全") }}
         </button>
-        <label class="row"
+        <label class="row preference"
           >{{ $t("语言")
-          }}<select :value="locale" @change="selectLanguage">
-            <option v-for="(name, key) in languages" :key="key" :value="key">
-              {{ name }}
-            </option>
-          </select></label
+          }}<CompactSelect :text="languages[locale]"
+            ><select
+              :aria-label="$t('语言')"
+              :value="locale"
+              @change="selectLanguage"
+            >
+              <option v-for="(name, key) in languages" :key="key" :value="key">
+                {{ name }}
+              </option>
+            </select></CompactSelect
+          ></label
         >
         <small v-if="failure" role="alert">{{ $t(failure) }}</small>
         <section class="field quality-field">
           <div class="row">
-            <span>{{ $t("连续阅读画质") }}</span>
+            <span>{{ $t("图片画质") }}</span>
             <div
               role="group"
-              :aria-label="$t('连续阅读画质')"
+              :aria-label="$t('图片画质')"
               class="switch inline"
             >
               <button
@@ -127,10 +141,8 @@ const visibleLinks = computed(() =>
             </div>
           </div>
           <small
-            >{{ temporary ? $t("仅本次有效") : $t("仅此浏览器，即时生效")
-            }}{{
-              $t("。点开图片优先加载原图，原图已清理时显示最高画质版本。")
-            }}</small
+            >{{ $t("列表使用所选画质，点开图片查看原图。") }}
+            <template v-if="temporary">{{ $t("仅本次有效") }}</template></small
           >
         </section>
 
@@ -154,6 +166,7 @@ const visibleLinks = computed(() =>
         </button>
       </div>
       <button
+        ref="identity"
         class="identity"
         :aria-label="$t('个人菜单')"
         :aria-expanded="expanded"
@@ -178,34 +191,105 @@ const visibleLinks = computed(() =>
   min-height: 58px;
   border-top: 1px solid var(--line);
 }
+.account {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
 .profile {
+  --control: 114px;
   display: grid;
-  padding: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 4px 12px;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 12px;
-  gap: 8px;
+  gap: 2px;
   font-size: 13px;
+}
+.profile:lang(en),
+.profile:lang(ja) {
+  --control: 154px;
 }
 .profile > button {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 40px;
+  min-height: 44px;
   text-align: left;
 }
 .profile > button:hover {
   color: var(--accent);
 }
-.profile select {
-  width: auto;
-  max-width: 65%;
+.profile > button:first-child {
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 4px;
 }
-.quality-field .row {
+.quality-field {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+  gap: 3px;
+}
+.profile .row {
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 0 6px;
+  min-height: 44px;
+}
+.profile .compact-select,
+.profile .switch {
+  width: var(--control);
+  max-width: 100%;
+  margin-left: auto;
+}
+.profile .switch {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 2px;
+  padding: 2px;
+  background: #101114;
+}
+.profile .switch button {
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 5px;
+  position: relative;
+  white-space: nowrap;
+}
+.profile .switch button::after {
+  content: "";
+  position: absolute;
+  inset: -8px 0;
 }
 .profile small {
   white-space: normal;
+  line-height: 1.55;
+  font-size: 12px;
+}
+@media (max-width: 870px) {
+  .sidebar {
+    width: min(320px, calc(100vw - 36px));
+    padding: max(16px, env(safe-area-inset-top)) 12px
+      max(10px, env(safe-area-inset-bottom));
+    overscroll-behavior: contain;
+  }
+  .profile {
+    padding-inline: 14px;
+  }
+  .profile:lang(en) .row,
+  .profile:lang(ja) .row {
+    gap: 0 4px;
+  }
+}
+@media (max-width: 375px) {
+  .profile:lang(en) .row,
+  .profile:lang(ja) .row {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1px;
+    padding-top: 6px;
+  }
+  .profile:lang(en) .row > :last-child,
+  .profile:lang(ja) .row > :last-child {
+    width: 100%;
+  }
 }
 </style>

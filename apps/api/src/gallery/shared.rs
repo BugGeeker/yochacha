@@ -39,7 +39,7 @@ pub(super) async fn shared(
         u.check()?;
         return Ok(Json(Shared::Summary(SharedSummary { has_shared, grant })));
     }
-    let rows=sqlx::query("WITH cards AS (SELECT s.id grant_id,c.id,c.title,'collection' kind,NULL author,(SELECT count(*) FROM collection_items WHERE collection=c.id)n,c.effective cover FROM collection_cards c JOIN shares s ON s.collection=c.id WHERE s.recipient=? ORDER BY c.created DESC) SELECT d.*,m.width,m.height,m.duration,'' tags,v.id thumbnail,f.x fx,f.y fy FROM cards d LEFT JOIN assets m ON m.id=d.cover LEFT JOIN variants v ON v.asset=d.cover AND v.purpose='thumb' LEFT JOIN cover_analysis f ON f.thumb=v.id").bind(&u.id).fetch_all(&app.db).await?;
+    let rows=sqlx::query("WITH cards AS (SELECT s.id grant_id,c.id,c.title,'collection' kind,NULL author,(SELECT count(*) FROM collection_items WHERE collection=c.id)n,c.effective cover FROM collection_cards c JOIN shares s ON s.collection=c.id WHERE s.recipient=? ORDER BY c.created DESC) SELECT d.*,m.width,m.height,m.duration,'' tags,(SELECT id FROM variants WHERE asset=d.cover AND purpose='original' AND mime LIKE 'image/%' LIMIT 1) original_image,(SELECT id FROM variants WHERE asset=d.cover AND purpose IN ('display','reading') AND verified=1 ORDER BY purpose LIMIT 1) reading,v.id thumbnail,f.x fx,f.y fy FROM cards d LEFT JOIN assets m ON m.id=d.cover LEFT JOIN variants v ON v.asset=d.cover AND v.purpose='thumb' LEFT JOIN cover_analysis f ON f.thumb=v.id").bind(&u.id).fetch_all(&app.db).await?;
     u.check()?;
     Ok(Json(Shared::Full(Page {
         items: rows

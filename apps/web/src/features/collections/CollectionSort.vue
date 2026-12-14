@@ -4,6 +4,8 @@ import { computed, ref, watch } from "vue";
 import { VueDraggable, type DraggableEvent } from "vue-draggable-plus";
 import { Check, Film, Image, ScanEye, GripVertical } from "@yochacha/ui";
 import { mediaUrl, playback } from "../media/variants";
+import { listImageUrl, useReadingQuality } from "../media/useReadingQuality";
+const { quality } = useReadingQuality();
 import { type Card } from "@yochacha/api-client";
 const props = defineProps<{
   items: Card[];
@@ -56,7 +58,7 @@ watch(dragged, (card, _, cleanup) => {
   const ctrl = new AbortController();
   // 短拖动只用完整比例的缩略图，停留时按会话取大图。视频始终显示静态海报。
   const timer = window.setTimeout(async () => {
-    if (card.kind !== "image") return;
+    if (card.kind !== "image" || quality.value === "original") return;
     try {
       const first = (await playback(card, ctrl.signal))[0];
       if (first && !ctrl.signal.aborted) full.value = mediaUrl(card, first.id);
@@ -126,8 +128,8 @@ function click(event: MouseEvent, c: Card, i: number) {
           @contextmenu.prevent
         >
           <ReadingImage
-            v-if="c.thumbnail"
-            :src="mediaUrl(c, c.thumbnail)"
+            v-if="listImageUrl(c)"
+            :src="listImageUrl(c)"
             loading="lazy"
             decoding="async"
             draggable="false"
@@ -177,11 +179,7 @@ function click(event: MouseEvent, c: Card, i: number) {
     :class="{ right, bottom }"
   >
     <div>
-      <img
-        v-if="dragged.thumbnail"
-        :src="mediaUrl(dragged, dragged.thumbnail)"
-        alt=""
-      />
+      <img v-if="listImageUrl(dragged)" :src="listImageUrl(dragged)" alt="" />
       <img v-if="full" class="full" :src="full" alt="" @error="full = ''" />
     </div>
     <span class="truncate">{{ dragged.title }}</span>

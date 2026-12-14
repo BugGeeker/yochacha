@@ -211,6 +211,12 @@
           "kind": {
             "$ref": "#/components/schemas/Kind"
           },
+          "originalImage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "reading": {
             "type": [
               "string",

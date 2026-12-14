@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CompactSelect from "../../shared/CompactSelect.vue";
 import {
   setup,
   login,
@@ -129,11 +130,13 @@ function submit() {
   <main class="access">
     <section class="front">
       <header class="row">
-        <Mark /><select :aria-label="$t('语言')" v-model="locale">
-          <option v-for="(name, key) in languages" :key="key" :value="key">
-            {{ name }}
-          </option>
-        </select>
+        <Mark /><CompactSelect :text="languages[locale]"
+          ><select :aria-label="$t('语言')" v-model="locale">
+            <option v-for="(name, key) in languages" :key="key" :value="key">
+              {{ name }}
+            </option>
+          </select></CompactSelect
+        >
       </header>
       <div
         class="stack"

@@ -31,6 +31,7 @@ pub(super) struct Card {
     #[schema(required)]
     pub(super) thumbnail: Option<String>,
     pub(super) reading: Option<String>,
+    pub(super) original_image: Option<String>,
     #[schema(required)]
     pub(super) width: Option<i64>,
     #[schema(required)]
@@ -97,6 +98,7 @@ pub(super) fn item(r: &SqliteRow, grant: Option<&str>) -> Card {
         cover_focus: focus(r),
         thumbnail: r.get("thumbnail"),
         reading: r.try_get("reading").ok().flatten(),
+        original_image: r.try_get("original_image").ok().flatten(),
         width: r.get("width"),
         height: r.get("height"),
         duration: r.get("duration"),

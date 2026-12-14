@@ -196,7 +196,21 @@ test("大 JPEG 的加密阅读版、旧库补算和按需高清", async ({
     await verifyImage(img, jpeg);
     expect(downloads.filter(([id]) => id === original.id)).toHaveLength(1);
     await button("个人菜单").click();
+    downloads.length = 0;
     await page.reload();
+    await verifyImage(img, jpeg);
+    await img.click();
+    await verifyImage(frame, jpeg);
+    await button("关闭预览").click();
+    expect(downloads).toEqual([[original.id, "image/jpeg"]]);
+    downloads.length = 0;
+    await button("缩略图").click();
+    await verifyImage(page.locator(".preview img").first(), jpeg);
+    await page.locator(".preview").first().click();
+    await verifyImage(frame, jpeg);
+    await button("关闭预览").click();
+    expect(downloads).toEqual([[original.id, "image/jpeg"]]);
+    await button("连续阅读").click();
     await verifyImage(img, jpeg);
     await button("个人菜单").click();
     await button("优化版").click();
@@ -219,10 +233,14 @@ test("大 JPEG 的加密阅读版、旧库补算和按需高清", async ({
           animations: "disabled",
         });
     }
+    downloads.length = 0;
     await button("缩略图").click();
+    await verifyImage(page.locator(".preview img").first(), thumb);
+    expect(downloads.some(([id]) => id === original.id)).toBe(false);
     await page.locator(".preview").first().click();
     await verifyImage(frame, jpeg);
     await button("关闭预览").click();
+    expect(downloads.filter(([id]) => id === original.id)).toHaveLength(1);
     await button("编辑").click();
     await page.locator(".sort-handle").first().click();
     await expect(frame).toHaveAttribute("src", new RegExp(original.id + "$"));

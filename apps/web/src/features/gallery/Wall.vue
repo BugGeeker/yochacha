@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from "vue";
 import { type Card } from "@yochacha/api-client";
 import ReadingImage from "../media/ReadingImage.vue";
-import { mediaUrl } from "../media/variants";
+import { listImageId, listImageUrl } from "../media/useReadingQuality";
 import { Images, Image, Film, Play, ActionMenu } from "@yochacha/ui";
 import { videoDuration } from "../media/videoCaption";
 import { coverPosition } from "../media/coverPosition";
@@ -98,9 +98,9 @@ watch(
         @click="emit('select', i)"
       >
         <ReadingImage
-          v-if="c.thumbnail && broken.get(c.id) !== c.thumbnail"
-          @error="broken.set(c.id, c.thumbnail!)"
-          :src="mediaUrl(c, c.thumbnail)"
+          v-if="listImageId(c) && broken.get(c.id) !== listImageId(c)"
+          @error="broken.set(c.id, listImageId(c)!)"
+          :src="listImageUrl(c)"
           :style="
             c.kind === 'collection'
               ? { objectPosition: coverPosition(c, aspect) }
@@ -132,7 +132,7 @@ watch(
         >
         <span v-else></span>
         <button
-          v-if="broken.get(c.id) === c.thumbnail && !!c.thumbnail"
+          v-if="broken.get(c.id) === listImageId(c) && !!listImageId(c)"
           @click="broken.delete(c.id)"
         >
           {{ $t("重试") }}

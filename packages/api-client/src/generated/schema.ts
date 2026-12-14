@@ -979,6 +979,7 @@ export interface components {
             /** Format: int64 */
             issue?: number | null;
             kind: components["schemas"]["Kind"];
+            originalImage?: string | null;
             reading?: string | null;
             tags: string[];
             thumbnail: string | null;

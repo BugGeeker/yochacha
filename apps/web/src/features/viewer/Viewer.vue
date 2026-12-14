@@ -9,8 +9,14 @@ import { type Variant, type Card } from "@yochacha/api-client";
 import { ChevronLeft, ChevronRight, X, Button, RefreshCw } from "@yochacha/ui";
 import { useViewerSwipe } from "./useViewerSwipe";
 import ReadingImage from "../media/ReadingImage.vue";
+import { useReadingQuality } from "../media/useReadingQuality";
+const { quality: listQuality } = useReadingQuality();
 const downloadError = ref(false);
 function preview(item: Card, position: number) {
+  if (item.kind === "image" && listQuality.value === "original") {
+    const original = item.originalImage ?? item.reading;
+    return original && hasImage(mediaUrl(item, original)) ? original : null;
+  }
   if (
     position === 0 &&
     item.kind === "image" &&
@@ -99,7 +105,12 @@ function adjacent(direction: -1 | 1) {
 const previous = computed(() => adjacent(-1));
 const next = computed(() => adjacent(1));
 // Keep the incoming slide's decoded preview mounted until the original is ready.
-type Slide = { item: Card; position: number; posterId: Card["thumbnail"] };
+type Slide = {
+  item: Card;
+  position: number;
+  posterId: Card["thumbnail"];
+  quality: string;
+};
 const slides = computed<Slide[]>((prior) =>
   [previous.value, props.index, next.value].flatMap((index, position) => {
     const item = props.items[index];
@@ -107,10 +118,14 @@ const slides = computed<Slide[]>((prior) =>
       ? [
           {
             item,
+            quality: listQuality.value,
             position: position - 1,
             posterId:
-              prior?.find((slide) => slide.item.id === item.id)?.posterId ??
-              preview(item, position - 1),
+              prior?.find(
+                (slide) =>
+                  slide.item.id === item.id &&
+                  slide.quality === listQuality.value,
+              )?.posterId ?? preview(item, position - 1),
           },
         ]
       : [];
@@ -148,7 +163,11 @@ function switchVersion(automatic = false) {
 function fallback() {
   if (!src.value) return;
   if (card.value) forget(card.value);
-  if (!switched && variants.value.length > 1) {
+  if (
+    !switched &&
+    variants.value.length > 1 &&
+    (card.value?.kind !== "image" || listQuality.value !== "original")
+  ) {
     if (card.value?.kind === "image") degraded.value = true;
     switchVersion(true);
   } else error.value = "暂时无法显示，访问权限或处理状态可能已变更。";
@@ -298,7 +317,7 @@ onBeforeUnmount(() => {
             v-else-if="src"
             :key="src"
             :src="src"
-            :direct="streamOriginal(current)"
+            :direct="listQuality !== 'original' && streamOriginal(current)"
             :alt="card?.title"
             draggable="false"
             :class="{ pending: !loaded }"

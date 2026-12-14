@@ -10,7 +10,7 @@ import {
   type VideoPlayState,
 } from "@yochacha/ui";
 import { videoDuration, videoName } from "../media/videoCaption";
-import { useReadingQuality } from "../media/useReadingQuality";
+import { listImageId, useReadingQuality } from "../media/useReadingQuality";
 import ReadingImage from "../media/ReadingImage.vue";
 import { useMediaVariants } from "../media/useMediaVariants";
 const { loadVariants, forget } = useMediaVariants();
@@ -29,8 +29,8 @@ const options = ref<Variant[]>([]),
   video = ref<HTMLVideoElement>();
 // 列表已包含已验证的阅读版 ID。加载失败时再查询其他可用版本。
 const readingId = computed(() =>
-  props.card.kind === "image" && quality.value === "optimized" && !attempt.value
-    ? props.card.reading
+  props.card.kind === "image" && !attempt.value
+    ? listImageId(props.card, false)
     : undefined,
 );
 const src = computed(() => {
@@ -137,12 +137,18 @@ watch(
   [
     attempt,
     () => props.card.thumbnail,
-    () => props.card.reading,
+    () => listImageId(props.card, false),
     () => (props.card.kind === "image" ? quality.value : null),
   ],
   async ([, , , mode], previous, cleanup) => {
     const changed = previous?.[3] !== mode;
-    if (changed) refreshed = false;
+    if (changed) {
+      refreshed = false;
+      if (attempt.value) {
+        attempt.value = 0;
+        return;
+      }
+    }
     if (readingId.value) {
       options.value = [];
       error.value = "";
@@ -175,7 +181,12 @@ watch(
         throw Error("暂无可用版本");
 
       choice.value = 0;
-      options.value = result;
+      options.value =
+        card.kind === "image" &&
+        preference === "original" &&
+        result[0]?.purpose === "original"
+          ? result.slice(0, 1)
+          : result;
     } catch (e) {
       if (!ctrl.signal.aborted) error.value = message(e);
     }

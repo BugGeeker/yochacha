@@ -34,7 +34,7 @@ import {
   X,
   BackToTop,
 } from "@yochacha/ui";
-import { mediaUrl } from "../features/media/variants";
+import { listImageUrl } from "../features/media/useReadingQuality";
 import { type Account, type Card } from "@yochacha/api-client";
 import { useCollectionEditor } from "../features/collections/useCollectionEditor";
 import { useBackToTop } from "../composables/useBackToTop";
@@ -330,8 +330,8 @@ watch(panel, async (next) => {
           @click="expanded = !expanded"
         >
           <img
-            v-if="!expanded && currentCover?.thumbnail"
-            :src="mediaUrl(currentCover, currentCover.thumbnail)"
+            v-if="!expanded && currentCover && listImageUrl(currentCover)"
+            :src="listImageUrl(currentCover)"
             alt=""
           />
           <span>{{ $t("作品集资料") }}</span><small class="truncate">{{

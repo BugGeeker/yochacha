@@ -211,3 +211,67 @@ test("作品集首屏预加载，浏览器缓存命中仍须通过权限检查",
     await s.close();
   }
 });
+test("移动端个人菜单控件等高，五种语言的设置导航保持单行", async ({
+  browser,
+}) => {
+  const s = await server(4531),
+    a = client(s.base);
+  const login = { username: "owner", password: password() };
+  const page = await browser.newPage({
+    locale: "zh-TW",
+    viewport: { width: 390, height: 780 },
+    hasTouch: true,
+    reducedMotion: "reduce",
+  });
+  try {
+    await a("setup", { ...login, token: s.token, encrypted: false });
+    await page.request.post(s.base + "/api/sessions", {
+      headers: { "x-yochacha": "1" },
+      data: login,
+    });
+    await page.goto(s.base);
+    await page.locator(".toolbar .mobileOnly").first().click();
+    await page.locator(".identity").click();
+    const profile = page.locator(".profile");
+    await expect(profile).toBeVisible();
+    const visual = await profile
+      .locator(".compact-select > span")
+      .boundingBox();
+    const quality = await profile
+      .locator(".quality-field .switch")
+      .boundingBox();
+    expect(visual.width).toBe(quality.width);
+    expect(visual.height).toBe(quality.height);
+    expect(
+      (await profile.locator("select").boundingBox()).height,
+    ).toBeGreaterThanOrEqual(44);
+    for (const locale of ["zh-TW", "en-US", "ja-JP", "ko-KR", "zh-CN"]) {
+      await page.request.patch(s.base + "/api/me/language", {
+        headers: { "x-yochacha": "1" },
+        data: { locale },
+      });
+      await page.goto(s.base + "/settings");
+      await expect(page.locator("html")).toHaveAttribute("lang", locale);
+      const tabs = page.locator(".settings-tabs");
+      await expect(tabs.locator("button")).toHaveCount(5);
+      for (const width of [320, 390, 768]) {
+        await page.setViewportSize({ width, height: 760 });
+        expect(
+          await tabs.evaluate(
+            (el) =>
+              el.scrollWidth <= el.clientWidth + 1 &&
+              new Set([...el.children].map((b) => b.offsetTop)).size === 1,
+          ),
+        ).toBeTruthy();
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        ).toBeTruthy();
+      }
+    }
+  } finally {
+    await page.close();
+    await s.close();
+  }
+});

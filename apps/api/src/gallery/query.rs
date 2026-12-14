@@ -29,7 +29,7 @@ const CARDS:&str="WITH cards AS (
 )
 SELECT d.*,m.width,m.height,m.duration,CASE WHEN ?9='' THEN 0 ELSE d.issue END sort_issue,
  v.id thumbnail,f.x fx,f.y fy,
- (SELECT id FROM variants WHERE asset=d.cover AND purpose IN ('display','reading') AND verified=1 ORDER BY purpose LIMIT 1) reading,
+ (SELECT id FROM variants WHERE asset=d.cover AND purpose='original' AND mime LIKE 'image/%' LIMIT 1) original_image, (SELECT id FROM variants WHERE asset=d.cover AND purpose IN ('display','reading') AND verified=1 ORDER BY purpose LIMIT 1) reading,
  COALESCE((SELECT group_concat(name) FROM tags WHERE owner=?1 AND target=d.id),'') tags
  FROM cards d LEFT JOIN assets m ON d.cover=m.id LEFT JOIN variants v ON v.asset=d.cover AND v.purpose='thumb' LEFT JOIN cover_analysis f ON f.thumb=v.id
  WHERE (instr(lower(d.title),lower(?3))>0 OR instr(lower(d.author),lower(?3))>0)

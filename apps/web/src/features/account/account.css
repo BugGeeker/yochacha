@@ -104,9 +104,8 @@
   flex-wrap: wrap;
   gap: 12px;
 }
-.front .row select {
-  width: auto;
-  max-width: 100%;
+.front .compact-select {
+  width: 108px;
 }
 .credentials {
   max-width: 100%;

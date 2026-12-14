@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Images } from "@yochacha/ui";
-import { mediaUrl } from "../media/variants";
+import { listImageUrl } from "../media/useReadingQuality";
 import { type Card } from "@yochacha/api-client";
 import { coverPosition } from "../media/coverPosition";
 defineProps<{ current?: Card; manual: boolean; picking: boolean }>();
@@ -36,8 +36,8 @@ const emit = defineEmits<{ auto: []; pick: []; preview: [] }>();
       @click="emit('preview')"
     >
       <img
-        v-if="current?.thumbnail"
-        :src="mediaUrl(current, current.thumbnail)"
+        v-if="current && listImageUrl(current)"
+        :src="listImageUrl(current)"
         :style="{ objectPosition: coverPosition(current, 1.7) }"
         :alt="$t('当前封面')"
       />
