@@ -4,7 +4,7 @@ mod ffmpeg;
 mod picture;
 mod tools;
 pub use ffmpeg::{Info, Source};
-pub use picture::{LARGE_JPEG, Picture, picture};
+pub use picture::{LARGE_JPEG, Picture, picture, thumbnail};
 use std::io::Error;
 pub use tools::missing_tools;
 pub type Result<T> = std::result::Result<T, Failure>;

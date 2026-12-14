@@ -41,7 +41,7 @@ mod image;
 mod publish;
 mod video;
 pub(in crate::jobs) use cleanup::cleanup;
-pub async fn run(app: &App, a: &str, g: &Grant) -> Result<()> {
+pub async fn run(app: &App, a: &str, g: &Grant, previews: bool) -> Result<()> {
     let row = sqlx::query(
         "SELECT id,size,wrapped,mime FROM variants WHERE asset=? AND purpose='original'",
     )
@@ -60,6 +60,21 @@ pub async fn run(app: &App, a: &str, g: &Grant) -> Result<()> {
     };
     let mime: &str = row.get("mime");
     let video = mime.starts_with("video");
+    if previews
+        && matches!(mime, "image/png" | "image/jpeg" | "image/webp")
+        && t.existing("thumb").await?.is_none()
+    {
+        let data = t.image_bytes().await?;
+        let (width, height, thumb) =
+            tokio::task::spawn_blocking(move || yo_media::thumbnail(&data)).await??;
+        t.meta(width, height, 0.).await?;
+        t.save("thumb", "image/webp", &thumb, None).await?;
+        let _gate = app.gate.lock().await;
+        g.check()?;
+        sqlx::query("UPDATE jobs SET state='pending',progress=5,attempt=attempt-1,updated=? WHERE asset=? AND state='running'")
+            .bind(now()).bind(a).execute(&app.db).await?;
+        return Ok(());
+    }
     let primary = if video {
         t.video(mime).await?
     } else {

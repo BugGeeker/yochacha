@@ -62,8 +62,14 @@ fn preview_webp(
     }
     Ok(encoded)
 }
-pub fn picture(input: Vec<u8>, optimize: bool) -> Result<Picture> {
-    let mut image = ImageReader::new(Cursor::new(&input)).with_guessed_format()?;
+struct Decoded {
+    img: DynamicImage,
+    format: Option<ImageFormat>,
+    icc: Option<Vec<u8>>,
+}
+
+fn decode(input: &[u8]) -> Result<Decoded> {
+    let mut image = ImageReader::new(Cursor::new(input)).with_guessed_format()?;
     let format = image.format();
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(16384);
@@ -79,6 +85,21 @@ pub fn picture(input: Vec<u8>, optimize: bool) -> Result<Picture> {
     let icc = if jpeg { decoder.icc_profile()? } else { None };
     let mut img = DynamicImage::from_decoder(decoder)?;
     img.apply_orientation(orientation);
+    Ok(Decoded { img, format, icc })
+}
+
+pub fn thumbnail(input: &[u8]) -> Result<(i64, i64, Vec<u8>)> {
+    let img = decode(input)?.img;
+    Ok((
+        img.width() as i64,
+        img.height() as i64,
+        preview_webp(&img, 640, 82., None)?,
+    ))
+}
+
+pub fn picture(input: Vec<u8>, optimize: bool) -> Result<Picture> {
+    let Decoded { img, format, icc } = decode(&input)?;
+    let jpeg = format == Some(ImageFormat::Jpeg);
     let width = img.width() as i64;
     let height = img.height() as i64;
     let thumb = preview_webp(&img, 640, 82., None)?;

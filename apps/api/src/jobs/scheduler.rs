@@ -5,7 +5,7 @@ use sqlx::Row;
 
 async fn tick(app: &App) -> Result<bool> {
     let gate = app.gate.lock().await;
-    let r=sqlx::query("SELECT j.asset,j.state FROM jobs j WHERE j.state='pending' OR (j.state='cleanup' AND j.updated<=?) ORDER BY j.updated LIMIT 1").bind(now()-10).fetch_optional(&app.db).await?;
+    let r=sqlx::query("SELECT j.asset,j.state,j.progress FROM jobs j WHERE j.state='pending' OR (j.state='cleanup' AND j.updated<=?) ORDER BY j.updated + CASE WHEN j.progress=5 THEN 15 ELSE 0 END, j.rowid LIMIT 1").bind(now()-10).fetch_optional(&app.db).await?;
     let Some(r) = r else { return Ok(false) };
     let a: String = r.get("asset");
     let state: &str = r.get("state");
@@ -18,6 +18,16 @@ async fn tick(app: &App) -> Result<bool> {
         app.grants.write().await.remove(&a);
         return Ok(true);
     };
+    // Give new imports a head start on previews. The bounded priority
+    // keeps older encodes moving even while more batches arrive.
+    let previews = state == "pending"
+        && r.get::<i64, _>("progress") == 0
+        && sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM jobs WHERE state='pending' AND asset!=?)",
+        )
+        .bind(&a)
+        .fetch_one(&app.db)
+        .await?;
     if state == "pending" {
         sqlx::query("UPDATE jobs SET state='running',attempt=attempt+1,updated=? WHERE asset=?")
             .bind(now())
@@ -30,7 +40,7 @@ async fn tick(app: &App) -> Result<bool> {
         if state == "cleanup" {
             work::cleanup(app, &a, &g).await
         } else {
-            work::run(app, &a, &g).await
+            work::run(app, &a, &g, previews).await
         }
     };
     let result = tokio::select! {
@@ -64,6 +74,9 @@ async fn tick(app: &App) -> Result<bool> {
         .bind(&a)
         .fetch_one(&app.db)
         .await?;
+    if current == "pending" {
+        return Ok(true);
+    }
     if current != "cleanup" {
         app.grants.write().await.remove(&a);
     } else if state == "cleanup" {
