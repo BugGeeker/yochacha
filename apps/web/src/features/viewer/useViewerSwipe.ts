@@ -75,12 +75,7 @@ export function useViewerSwipe(
   function start(e: TouchEvent) {
     const touch = e.touches[0];
     if (!touch || e.touches.length !== 1) return cancel();
-    if (
-      !track.value ||
-      animation ||
-      zoom.value ||
-      (window.visualViewport?.scale ?? 1) > 1.01
-    )
+    if (!track.value || animation || (window.visualViewport?.scale ?? 1) > 1.01)
       return;
     // 留出原生视频进度条及播放控件的触摸区域。
     if (
@@ -112,6 +107,8 @@ export function useViewerSwipe(
       g.horizontal = true;
     }
     if (e.cancelable) e.preventDefault();
+    // While zoomed, consume horizontal drags without moving the track.
+    if (zoom.value) return;
     const elapsed = e.timeStamp - g.lastTime;
     if (elapsed > 0) {
       g.velocity = (touch.clientX - g.lastX) / elapsed;
@@ -127,6 +124,20 @@ export function useViewerSwipe(
   function end(e: TouchEvent) {
     const g = gesture;
     if (!g) return;
+    // After a drag Chromium can suppress the next synthetic click. Recognize
+    // a single tap on the image directly, leaving vertical pan and pinch native.
+    if (zoom.value) {
+      gesture = undefined;
+      if (
+        !g.horizontal &&
+        e.target instanceof HTMLImageElement &&
+        e.cancelable
+      ) {
+        e.preventDefault();
+        zoom.value = false;
+      }
+      return;
+    }
     if (!g.horizontal) {
       gesture = undefined;
       return;
