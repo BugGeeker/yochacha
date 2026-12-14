@@ -1,0 +1,8 @@
+// 自动生成。请修改 Rust 接口并执行 pnpm api:generate。
+import type { operations } from "./schema";
+import {request, url} from "../runtime/request";
+export const listImports = (signal?: AbortSignal) => request<operations["listImports"]["responses"][200]["content"]["application/json"]>("GET", "/api/imports", undefined, signal);
+export const beginImport = (input: {body: operations["beginImport"]["requestBody"]["content"]["application/json"]}, signal?: AbortSignal) => request<operations["beginImport"]["responses"][200]["content"]["application/json"]>("POST", "/api/imports", input.body, signal);
+export const abortImport = (input: {batch: operations["abortImport"]["parameters"]["path"]["batch"]}, signal?: AbortSignal) => request<operations["abortImport"]["responses"][200]["content"]["application/json"]>("DELETE", "/api/imports/"+encodeURIComponent(String(input.batch)), undefined, signal);
+export const commitImport = (input: {batch: operations["commitImport"]["parameters"]["path"]["batch"]}, signal?: AbortSignal) => request<operations["commitImport"]["responses"][200]["content"]["application/json"]>("POST", "/api/imports/"+encodeURIComponent(String(input.batch))+"/commit", undefined, signal);
+export const uploadAsset = (input: {batch: operations["uploadAsset"]["parameters"]["path"]["batch"]; asset: operations["uploadAsset"]["parameters"]["path"]["asset"]; body: Blob}, signal?: AbortSignal) => request<operations["uploadAsset"]["responses"][200]["content"]["application/json"]>("PUT", "/api/imports/"+encodeURIComponent(String(input.batch))+"/items/"+encodeURIComponent(String(input.asset)), input.body, signal);

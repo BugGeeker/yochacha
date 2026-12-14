@@ -1,0 +1,22 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "globalDependencies": [
+    "tsconfig.json",
+    "packages/tsconfig/base.json",
+    ".prettierignore"
+  ],
+  "tasks": {
+    "dev": {
+      "cache": false,
+      "persistent": true,
+      "passThroughEnv": ["YOCHACHA_*", "RUST_LOG", "CARGO_HOME", "RUSTUP_HOME"]
+    },
+    "build": { "dependsOn": ["^build"], "outputs": ["dist/**"] },
+    "test": { "dependsOn": ["^build"], "cache": false },
+    "lint": { "dependsOn": ["^lint"] },
+    "typecheck": { "dependsOn": ["^typecheck"] },
+    "@yochacha/api#build": { "cache": false },
+    "@yochacha/api#lint": { "cache": false },
+    "@yochacha/api#typecheck": { "cache": false }
+  }
+}

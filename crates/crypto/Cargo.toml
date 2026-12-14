@@ -1,0 +1,12 @@
+[package]
+name = "yo-crypto"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+argon2 = "0.5"
+chacha20poly1305 = "0.10"
+crypto_box = {version="0.9",features=["seal"]}
+base64="0.22"
+zeroize.workspace=true

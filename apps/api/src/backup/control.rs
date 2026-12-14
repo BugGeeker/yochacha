@@ -1,0 +1,198 @@
+use crate::backup::{invalid, private, restore, uuid};
+use crate::http::error::{Error, Result, conflict};
+use crate::state::{id, now};
+use axum::Router;
+use sqlx::SqlitePool;
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use std::collections::HashMap;
+use std::env;
+use std::path::Path as FsPath;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Weak};
+use tokio::fs;
+use tokio::sync::{Mutex, RwLock};
+use zeroize::Zeroizing;
+
+#[derive(Clone)]
+pub struct Control {
+    pub host: Weak<std::sync::RwLock<Router>>,
+    pub(super) root: PathBuf,
+    pub(super) objects: PathBuf,
+    pub(super) temp: PathBuf,
+    pub(super) formal: PathBuf,
+    pub generation: String,
+    pub(super) db: SqlitePool,
+    pub access: Arc<RwLock<()>>,
+    pub unlink: Arc<RwLock<()>>,
+    pub(super) live: Arc<Mutex<HashMap<String, Option<Zeroizing<String>>>>>,
+    pub(super) maintenance: Arc<AtomicBool>,
+    pub(super) operation: Arc<Mutex<()>>,
+    pub(super) leases: Arc<RwLock<()>>,
+}
+
+pub(super) fn locate(root: &FsPath, g: &str) -> PathBuf {
+    if g == "base" {
+        root.to_owned()
+    } else {
+        root.join(format!("library-{g}"))
+    }
+}
+
+impl Control {
+    pub fn data(&self) -> PathBuf {
+        locate(&self.root, &self.generation)
+    }
+    pub fn media(&self) -> PathBuf {
+        locate(&self.objects, &self.generation)
+    }
+    pub async fn wait_for_pause(&self) {
+        while !self.paused() {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await
+        }
+    }
+    pub fn paused(&self) -> bool {
+        self.maintenance.load(Ordering::SeqCst)
+    }
+    pub(super) fn for_library(&self, g: String) -> Self {
+        Self {
+            generation: g,
+            maintenance: Default::default(),
+            access: Default::default(),
+            unlink: Default::default(),
+            ..self.clone()
+        }
+    }
+    pub async fn init(
+        root: PathBuf,
+        objects: PathBuf,
+        host: Weak<std::sync::RwLock<Router>>,
+    ) -> Result<Self> {
+        let temp = root.join("transfers");
+        let formal = env::var_os("YOCHACHA_BACKUPS")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| root.join("backups"));
+        private(&temp).await?;
+        private(&formal).await?;
+        let known = temp.join("control.sqlite").is_file();
+        if known && !objects.is_dir() {
+            return Err(conflict("媒体挂载目录缺失"));
+        }
+        private(&objects).await?;
+        if fs::canonicalize(&temp).await? == fs::canonicalize(&formal).await? {
+            return Err(invalid());
+        }
+        let db = SqlitePoolOptions::new()
+            .max_connections(4)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(temp.join("control.sqlite"))
+                    .create_if_missing(true)
+                    .foreign_keys(true)
+                    .synchronous(sqlx::sqlite::SqliteSynchronous::Full)
+                    .busy_timeout(std::time::Duration::from_secs(10)),
+            )
+            .await?;
+        sqlx::raw_sql("CREATE TABLE IF NOT EXISTS libraries(id TEXT PRIMARY KEY, state TEXT NOT NULL,created INTEGER NOT NULL);
+ CREATE UNIQUE INDEX IF NOT EXISTS single_active ON libraries(state) WHERE state='active';
+ CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,library TEXT,owner TEXT,kind TEXT,phase TEXT,total INTEGER DEFAULT 0,done INTEGER DEFAULT 0,updated INTEGER,error TEXT,identity TEXT,source TEXT);
+ CREATE TABLE IF NOT EXISTS blocks(task TEXT REFERENCES tasks ON DELETE CASCADE,idx INTEGER,digest TEXT,bytes INTEGER,PRIMARY KEY(task,idx));
+ UPDATE tasks SET phase='failed',error='服务中断，请重试' WHERE phase NOT IN ('ready','upload','failed','done','preview');").execute(&db).await?;
+        if sqlx::query_scalar::<_, i64>("SELECT count(*) FROM libraries")
+            .fetch_one(&db)
+            .await?
+            == 0
+        {
+            if root
+                .read_dir()?
+                .flatten()
+                .any(|e| e.file_name().to_string_lossy().starts_with("library-"))
+            {
+                return Err(conflict("活动库记录缺失"));
+            }
+            sqlx::query("INSERT INTO libraries VALUES('base','active',?)")
+                .bind(now())
+                .execute(&db)
+                .await?;
+        }
+        let generation: String =
+            sqlx::query_scalar("SELECT id FROM libraries WHERE state='active'")
+                .fetch_one(&db)
+                .await?;
+        if known && generation == "base" && !root.join("library.sqlite").is_file() {
+            return Err(conflict("活动库文件缺失"));
+        }
+        if generation != "base" {
+            uuid(&generation)?;
+        }
+        let ctrl = Self {
+            host,
+            root,
+            objects,
+            temp,
+            formal,
+            generation,
+            db,
+            access: Default::default(),
+            unlink: Default::default(),
+            live: Default::default(),
+            operation: Default::default(),
+            maintenance: Default::default(),
+            leases: Default::default(),
+        };
+        restore::recover(&ctrl).await?;
+        Ok(ctrl)
+    }
+    pub(super) async fn new_task(&self, owner: &str, kind: &str, phase: &str) -> Result<String> {
+        let task = id();
+        sqlx::query("INSERT INTO tasks(id,library,owner,kind,phase,updated) VALUES(?,?,?,?,?,?)")
+            .bind(&task)
+            .bind(&self.generation)
+            .bind(owner)
+            .bind(kind)
+            .bind(phase)
+            .bind(now())
+            .execute(&self.db)
+            .await?;
+        Ok(task)
+    }
+    pub(super) async fn progress(
+        &self,
+        task: &str,
+        phase: &str,
+        done: u64,
+        total: u64,
+    ) -> Result<()> {
+        sqlx::query("UPDATE tasks SET phase=?,done=?,total=?,updated=? WHERE id=?")
+            .bind(phase)
+            .bind(done as i64)
+            .bind(total as i64)
+            .bind(now())
+            .bind(task)
+            .execute(&self.db)
+            .await?;
+        Ok(())
+    }
+    pub(super) async fn fail(&self, task: &str, e: Error) {
+        let _ = sqlx::query("UPDATE tasks SET phase='failed',error=?,updated=? WHERE id=?")
+            .bind(e.1)
+            .bind(now())
+            .bind(task)
+            .execute(&self.db)
+            .await;
+    }
+    pub(super) async fn task(&self, owner: &str, task: &str) -> Result<sqlx::sqlite::SqliteRow> {
+        uuid(task)?;
+        Ok(
+            sqlx::query("SELECT * FROM tasks WHERE id=? AND library=? AND owner=?")
+                .bind(task)
+                .bind(&self.generation)
+                .bind(owner)
+                .fetch_one(&self.db)
+                .await?,
+        )
+    }
+    pub(super) fn file(&self, task: &str) -> PathBuf {
+        self.temp.join(format!("{task}.ycb"))
+    }
+}

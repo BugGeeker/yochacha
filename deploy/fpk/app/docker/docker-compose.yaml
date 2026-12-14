@@ -1,0 +1,21 @@
+services:
+  gallery:
+    image: ghcr.io/kci-lnk/yochacha:VERSION
+    container_name: yochacha-fnos
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:noexec,nosuid,size=32m
+    environment:
+      YOCHACHA_LOCAL_SETUP: "1"
+      YOCHACHA_SECURE: "1"
+    ports:
+      - "127.0.0.1:4380:4380"
+    volumes:
+      - library:/data
+volumes:
+  library:
+    name: yochacha-fnos-library

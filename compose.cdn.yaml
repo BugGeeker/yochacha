@@ -1,0 +1,46 @@
+services:
+  gallery:
+    environment:
+      YOCHACHA_CDN_KEY_FILE: /run/secrets/distribution
+      YOCHACHA_CDN_SOCKET: /ipc/publish
+      YOCHACHA_CDN_SITES: "${YOCHACHA_CDN_SITES:?请设置 CDN 与回源地址}"
+    secrets: [distribution]
+    volumes:
+      - ipc:/ipc
+  origin:
+    build:
+      context: .
+      target: origin
+    depends_on:
+      gallery:
+        condition: service_healthy
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${YOCHACHA_CDN_ORIGIN_PORT:-4381}:4381"
+    environment:
+      YOCHACHA_CDN_BIND: "0.0.0.0:4381"
+      YOCHACHA_MEDIA: /objects
+      YOCHACHA_CDN_SOCKET: /ipc/publish
+    volumes:
+      - ipc:/ipc:ro
+      - type: volume
+        source: library
+        target: /objects
+        read_only: true
+        volume:
+          subpath: objects
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ulimits:
+      core: 0
+    mem_limit: 192m
+    pids_limit: 128
+    tmpfs:
+      - /tmp:noexec,nosuid,size=8m
+volumes:
+  ipc: {}
+secrets:
+  distribution:
+    file: "${YOCHACHA_CDN_SECRET_FILE:-./distribution.key}"

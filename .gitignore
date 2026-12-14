@@ -1,0 +1,23 @@
+node_modules/
+dist/
+target/
+.turbo/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+data/
+*.sqlite*
+*.db*
+*.log
+.DS_Store
+test-results/
+playwright-report/
+coverage/
+.vscode/
+*.pem
+*.key
+
+# 私有归档和传输中间文件
+*.ycb
+*.part

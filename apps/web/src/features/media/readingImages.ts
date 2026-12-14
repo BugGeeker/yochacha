@@ -1,0 +1,96 @@
+import type { InjectionKey, ShallowRef } from "vue";
+import { VariantPool } from "./variantPool";
+
+interface Entry {
+  users: number;
+  controller: AbortController;
+  pending: Promise<Blob>;
+  bytes: number;
+  url?: string;
+}
+
+// 一次阅读独占。离屏后立即释放图片 URL，只保留限量的编码数据。
+export class ReadingImages {
+  private entries = new Map<string, Entry>();
+  private retained = 0;
+  readonly variants = new VariantPool();
+  constructor(
+    private readonly budget = 8 * 1024 * 1024,
+    private readonly limit = 48,
+  ) {}
+
+  private remove(key: string, entry: Entry) {
+    if (this.entries.get(key) !== entry) return;
+    this.entries.delete(key);
+    entry.controller.abort();
+    if (entry.url) URL.revokeObjectURL(entry.url);
+    if (!entry.users) this.retained -= entry.bytes;
+  }
+
+  private trim() {
+    let unused = 0;
+    for (const e of this.entries.values()) if (!e.users) unused++;
+    for (const [key, e] of this.entries) {
+      if (this.retained <= this.budget && unused <= this.limit) break;
+      if (!e.users) {
+        this.remove(key, e);
+        unused--;
+      }
+    }
+  }
+
+  hasImage(key: string) {
+    return !!this.entries.get(key)?.bytes;
+  }
+
+  acquire(key: string) {
+    let entry = this.entries.get(key);
+    if (entry) {
+      if (!entry.users) this.retained -= entry.bytes;
+      this.entries.delete(key);
+    } else {
+      const controller = new AbortController();
+      const pending = fetch(key, {
+        signal: controller.signal,
+        cache: "no-store",
+      }).then((r) => {
+        if (!r.ok || !r.headers.get("content-type")?.startsWith("image/"))
+          throw Error("图片暂不可用");
+        return r.blob();
+      });
+      entry = { users: 0, controller, pending, bytes: 0 };
+    }
+    this.entries.set(key, entry);
+    const current = entry;
+    current.users++;
+    let released = false;
+    return {
+      ready: current.pending.then((blob) => {
+        if (released || current.controller.signal.aborted) return;
+        current.bytes = blob.size;
+        return (current.url ??= URL.createObjectURL(blob));
+      }),
+      release: (failed = false) => {
+        if (released) return;
+        released = true;
+        if (this.entries.get(key) !== current) return;
+        if (failed) current.bytes = 0;
+        if (--current.users) return;
+        if (current.url) URL.revokeObjectURL(current.url);
+        current.url = undefined;
+        this.retained += current.bytes;
+        if (!current.bytes || current.bytes > this.budget)
+          this.remove(key, current);
+        else this.trim();
+      },
+    };
+  }
+
+  clear() {
+    this.variants.clear();
+    for (const [key, entry] of this.entries) this.remove(key, entry);
+  }
+}
+export const readingImages: InjectionKey<
+  ShallowRef<ReadingImages | undefined>
+> = Symbol("readingImages");

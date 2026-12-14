@@ -1,0 +1,173 @@
+import assert from "node:assert/strict";
+import { readFile, readdir } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import {
+  client,
+  server,
+  password,
+  fixture,
+  importFile,
+} from "../support/api.mjs";
+async function run(encrypted) {
+  const service = await server();
+  const { base, token } = service;
+  const a = client(base),
+    b = client(base),
+    c = client(base),
+    other = client(base);
+  const admin = { username: "owner", password: password() };
+  const user = { username: "viewer", password: password() };
+  async function init(req, login) {
+    const { recovery } = await req("vault/setup", login);
+    await req("gallery", undefined, "GET", 403);
+    await req("vault/verify-recovery", { recovery: "invalid" }, "POST", 400);
+    const batch = {
+      request: randomUUID(),
+      items: [{ kind: "image", group: "", name: "未验证.png" }],
+    };
+    await req("imports", batch, "POST", 403);
+    if (login.username === "owner") {
+      await service.restart();
+      await req("sessions", login);
+      await req("imports", batch, "POST", 403);
+    }
+    await req("vault/verify-recovery", { recovery });
+    return recovery;
+  }
+  try {
+    await a("setup", { ...admin, token, encrypted });
+    await a("sessions", admin);
+    if (!encrypted) {
+      await a("admin/settings", { hours: 24, encrypted: true }, "PATCH");
+      await a("sessions", admin);
+      await init(a, admin);
+      await a("admin/settings", { hours: 24, encrypted: false }, "PATCH");
+      await a("sessions", admin);
+    }
+    const recovery = encrypted ? await init(a, admin) : null;
+    await a("admin/users", user);
+    await b("sessions", user);
+    await b("gallery", undefined, "GET", 403);
+    user.password = password();
+    await b("me/password", { password: user.password });
+    await b("sessions", user);
+    if (encrypted) await init(b, user);
+    await b("admin/users", user, "POST", 403);
+    const src = fixture();
+    const asset = await importFile(a, src, "x.png", "new:海岸");
+    await a(
+      "admin/settings",
+      { hours: 24, encrypted: !encrypted },
+      "PATCH",
+      409,
+    );
+    const album = (await a("gallery")).items[0];
+    assert.equal(album.title, "海岸");
+    assert.equal(album.count, 1);
+    const detail = await a("collections/" + album.id);
+    assert.equal(detail.items[0].id, asset);
+    await a("collections/" + album.id + "/tags", { tags: ["精选"] }, "PUT");
+    assert.equal((await a("gallery?view=assets&tagIds=精选")).items.length, 0);
+    assert.equal(
+      (await a("gallery?view=assets&tagIds=精选&includeCollectionTags=true"))
+        .items.length,
+      1,
+    );
+    await a(
+      "collections",
+      {
+        title: "不会保留",
+        creator: "临时作者",
+        tags: ["正常", "长".repeat(43)],
+      },
+      "POST",
+      400,
+    );
+    assert.equal((await a("collections")).items.length, 1);
+    assert.equal((await a("creators")).items.length, 0);
+    const dup = await a("collections", { title: "同一张照片", tags: ["春日"] });
+    assert.equal(dup.tagsSaved, true);
+    assert.deepEqual((await a("collections/" + dup.id)).tags, ["春日"]);
+    await a(
+      "collections/" + dup.id + "/items",
+      { items: [asset], revision: 0 },
+      "PUT",
+    );
+    assert.equal((await a("gallery?view=assets")).items.length, 1);
+    const share = await a("collections/" + album.id + "/shares", {
+      username: user.username,
+    });
+    const grant = "?grant=" + share.id;
+    const summary = "shared?summary=true&collectionId=";
+    assert.deepEqual(await b("shared?summary=true"), {
+      hasShared: true,
+      grant: null,
+    });
+    assert.deepEqual(await b(summary + album.id), {
+      hasShared: true,
+      grant: share.id,
+    });
+    assert.deepEqual(await b(summary + dup.id), {
+      hasShared: true,
+      grant: null,
+    });
+    assert.deepEqual(await a(summary + album.id), {
+      hasShared: false,
+      grant: null,
+    });
+    const path = "assets/" + asset;
+    const orig = (await b(path + "/playback" + grant)).items.find(
+      (x) => x.purpose === "original",
+    );
+    const link = path + "/variants/" + orig.id;
+    assert.deepEqual(
+      await b(link + grant, undefined, "GET", 206, { range: "bytes=1-35" }),
+      src.subarray(1, 36),
+    );
+    await b(link, undefined, "GET", 404);
+    await c(link + grant, undefined, "GET", 401);
+    await b("collections/" + album.id, { title: "修改" }, "PATCH", 404);
+    assert.equal((await b("shared")).items.length, 1);
+    await other("sessions", admin);
+    await a("vault/lock", {});
+    await other("gallery", undefined, "GET", 401);
+    await b(path + "/playback" + grant);
+    await service.restart();
+    await b("sessions", user);
+    await b(path + "/playback" + grant);
+    if (encrypted) {
+      admin.password = password();
+      await a("vault/recover", { ...admin, recovery });
+    }
+    await a("sessions", admin);
+    await a(
+      "collections/" + album.id + "/shares/" + share.id,
+      undefined,
+      "DELETE",
+    );
+    await b(link + grant, undefined, "GET", 404);
+    assert.deepEqual(await b(summary + album.id), {
+      hasShared: false,
+      grant: null,
+    });
+    if (encrypted)
+      for (const file of await readdir(join(service.data, "objects"))) {
+        assert.equal(
+          (await readFile(join(service.data, "objects", file))).includes(
+            src.subarray(0, 32),
+          ),
+          false,
+        );
+      }
+    console.log(
+      "PASS",
+      encrypted ? "encrypted" : "plain",
+      "account, upload, tags, cross-session, sharing, Range, lock, restart, revoke",
+    );
+  } finally {
+    await service.close();
+  }
+}
+await run(false);
+await run(true);

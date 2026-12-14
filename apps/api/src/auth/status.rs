@@ -1,0 +1,161 @@
+use crate::auth::lookup;
+use crate::backup::Task;
+use crate::http::error::Result;
+use crate::state::App;
+use axum::Json;
+use axum::extract::State;
+use axum::http::HeaderMap;
+use sqlx::Row;
+
+#[derive(utoipa::ToSchema, serde::Serialize)]
+pub(crate) struct RecoveryKey {
+    pub(super) recovery: String,
+}
+
+#[derive(utoipa::ToSchema, serde::Serialize)]
+pub(crate) struct Account {
+    pub(super) id: String,
+    pub(super) username: String,
+    pub(super) admin: bool,
+    pub(super) step: Step,
+}
+
+#[derive(utoipa::ToSchema, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+#[derive(Copy, Clone, PartialEq, Eq)]
+pub(crate) enum Step {
+    Ready,
+    SetupKey,
+    VerifyRecovery,
+    ChangePassword,
+}
+
+#[derive(utoipa::ToSchema, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+#[derive(sqlx::Type)]
+#[sqlx(type_name = "TEXT", rename_all = "lowercase")]
+enum VideoPosition {
+    First,
+    Last,
+}
+
+#[derive(utoipa::ToSchema, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+#[derive(Default)]
+pub(crate) struct Status {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cdn: Option<bool>,
+    setup: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    site_locale: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    locale: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    missing_tools: Option<Vec<String>>,
+    #[schema(required)]
+    user: Option<Account>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    maintenance: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    restore: Option<Option<Task>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    encrypted: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    fixed: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    hours: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    video_position: Option<VideoPosition>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    backup_retention_days: Option<i64>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/status",
+    operation_id = "getStatus",
+    responses((status = 200, body = Status))
+)]
+pub(super) async fn status(State(app): State<App>, h: HeaderMap) -> Result<Json<Status>> {
+    let row = sqlx::query("SELECT * FROM settings")
+        .fetch_optional(&app.db)
+        .await?;
+    let Some(row) = row else {
+        return Ok(Json(Status {
+            setup: true,
+            missing_tools: Some(
+                yo_media::missing_tools()
+                    .await
+                    .into_iter()
+                    .map(String::from)
+                    .collect(),
+            ),
+            ..Default::default()
+        }));
+    };
+    let current = lookup(&app, &h).await;
+    let locale = if let Some(u) = current.as_ref() {
+        sqlx::query_scalar::<_, Option<String>>("SELECT locale FROM users WHERE id=?")
+            .bind(&u.id)
+            .fetch_optional(&app.db)
+            .await?
+            .flatten()
+    } else {
+        None
+    };
+    Ok(Json(Status {
+        locale,
+        site_locale: Some(row.get("locale")),
+        cdn: (app.cdn.enabled() && row.get::<bool, _>("encrypted")).then(|| app.cdn.fallback()),
+        user: current.map(|u| u.describe()),
+        encrypted: Some(row.get("encrypted")),
+        fixed: Some(row.get("fixed")),
+        hours: Some(row.get("hours")),
+        video_position: Some(row.get("video_position")),
+        backup_retention_days: Some(row.get("backup_retention_days")),
+        ..Default::default()
+    }))
+}
+
+impl Status {
+    pub(crate) fn maintenance(restore: Option<Task>) -> Self {
+        Self {
+            maintenance: Some(true),
+            restore: Some(restore),
+            ..Default::default()
+        }
+    }
+}
+
+#[derive(serde::Deserialize, utoipa::ToSchema)]
+pub(super) struct Language {
+    locale: String,
+}
+pub(super) fn validate_locale(value: &str) -> Result<()> {
+    if matches!(value, "zh-CN" | "zh-TW" | "ja-JP" | "ko-KR" | "en-US") {
+        Ok(())
+    } else {
+        Err(crate::http::error::bad("不支持的语言"))
+    }
+}
+#[utoipa::path(patch,path="/me/language",operation_id="setLanguage",request_body=Language,responses((status=200,body=crate::http::error::Success)))]
+pub(super) async fn language(
+    State(app): State<App>,
+    u: super::User,
+    Json(req): Json<Language>,
+) -> crate::http::error::Reply {
+    validate_locale(&req.locale)?;
+    u.check()?;
+    sqlx::query("UPDATE users SET locale=? WHERE id=?")
+        .bind(req.locale)
+        .bind(u.id)
+        .execute(&app.db)
+        .await?;
+    crate::http::error::ok()
+}

@@ -1,0 +1,11 @@
+{
+  "name": "@yochacha/api",
+  "private": true,
+  "scripts": {
+    "dev": "cargo run --locked --bin yochacha",
+    "build": "cargo build --workspace --locked",
+    "lint": "cargo clippy --workspace --all-targets --locked -- -D warnings",
+    "typecheck": "cargo check --workspace --locked",
+    "test": "cargo test --workspace --locked"
+  }
+}

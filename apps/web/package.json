@@ -1,0 +1,28 @@
+{
+  "name": "@yochacha/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --config vite.dev.ts --host 127.0.0.1",
+    "build": "vue-tsc --noEmit && vite build && vite build --config vite.worker.ts && node compress.mjs",
+    "typecheck": "vue-tsc --noEmit",
+    "lint": "prettier --check src",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@yochacha/api-client": "workspace:*",
+    "@yochacha/hooks": "workspace:*",
+    "@yochacha/ui": "workspace:*",
+    "libsodium-wrappers": "0.8.4",
+    "vue": "^3.5.26",
+    "vue-draggable-plus": "^0.6.1",
+    "vue-router": "^4.6.4"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-vue": "^6.0.3",
+    "@yochacha/tsconfig": "workspace:*",
+    "swagger-ui-dist": "5.36.0",
+    "vite": "^7.3.0"
+  }
+}

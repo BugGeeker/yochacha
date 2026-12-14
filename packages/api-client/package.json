@@ -1,0 +1,17 @@
+{
+  "name": "@yochacha/api-client",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "prettier --check src/index.ts src/runtime src/adapters scripts",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@yochacha/tsconfig": "workspace:*",
+    "openapi-typescript": "7.13.0"
+  }
+}

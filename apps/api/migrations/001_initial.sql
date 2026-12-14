@@ -1,0 +1,66 @@
+CREATE TABLE IF NOT EXISTS settings (
+ id INTEGER PRIMARY KEY CHECK(id=1), encrypted INTEGER NOT NULL, fixed INTEGER NOT NULL DEFAULT 0,
+ hours INTEGER NOT NULL DEFAULT 24 CHECK(hours BETWEEN 1 AND 8760)
+);
+CREATE TABLE IF NOT EXISTS users (
+ id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, hash TEXT NOT NULL,
+ admin INTEGER NOT NULL, first_login INTEGER NOT NULL, epoch INTEGER NOT NULL DEFAULT 0,
+ salt BLOB, wrapped BLOB, recovery BLOB, verified INTEGER NOT NULL DEFAULT 0,
+ public_key BLOB, private_key BLOB
+);
+CREATE TABLE IF NOT EXISTS imports (
+ id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users, request TEXT NOT NULL, created INTEGER NOT NULL,
+ state TEXT NOT NULL DEFAULT 'open', expires INTEGER, UNIQUE(owner,request)
+);
+CREATE TABLE IF NOT EXISTS assets (
+ id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users, batch TEXT NOT NULL REFERENCES imports,
+ name TEXT NOT NULL, title TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL,
+ grouping TEXT NOT NULL, position INTEGER NOT NULL, wrapped BLOB, created INTEGER NOT NULL, visible INTEGER NOT NULL DEFAULT 0,
+ width INTEGER, height INTEGER, duration REAL, original_size INTEGER, UNIQUE(batch,position)
+);
+CREATE TABLE IF NOT EXISTS variants (
+ id TEXT PRIMARY KEY, asset TEXT NOT NULL REFERENCES assets ON DELETE CASCADE,
+ purpose TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL CHECK(size>0), wrapped BLOB,
+ verified INTEGER NOT NULL DEFAULT 0, UNIQUE(asset,purpose)
+);
+CREATE TABLE IF NOT EXISTS collections (
+ id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users, title TEXT NOT NULL, cover TEXT REFERENCES assets,
+ revision INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS collection_items (
+ collection TEXT NOT NULL REFERENCES collections ON DELETE CASCADE,
+ asset TEXT NOT NULL REFERENCES assets ON DELETE CASCADE, position INTEGER NOT NULL,
+ PRIMARY KEY(collection,asset)
+);
+CREATE TABLE IF NOT EXISTS tags (
+ owner TEXT NOT NULL REFERENCES users, target TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('asset','collection')),
+ name TEXT NOT NULL COLLATE NOCASE,PRIMARY KEY(owner,target,kind,name)
+);
+CREATE TABLE IF NOT EXISTS shares (
+ id TEXT PRIMARY KEY, collection TEXT NOT NULL REFERENCES collections ON DELETE CASCADE,
+ recipient TEXT NOT NULL REFERENCES users, UNIQUE(collection,recipient)
+);
+CREATE TABLE IF NOT EXISTS share_keys (
+ grant_id TEXT NOT NULL REFERENCES shares ON DELETE CASCADE, asset TEXT NOT NULL REFERENCES assets ON DELETE CASCADE,
+ wrapped BLOB NOT NULL,PRIMARY KEY(grant_id,asset)
+);
+CREATE TABLE IF NOT EXISTS jobs (
+ asset TEXT PRIMARY KEY REFERENCES assets ON DELETE CASCADE, state TEXT NOT NULL, progress INTEGER NOT NULL DEFAULT 0,
+ error TEXT, attempt INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cleanup_tasks (
+ original TEXT PRIMARY KEY, asset TEXT NOT NULL REFERENCES assets, replacement TEXT NOT NULL, created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS owner_assets ON assets(owner,visible,created DESC,id);
+CREATE INDEX IF NOT EXISTS owner_collections ON collections(owner,created DESC,id);
+CREATE INDEX IF NOT EXISTS membership ON collection_items(asset);
+CREATE INDEX IF NOT EXISTS collection_shares ON shares(recipient);
+CREATE INDEX IF NOT EXISTS pending ON jobs(state,updated);
+PRAGMA user_version=1;
+
+CREATE TABLE IF NOT EXISTS staging (
+ id TEXT PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS integrity (
+ id TEXT PRIMARY KEY REFERENCES variants ON DELETE CASCADE, digest BLOB NOT NULL
+);

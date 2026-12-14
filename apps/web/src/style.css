@@ -1,0 +1,43 @@
+@import "./shared/base.css";
+@import "./features/account/account.css";
+@import "./features/gallery/gallery.css";
+@import "./features/viewer/viewer.css";
+@import "./features/gallery/responsive.css";
+@import "./features/reader/reader.css";
+@media (max-width: 870px) and (prefers-reduced-motion: no-preference) {
+  .modal,
+  .viewer[open],
+  .reader,
+  .directory,
+  .wall {
+    animation: reveal 0.22s var(--motion-out);
+  }
+  .backdrop,
+  .read-image img,
+  .preview img {
+    animation: fade-in 0.18s ease-out;
+  }
+  .preview,
+  .switch button,
+  .sidebar nav button {
+    transition:
+      transform 0.14s var(--motion-out),
+      background-color 0.16s;
+  }
+  .preview:active,
+  .switch button:active,
+  .sidebar nav button:active {
+    transform: scale(0.975);
+  }
+}
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}

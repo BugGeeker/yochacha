@@ -1,0 +1,143 @@
+import { test, expect } from "@playwright/test";
+import {
+  client,
+  server,
+  password,
+  fixture,
+  importFile,
+} from "../support/api.mjs";
+test("初始化语言、站点回退、跨设备账号偏好和管理权限", async ({ browser }) => {
+  const s = await server(4527);
+  const first = await browser.newPage({
+    locale: "fr-FR",
+    viewport: { width: 360, height: 780 },
+  });
+  const second = await browser.newPage({ locale: "en-US" });
+  try {
+    await first.goto(s.base);
+    await expect(first.locator("h1")).toHaveText("Create your private gallery");
+    for (const [value, title] of [
+      ["ko-KR", "개인 갤러리 만들기"],
+      ["zh-TW", "創建私人畫廊"],
+      ["zh-CN", "创建私人画廊"],
+      ["ja-JP", "プライベートギャラリーを作成"],
+    ]) {
+      await first.locator(".front select").selectOption(value);
+      await expect(first.locator("h1")).toHaveText(title);
+      expect(
+        await first.evaluate(() => document.body.scrollWidth <= innerWidth),
+      ).toBeTruthy();
+    }
+    const owner = { username: "owner", password: password() },
+      a = client(s.base);
+    await a("setup", {
+      ...owner,
+      locale: "ja-JP",
+      token: s.token,
+      encrypted: false,
+    });
+    await first.reload();
+    await expect(first.locator("h1")).toHaveText("おかえりなさい");
+    await a("sessions", owner);
+    await a("me/language", { locale: "bad" }, "PATCH", 400);
+    await a("me/language", { locale: "ko-KR" }, "PATCH");
+    await second.request.post(s.base + "/api/sessions", {
+      headers: { "x-yochacha": "1" },
+      data: owner,
+    });
+    await second.goto(s.base);
+    await expect(second.locator("html")).toHaveAttribute("lang", "ko-KR");
+    await second.locator(".identity").click();
+    await second.locator(".profile select").selectOption("zh-CN");
+    await expect.poll(async () => (await a("status")).locale).toBe("zh-CN");
+    await second.reload();
+    await expect(
+      second.getByRole("button", { name: "设置", exact: true }),
+    ).toBeVisible();
+    const member = { username: "member", password: password() };
+    await a("admin/users", member);
+    const b = client(s.base);
+    await b("sessions", member);
+    member.password = password();
+    await b("me/password", { password: member.password });
+    await b("sessions", member);
+    await b("admin/users", undefined, "GET", 403);
+    await first.request.post(s.base + "/api/sessions", {
+      headers: { "x-yochacha": "1" },
+      data: member,
+    });
+    await first.goto(s.base + "/settings");
+    await expect(first.locator(".admin-page")).toHaveCount(0);
+    await expect(first.locator("h1")).toHaveText("アクセス権がありません");
+  } finally {
+    await first.close();
+    await second.close();
+    await s.close();
+  }
+});
+test("缺少媒体工具时不创建管理员", async ({ page }) => {
+  const path = process.env.PATH;
+  let s;
+  try {
+    process.env.PATH = "/nonexistent";
+    s = await server(4528);
+  } finally {
+    process.env.PATH = path;
+  }
+  try {
+    await page.goto(s.base);
+    await expect(page.getByRole("alert")).toContainText("ffprobe");
+    await expect(page.locator("form")).toHaveCount(0);
+    const a = client(s.base);
+    await a(
+      "setup",
+      {
+        token: s.token,
+        username: "owner",
+        password: password(),
+        encrypted: false,
+      },
+      "POST",
+      400,
+    );
+    expect((await a("status")).setup).toBe(true);
+  } finally {
+    await s.close();
+  }
+});
+test("首次登录缩略图自动重试并保留无障碍名称", async ({ page }) => {
+  const s = await server(4529),
+    a = client(s.base),
+    login = { username: "owner", password: password() };
+  try {
+    await a("setup", { ...login, token: s.token, encrypted: false });
+    await a("sessions", login);
+    const id = await importFile(a, fixture(), "sample.png", "");
+    await expect
+      .poll(async () => (await a("gallery")).items[0].thumbnail)
+      .toBeTruthy();
+    let count = 0;
+    await page.route("**/assets/" + id + "/variants/**", (route) =>
+      ++count < 3 ? route.abort() : route.continue(),
+    );
+    await page.goto(s.base);
+    await page.getByLabel("用户名", { exact: true }).fill(login.username);
+    await page.getByLabel("密码", { exact: true }).fill(login.password);
+    await page.getByRole("button", { name: "登录", exact: true }).click();
+    await expect
+      .poll(() =>
+        page
+          .locator(".preview img")
+          .evaluateAll((imgs) => imgs.some((img) => img.naturalWidth > 0)),
+      )
+      .toBe(true);
+    expect(count).toBe(3);
+    await expect(page.locator(".preview")).toHaveAttribute(
+      "aria-label",
+      /sample/,
+    );
+    await expect(page.locator(".tile")).not.toContainText("sample");
+  } finally {
+    await s.close();
+  }
+});

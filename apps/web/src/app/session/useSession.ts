@@ -1,0 +1,154 @@
+import {
+  prepare,
+  useDistribution,
+  clearStreams,
+} from "../../features/media/distribution";
+import { applyStatus } from "../../locale";
+import { subscribeEvents } from "@yochacha/api-client";
+import { ref, watch, onUnmounted } from "vue";
+import { useRouter } from "vue-router";
+import {
+  onExpired,
+  getStatus,
+  lock as lockAll,
+  logout,
+  type Status,
+} from "@yochacha/api-client";
+import { message } from "../../shared/format";
+import { useHealth } from "./useHealth";
+import { useMaintenance } from "../maintenance/useMaintenance";
+export function useSession() {
+  const router = useRouter();
+  const { connected, retry } = useHealth();
+  const status = ref<Status>(),
+    renamed = ref(false),
+    masked = ref(false),
+    failure = ref(""),
+    pulse = ref(0);
+  let seq = 0;
+  const { maintenance, restoring, task } = useMaintenance(
+    status,
+    failure,
+    masked,
+  );
+  const unsubscribe = onExpired(end);
+  async function refresh() {
+    const ticket = ++seq;
+    try {
+      const next = await getStatus();
+      if (ticket !== seq) return;
+      const prefix = await prepare(next);
+      if (ticket !== seq) return;
+      useDistribution(prefix);
+      if (next.maintenance) maintenance();
+      if (next.user || next.setup) renamed.value = false;
+      applyStatus(next);
+      status.value = next;
+      failure.value = "";
+      if (!next.user) masked.value = false;
+    } catch (e) {
+      failure.value = message(e);
+      masked.value = true;
+    }
+  }
+  watch(connected, (ok) => {
+    if (ok) void refresh();
+    else if (status.value?.user) masked.value = true;
+  });
+  function end() {
+    void router.replace("/");
+    seq++;
+    useDistribution("");
+    status.value = undefined;
+    masked.value = false;
+    void refresh();
+  }
+  function renamedAccount() {
+    renamed.value = true;
+    if (status.value?.user) end();
+  }
+  const confirmLogout = ref(false);
+  watch([masked, restoring, () => status.value?.user?.id], () => {
+    if (masked.value || restoring.value) clearStreams();
+    confirmLogout.value = false;
+  });
+  function requestLeave(lock: boolean) {
+    if (lock) void leave(true);
+    else confirmLogout.value = true;
+  }
+  async function leave(lock: boolean) {
+    confirmLogout.value = false;
+    masked.value = true;
+    try {
+      if (lock) await lockAll();
+      else await logout();
+      end();
+    } catch (e) {
+      failure.value = message(e);
+    }
+  }
+  function key(e: KeyboardEvent) {
+    if (e.key === "Escape" && e.shiftKey && status.value?.user) {
+      e.preventDefault();
+      e.stopPropagation();
+      masked.value = true;
+    }
+  }
+  function visibility() {
+    if (!document.hidden) void refresh();
+  }
+  function hide() {
+    if (status.value?.user) masked.value = true;
+  }
+  window.addEventListener("session-ended", end);
+  window.addEventListener("username-changed", renamedAccount);
+  window.addEventListener("keydown", key, true);
+  window.addEventListener("pagehide", hide);
+  document.addEventListener("visibilitychange", visibility);
+  onUnmounted(() => {
+    unsubscribe();
+    window.removeEventListener("session-ended", end);
+    window.removeEventListener("username-changed", renamedAccount);
+    window.removeEventListener("keydown", key, true);
+    window.removeEventListener("pagehide", hide);
+    document.removeEventListener("visibilitychange", visibility);
+  });
+  watch(
+    () =>
+      !restoring.value && status.value?.user?.step === "ready"
+        ? status.value.user.id
+        : null,
+    (id, _, cleanup) => {
+      if (!id) return;
+      cleanup(
+        subscribeEvents({
+          maintenance,
+          locked: end,
+          jobs: () => pulse.value++,
+          disconnected() {
+            if (restoring.value) return;
+            hide();
+            void refresh();
+          },
+        }),
+      );
+    },
+  );
+  return {
+    connected,
+    retry,
+    status,
+    renamed,
+    masked,
+    failure,
+    pulse,
+    restoring,
+    task,
+    refresh,
+    end,
+    hide,
+    confirmLogout,
+    requestLeave,
+    leave,
+  };
+}

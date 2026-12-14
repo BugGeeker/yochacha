@@ -1,0 +1,19 @@
+{
+  "name": "@yochacha/hooks",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "vue": "^3.5.26"
+  },
+  "devDependencies": {
+    "@yochacha/tsconfig": "workspace:*"
+  },
+  "scripts": {
+    "typecheck": "vue-tsc --noEmit",
+    "lint": "prettier --check src"
+  }
+}

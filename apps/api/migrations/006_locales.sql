@@ -1,0 +1,3 @@
+ALTER TABLE users ADD COLUMN locale TEXT;
+ALTER TABLE settings ADD COLUMN locale TEXT NOT NULL DEFAULT 'en-US';
+PRAGMA user_version=6;

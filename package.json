@@ -1,0 +1,32 @@
+{
+  "name": "yochacha",
+  "private": true,
+  "packageManager": "pnpm@10.28.2",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "test:e2e": "pnpm --filter @yochacha/e2e test:e2e",
+    "typecheck": "turbo run typecheck",
+    "lint": "turbo run lint",
+    "format": "prettier --write apps/web/src packages/*/src packages/api-client/scripts scripts && cargo fmt --all",
+    "test:integration": "cargo build --locked && node tests/e2e/integration/api.mjs && node tests/e2e/integration/events.mjs && node tests/e2e/integration/matrix.mjs && node tests/e2e/integration/covers.mjs && node tests/e2e/integration/transcode.mjs && node tests/e2e/integration/failures.mjs && node tests/e2e/integration/backup.mjs && node tests/e2e/integration/backup-interrupt.mjs",
+    "test:cdn": "cargo build --locked && pnpm --filter @yochacha/web build && node tests/e2e/integration/cdn-edge.mjs && node tests/e2e/integration/cdn.mjs",
+    "test:dev": "node tests/e2e/integration/dev.mjs",
+    "test:restore": "docker compose config --quiet && docker compose -p yochacha-check build && node tests/e2e/integration/space.mjs && node tests/e2e/integration/restore.mjs",
+    "api:generate": "node packages/api-client/scripts/generate.mjs",
+    "api:check": "node packages/api-client/scripts/generate.mjs --check",
+    "check:boundaries": "node scripts/check-boundaries.mjs",
+    "check": "cargo fmt --all -- --check && pnpm api:check && pnpm check:boundaries && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
+  },
+  "devDependencies": {
+    "turbo": "^2.7.0",
+    "typescript": "~5.9.3",
+    "prettier": "^3.7.0",
+    "vue-tsc": "^3.2.0",
+    "vitest": "^4.0.0"
+  }
+}

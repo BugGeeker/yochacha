@@ -1,0 +1,33 @@
+import type { Collection } from "@yochacha/api-client";
+import { checkedTags } from "./checkedTags";
+export function fields(d: Collection) {
+  return {
+    title: d.title,
+    creator: d.author ?? "",
+    issue: d.issue ? String(d.issue) : "",
+    tags: d.tags.slice(),
+    pendingTag: "",
+    cover: d.cover,
+    mode: d.orderMode,
+  };
+}
+export function conflicts(a: Collection, b: Collection) {
+  // 标签和创作者名称也能从其他页面单独修改，不一定更新作品集版本。
+  return (
+    a.revision !== b.revision ||
+    (a.author ?? "") !== (b.author ?? "") ||
+    a.tags.join("，") !== b.tags.join("，")
+  );
+}
+export function validate(draft: ReturnType<typeof fields>) {
+  const ok = (v: string) =>
+    v.trim().length > 0 &&
+    new TextEncoder().encode(v.trim()).length <= 500 &&
+    !/\p{Cc}/u.test(v.trim());
+  if (!ok(draft.title) || (draft.creator.trim() && !ok(draft.creator)))
+    throw Error("请检查名称或创作者，内容不能为空或过长");
+  const n = Number(draft.issue);
+  if (draft.issue && (!Number.isInteger(n) || n < 1 || n > 4294967295))
+    throw Error("期号应为正整数");
+  return checkedTags(draft.tags, draft.pendingTag);
+}

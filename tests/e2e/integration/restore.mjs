@@ -1,0 +1,172 @@
+// 仅在两个新建的随机 Compose 项目中执行。备份在内存中传递。
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
+import assert from "node:assert/strict";
+import { client, fixture, password, importFile } from "../support/api.mjs";
+const image = "yochacha-check-gallery:latest";
+const prefix = "yo-test-" + randomUUID().slice(0, 12);
+const origin = prefix + "-origin",
+  clone = prefix + "-restore";
+const base = "http://127.0.0.1:4497";
+const docker = (args, input) =>
+  execFileSync("docker", args, {
+    input,
+    maxBuffer: 32 << 20,
+    env: { ...process.env, YOCHACHA_PORT: "4497", YOCHACHA_SECURE: "0" },
+  });
+function compose(name, ...args) {
+  return docker(
+    ["compose", "-p", name, "-f", "compose.yaml", "-f", "-", ...args],
+    "services:\n  gallery:\n    image: " + image + "\n",
+  );
+}
+function up(name) {
+  compose(name, "up", "-d", "--no-build", "--wait", "--wait-timeout", "45");
+}
+const owner = { username: "owner", password: password() },
+  recipient = { username: "recipient", password: password() };
+const a = client(base),
+  b = client(base);
+try {
+  up(origin);
+  const token = compose(
+    origin,
+    "exec",
+    "-T",
+    "gallery",
+    "cat",
+    "/data/setup-token",
+  )
+    .toString()
+    .trim();
+  await a("setup", { ...owner, token, encrypted: true });
+  await a("sessions", owner);
+  const { recovery } = await a("vault/setup", owner);
+  await a("vault/verify-recovery", { recovery });
+  await a("admin/users", recipient);
+  await b("sessions", recipient);
+  recipient.password = password();
+  await b("me/password", recipient);
+  await b("sessions", recipient);
+  await b("vault/verify-recovery", await b("vault/setup", recipient));
+  const vid = await importFile(a, fixture(true), "片段.mp4", "", "video");
+  const img = await importFile(a, fixture(), "画面.png", "");
+  let jobs;
+  for (let i = 0; i < 100; i++) {
+    await sleep(400);
+    jobs = (await a("jobs")).items;
+    if (jobs.every((j) => ["done", "failed"].includes(j.state))) break;
+  }
+  console.log(
+    "Linux worker",
+    jobs.map((j) => [j.state, j.error]),
+  );
+  assert(jobs.every((j) => j.state === "done"));
+  const tracks = (await a("assets/" + vid + "/playback")).items;
+  assert(
+    tracks.some((t) => t.purpose === "av1") &&
+      tracks.some((t) => t.purpose === "h264"),
+  );
+  assert(
+    (await a("assets/" + img + "/playback")).items.some(
+      (t) => t.mime === "image/avif",
+    ),
+  );
+  const src = execFileSync(
+    "ffmpeg",
+    [
+      "-v",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      "nullsrc=s=1280x900,geq=random(1)*255:128:128",
+      "-frames:v",
+      "1",
+      "-c:v",
+      "png",
+      "-f",
+      "image2pipe",
+      "pipe:1",
+    ],
+    { maxBuffer: 8 << 20 },
+  );
+  assert(src.length > 1048577);
+  const asset = await importFile(a, src, "跨块.png", "new:留存");
+  const collection = (await a("collections")).items[0];
+  const grant = await a("collections/" + collection.id + "/shares", {
+    username: recipient.username,
+  });
+  const path = "assets/" + asset;
+  const original = (await a(path + "/playback")).items.find(
+    (t) => t.purpose === "original",
+  );
+  const file = path + "/variants/" + original.id;
+  await a("vault/lock", {});
+  compose(origin, "stop");
+  const archive = docker([
+    "run",
+    "--rm",
+    "-v",
+    origin + "_library:/data:ro",
+    "--entrypoint",
+    "tar",
+    image,
+    "-C",
+    "/data",
+    "-cf",
+    "-",
+    ".",
+  ]);
+  for (const secret of [token, recovery, owner.password, recipient.password])
+    assert(!archive.includes(secret));
+  assert(!archive.includes(src.subarray(0, 64)));
+  compose(clone, "create", "--no-build");
+  docker(
+    [
+      "run",
+      "--rm",
+      "-i",
+      "-v",
+      clone + "_library:/data",
+      "--entrypoint",
+      "tar",
+      image,
+      "-C",
+      "/data",
+      "-xf",
+      "-",
+    ],
+    archive,
+  );
+  up(clone);
+  await b("shared", undefined, "GET", 401);
+  await b("sessions", recipient);
+  const res = await b(file + "?grant=" + grant.id, undefined, "GET", 206, {
+    range: "bytes=1048574-1048577",
+  });
+  assert(res.equals(src.subarray(1048574, 1048578)));
+  owner.password = password();
+  await a("vault/recover", { ...owner, recovery });
+  await a("sessions", owner);
+  assert((await a(file)).equals(src));
+  for (const v of tracks) {
+    const recovered = await a("assets/" + vid + "/variants/" + v.id);
+    assert.equal(recovered.length, v.size);
+    execFileSync(
+      "ffmpeg",
+      ["-v", "error", "-xerror", "-i", "pipe:0", "-f", "null", "-"],
+      { input: recovered },
+    );
+  }
+  assert.equal(
+    (await a("jobs")).items.find((j) => j.id === asset).state,
+    "waiting",
+  );
+  console.log(
+    "PASS backup, fresh volume, independent share, recovery, cross-block and full reads, no resumed grant",
+  );
+} finally {
+  for (const name of [clone, origin]) compose(name, "down", "--volumes");
+}

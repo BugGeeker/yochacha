@@ -1,0 +1,99 @@
+name: Release candidate
+on:
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: Stage signed packages and images after platform acceptance
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  tests:
+    uses: ./.github/workflows/ci.yml
+  native:
+    needs: tests
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, platform: macos-arm64, target: aarch64-apple-darwin }
+          - { runner: macos-15, platform: macos-amd64, target: x86_64-apple-darwin }
+          - { runner: ubuntu-24.04, platform: linux-amd64, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, platform: linux-arm64, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: apps/web/dist
+      - if: runner.os == 'macOS'
+        run: |
+          rustup target add ${{ matrix.target }}
+          cargo build --locked --release --bins --target ${{ matrix.target }}
+          scripts/pack-native.sh ${{ matrix.platform }} target/${{ matrix.target }}/release
+      - if: runner.os == 'Linux'
+        run: |
+          docker buildx build --target binaries --output type=local,dest=bin .
+          scripts/pack-native.sh ${{ matrix.platform }} bin
+          for service in gallery origin; do
+            docker build --target "$service" -t "yochacha-$service:candidate" .
+          done
+          docker run -d --name smoke -e YOCHACHA_LOCAL_SETUP=1 yochacha-gallery:candidate
+          docker exec smoke curl --retry 15 --retry-connrefused -fsS http://127.0.0.1:4380/api/health
+          docker rm -f smoke
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.platform }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+  stage:
+    if: inputs.draft && github.ref == 'refs/heads/main'
+    needs: native
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-*64'
+          merge-multiple: true
+          path: dist
+      - name: Prepare signed release files
+        env:
+          FNPACK_URL: ${{ vars.FNPACK_URL }}
+          FNPACK_SHA256: ${{ vars.FNPACK_SHA256 }}
+          KEY: ${{ secrets.FNPACK_KEY_B64 }}
+          CERT: ${{ secrets.FNPACK_CERT_B64 }}
+        run: |
+          version=$(awk -F'"' '/^version = /{print $2;exit}' Cargo.toml)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          test "$(find dist -name '*.tar.gz' | wc -l)" -eq 4
+          curl --proto '=https' -fsSL "$FNPACK_URL" -o "$RUNNER_TEMP/fnpack"
+          echo "$FNPACK_SHA256  $RUNNER_TEMP/fnpack" | sha256sum -c -
+          chmod 700 "$RUNNER_TEMP/fnpack"
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/key" "$RUNNER_TEMP/cert"' EXIT
+          echo "${KEY:?}" | base64 -d > "$RUNNER_TEMP/key"
+          echo "${CERT:?}" | base64 -d > "$RUNNER_TEMP/cert"
+          PATH="$RUNNER_TEMP:$PATH" scripts/pack-fpk.sh "$version" "$RUNNER_TEMP/key" "$RUNNER_TEMP/cert"
+          cp compose.release.yaml dist/
+          cd dist
+          sha256sum *.tar.gz *.fpk compose.release.yaml > SHA256SUMS
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Stage draft and versioned images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" dist/* --target "$GITHUB_SHA" --draft --generate-notes
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for service in origin gallery; do
+            image="ghcr.io/$GITHUB_REPOSITORY"
+            if [ "$service" = origin ]; then image="$image-origin"; fi
+            docker buildx build --target "$service" --platform linux/amd64,linux/arm64 --push -t "$image:$VERSION" .
+          done

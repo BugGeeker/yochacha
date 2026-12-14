@@ -1,0 +1,190 @@
+use super::shares::wrap;
+use crate::auth::User;
+use crate::gallery::{Collection, Scope, detail};
+use crate::http::error::{Reply, Result, bad, conflict};
+use crate::state::{App, Tx};
+use axum::Json;
+use axum::extract::{Path, Query, State};
+use serde::Deserialize;
+use sqlx::Row;
+
+#[derive(utoipa::ToSchema, serde::Serialize)]
+pub(super) struct Revision {
+    ok: bool,
+    revision: i64,
+}
+
+#[derive(Deserialize, utoipa::ToSchema)]
+pub(super) struct Items {
+    revision: i64,
+    items: Vec<String>,
+}
+
+#[derive(Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Order {
+    revision: i64,
+    mode: String,
+    #[serde(default)]
+    asset_ids: Vec<String>,
+}
+
+#[utoipa::path(
+    put,
+    path = "/collections/{id}/order",
+    operation_id = "setOrder",
+    params(("id" = String, Path)),
+    request_body = Order,
+    responses((status = 200, body = Collection))
+)]
+pub(super) async fn order(
+    State(app): State<App>,
+    u: User,
+    Path(cid): Path<String>,
+    Json(req): Json<Order>,
+) -> Result<Json<Collection>> {
+    if !matches!(req.mode.as_str(), "manual" | "global" | "original") {
+        return Err(bad("未知顺序"));
+    }
+    let mut tx = app.transaction().await?;
+    let revision: i64 =
+        sqlx::query_scalar("SELECT revision FROM collections WHERE owner=? AND id=?")
+            .bind(&u.id)
+            .bind(&cid)
+            .fetch_one(&mut *tx)
+            .await?;
+    if revision != req.revision {
+        return Err(conflict("作品集已变更，请重新打开排序"));
+    }
+    if req.mode == "manual" {
+        let mut members = sqlx::query_scalar::<_, String>(
+            "SELECT asset FROM collection_items WHERE collection=?",
+        )
+        .bind(&cid)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .collect::<std::collections::HashSet<_>>();
+        if members.len() != req.asset_ids.len()
+            || !req.asset_ids.iter().all(|id| members.remove(id))
+        {
+            return Err(bad("请提交全部作品且不重复"));
+        }
+        for (idx, id) in req.asset_ids.iter().enumerate() {
+            sqlx::query("UPDATE collection_items SET position=? WHERE collection=? AND asset=?")
+                .bind(idx as i64)
+                .bind(&cid)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+    sqlx::query("UPDATE collections SET revision=revision+1,order_mode=? WHERE id=?")
+        .bind(req.mode)
+        .bind(&cid)
+        .execute(&mut *tx)
+        .await?;
+    u.check()?;
+    tx.commit().await?;
+    detail(State(app), u, Path(cid), Query(Scope { grant: None })).await
+}
+
+#[utoipa::path(
+    put,
+    path = "/collections/{id}/items",
+    operation_id = "setMembership",
+    params(("id" = String, Path)),
+    request_body = Items,
+    responses((status = 200, body = Revision))
+)]
+pub(super) async fn membership(
+    State(app): State<App>,
+    u: User,
+    Path(cid): Path<String>,
+    Json(req): Json<Items>,
+) -> Reply<Revision> {
+    let mut tx = app.transaction().await?;
+    let n = sqlx::query(
+        "UPDATE collections SET revision=revision+1 WHERE id=? AND owner=? AND revision=?",
+    )
+    .bind(&cid)
+    .bind(&u.id)
+    .bind(req.revision)
+    .execute(&mut *tx)
+    .await?;
+    if n.rows_affected() == 0 {
+        return Err(conflict("作品集已变更，请刷新"));
+    }
+    let wanted: std::collections::HashSet<_> = req.items.iter().collect();
+    if wanted.len() != req.items.len() {
+        return Err(conflict("重复的作品"));
+    }
+    let rows = sqlx::query_as::<_, (String, i64)>(
+        "SELECT asset,position FROM collection_items WHERE collection=?",
+    )
+    .bind(&cid)
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut pos = rows.iter().map(|r| r.1).max().unwrap_or(-1);
+    let mut old = std::collections::HashSet::new();
+    for (asset, _) in rows {
+        if !wanted.contains(&asset) {
+            sqlx::query("DELETE FROM collection_items WHERE collection=? AND asset=?")
+                .bind(&cid)
+                .bind(&asset)
+                .execute(&mut *tx)
+                .await?;
+        }
+        old.insert(asset);
+    }
+    for a in &req.items {
+        if !old.contains(a) {
+            pos += 1;
+            attach(&mut tx, &u, &cid, a, pos).await?;
+        }
+    }
+    sqlx::query("UPDATE collections SET cover=NULL WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM collection_items WHERE collection=?1 AND asset=cover)").bind(&cid).execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM share_keys WHERE grant_id IN(SELECT id FROM shares WHERE collection=?1) AND asset NOT IN(SELECT asset FROM collection_items WHERE collection=?1)").bind(&cid).execute(&mut *tx).await?;
+    queue_cover(&mut tx, &cid).await?;
+    u.check()?;
+    tx.commit().await?;
+    Ok(Json(Revision {
+        ok: true,
+        revision: req.revision + 1,
+    }))
+}
+
+pub(super) async fn queue_cover(tx: &mut Tx<'_>, cid: &str) -> Result<()> {
+    sqlx::query("DELETE FROM cover_queue WHERE collection=?")
+        .bind(cid)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("INSERT INTO cover_queue(collection) SELECT id FROM collections WHERE id=? AND cover IS NULL").bind(cid).execute(&mut **tx).await?;
+    Ok(())
+}
+
+pub async fn attach(tx: &mut Tx<'_>, u: &User, cid: &str, a: &str, pos: i64) -> Result<()> {
+    let asset=sqlx::query("SELECT wrapped FROM assets WHERE owner=?1 AND id=?2 AND visible=1 AND EXISTS(SELECT 1 FROM collections WHERE owner=?1 AND id=?3)").bind(&u.id).bind(a).bind(cid).fetch_one(&mut **tx).await?;
+    sqlx::query("INSERT INTO collection_items(collection,asset,position,original_position) SELECT ?1,?2,?3,coalesce(max(original_position),-1)+1 FROM collection_items WHERE collection=?1")
+        .bind(cid)
+        .bind(a)
+        .bind(pos)
+        .execute(&mut **tx)
+        .await?;
+    queue_cover(tx, cid).await?;
+    if u.encrypted {
+        let grants=sqlx::query("SELECT s.id,u.public_key FROM shares s JOIN users u ON s.recipient=u.id WHERE s.collection=?").bind(cid).fetch_all(&mut **tx).await?;
+        for g in grants {
+            wrap(
+                tx,
+                u,
+                g.get("id"),
+                g.get("public_key"),
+                a,
+                asset.get("wrapped"),
+            )
+            .await?
+        }
+    }
+    Ok(())
+}

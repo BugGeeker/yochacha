@@ -1,0 +1,68 @@
+:root {
+  --nav: 226px;
+  --button: #585aca;
+}
+hr {
+  border: none;
+  border-top: 1px solid var(--line);
+  width: 100%;
+}
+.center {
+  min-height: 100dvh;
+  display: grid;
+  align-content: center;
+  justify-content: center;
+  justify-items: center;
+  gap: 20px;
+}
+.inline,
+.choice,
+.search,
+.online,
+.account small,
+.chips label,
+.badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.choice {
+  padding: 13px;
+  border-radius: 10px;
+  background: #ffffff04;
+  border: 1px solid var(--line);
+  gap: 12px;
+}
+.choice span {
+  flex: 1;
+}
+.choice small {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+}
+.choice svg,
+.center > svg {
+  color: var(--accent);
+}
+.inline .field {
+  flex: 1;
+  min-width: 0;
+}
+.credit-fields .field input {
+  height: 36px;
+  padding-block: 0;
+}
+@media (pointer: coarse), (max-width: 850px) {
+  .credit-fields .field input {
+    height: 44px;
+  }
+}
+.truncate {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  text-align: left;
+}

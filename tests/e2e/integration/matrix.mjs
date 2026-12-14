@@ -1,0 +1,163 @@
+import { server, client, password, importFile, fixture } from "../support/api.mjs";
+import assert from "node:assert/strict";
+import { setTimeout as sleep } from "node:timers/promises";
+import { randomUUID, randomBytes } from "node:crypto";
+import { join } from "node:path";
+import { readFile, writeFile } from "node:fs/promises";
+const s = await server(4495);
+const a = client(s.base),
+  b = client(s.base),
+  c = client(s.base),
+  other = client(s.base);
+const owner = { username: "userA", password: password() };
+const loginB = { username: "userB", password: password() },
+  loginC = { username: "userC", password: password() };
+try {
+  const params = { ...owner, token: s.token, encrypted: true };
+  const race = await Promise.all(
+    [0, 1].map(() =>
+      fetch(s.base + "/api/setup", {
+        method: "POST",
+        headers: { "x-yochacha": "1", "content-type": "application/json" },
+        body: JSON.stringify(params),
+      }),
+    ),
+  );
+  assert.deepEqual(race.map((r) => r.status).sort(), [200, 409]);
+  await a("sessions", owner);
+  const backup = await a("vault/setup", owner);
+  await a("vault/verify-recovery", backup);
+  await a(
+    "vault/recover",
+    { ...owner, recovery: randomBytes(32).toString("base64url") },
+    "POST",
+    400,
+  );
+  await other("sessions", owner);
+  for (const [r, user] of [
+    [b, loginB],
+    [c, loginC],
+  ]) {
+    await a("admin/users", user);
+    await r("sessions", user);
+    const old = { ...user };
+    user.password = password();
+    await r("me/password", { password: user.password });
+    await r("sessions", old, "POST", 400);
+    await r("sessions", user);
+    await r("vault/verify-recovery", await r("vault/setup", user));
+  }
+  const incomplete = {
+    request: randomUUID(),
+    items: [{ name: "半成品.png", group: "", kind: "image" }],
+  };
+  const batch = await a("imports", incomplete);
+  assert.deepEqual(await a("imports", incomplete), batch);
+  await a("imports/" + batch.id + "/commit", {}, "POST", 409);
+  assert.equal((await a("gallery")).items.length, 0);
+  assert.equal((await a("imports")).items.length, 1);
+  await a("imports/" + batch.id, undefined, "DELETE");
+  assert.equal((await a("imports")).items.length, 0);
+  const cid = (await a("collections", { title: "留白" })).id;
+  const cp = "collections/" + cid;
+  const share = await a(cp + "/shares", { username: loginB.username });
+  const grant = "?grant=" + share.id;
+  await a("admin/settings", { hours: 3, encrypted: true }, "PATCH");
+  const img = fixture();
+  const id = await importFile(a, img, "第一张.png", "existing:" + cid);
+  const path = "assets/" + id;
+  const job = (await a("jobs")).items[0];
+  assert(Math.abs(job.expires - Date.now() / 1000 - 10800) < 10);
+  await a("admin/settings", { hours: 1, encrypted: true }, "PATCH");
+  assert.equal((await a("jobs")).items[0].expires, job.expires);
+  await a(path + "/tags", { tags: ["私有标签"] }, "PUT");
+  await a(
+    cp,
+    { title: "留白", cover: id, revision: (await a(cp)).revision },
+    "PATCH",
+  );
+  assert.equal((await b("shared")).items[0].cover, id);
+  assert.equal((await c("shared")).items.length, 0);
+  assert.equal((await b("gallery?query=第一张")).items.length, 0);
+  assert.deepEqual((await b(cp + grant)).items[0].tags, []);
+  await c(cp + grant, undefined, "GET", 404);
+  await b(path, { title: "改名" }, "PATCH", 404);
+  const original = (await b(path + "/playback" + grant)).items.find(
+    (v) => v.purpose === "original",
+  );
+  const file = path + "/variants/" + original.id;
+  await c(file + grant, undefined, "GET", 404);
+  assert(
+    (
+      await b(file + grant, undefined, "GET", 206, { range: "bytes=-37" })
+    ).equals(img.subarray(-37)),
+  );
+  assert(
+    (
+      await b(file + grant, undefined, "GET", 206, { range: "bytes=30-" })
+    ).equals(img.subarray(30)),
+  );
+  assert(
+    (
+      await b(file + grant, undefined, "GET", 200, { range: "bytes=0-1,3-4" })
+    ).equals(img),
+  );
+  await b(file + grant, undefined, "GET", 416, {
+    range: "bytes=" + img.length + "-",
+  });
+  assert.equal((await b(file + grant, undefined, "HEAD")).length, 0);
+  const second =
+    "collections/" + (await a("collections", { title: "第二辑" })).id;
+  await a(second + "/items", { revision: 0, items: [id] }, "PUT");
+  const share2 = await a(second + "/shares", { username: loginB.username });
+  const grant2 = "?grant=" + share2.id;
+  const { revision } = await a(cp);
+  await a(cp + "/items", { revision, items: [] }, "PUT");
+  await b(file + grant, undefined, "GET", 404);
+  assert((await b(file + grant2)).equals(img));
+  const memberId = (await b("status")).user.id;
+  const renamed = "光影";
+  await b(
+    "me/username",
+    { username: renamed, currentPassword: loginB.password },
+    "PATCH",
+  );
+  await b(file + grant2, undefined, "GET", 401);
+  loginB.username = renamed;
+  assert.equal((await b("sessions", loginB)).id, memberId);
+  assert.equal((await a(second + "/shares")).items[0].username, renamed);
+  assert((await b(file + grant2)).equals(img));
+  const personal = await importFile(b, img, "独立.png", "");
+  await a("assets/" + personal + "/playback", undefined, "GET", 404);
+  await a("vault/lock", {});
+  await other("gallery", undefined, "GET", 401);
+  await a("sessions", owner);
+  assert.equal(
+    (await a("jobs")).items.find((x) => x.id === id).state,
+    "waiting",
+  );
+  await a("job-batches/" + job.batch + "/reauthorize", {});
+  await s.restart();
+  await b("sessions", loginB);
+  await b(path + "/playback" + grant2);
+  await a("sessions", owner);
+  assert.equal(
+    (await a("jobs")).items.find((x) => x.id === id).state,
+    "waiting",
+  );
+  await a(second + "/shares/" + share2.id, undefined, "DELETE");
+  await b(file + grant2, undefined, "GET", 404);
+  const created = await a(second + "/shares", { username: loginB.username });
+  assert.notEqual(created.id, share2.id);
+  await b(file + grant2, undefined, "GET", 404);
+  const disk = join(s.data, "objects", original.id.replaceAll("-", ""));
+  const bytes = await readFile(disk);
+  bytes[bytes.length - 1] ^= 1;
+  await writeFile(disk, bytes);
+  await a(file, undefined, "GET", 500);
+  console.log(
+    "PASS concurrent setup, failed recovery, first password, incomplete batch, grant duration, 3 accounts, 2 grants, cover, tags, HEAD/Range, lock, reauthorize, restart, stale grant, damaged footer",
+  );
+} finally {
+  await s.close();
+}

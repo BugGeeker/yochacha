@@ -1,0 +1,93 @@
+//! 全库操作的任务记录和活动库指针独立于画廊，切换时仍可查询。
+use crate::http::error::{Error, Result, bad, conflict};
+use crate::state::App;
+use axum::extract::DefaultBodyLimit;
+use axum::http::StatusCode;
+use std::path::Path as FsPath;
+use tokio::fs::{self, File};
+use uuid::Uuid;
+mod archive;
+mod export;
+mod restore;
+mod upload;
+
+impl From<std::io::Error> for Error {
+    fn from(e: std::io::Error) -> Self {
+        tracing::warn!(kind=?e.kind(),"备份存储操作失败");
+        Self(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "请检查备份文件、磁盘空间与读写权限",
+        )
+    }
+}
+
+fn invalid() -> Error {
+    bad("备份格式、内容或密码不正确")
+}
+
+fn busy() -> Error {
+    conflict("已有任务正在使用这些文件，请稍后重试")
+}
+
+fn uuid(s: &str) -> Result<Uuid> {
+    let n = Uuid::parse_str(s).map_err(|_| invalid())?;
+    if n.to_string() != s {
+        return Err(invalid());
+    }
+    Ok(n)
+}
+
+async fn private(path: &FsPath) -> Result<()> {
+    let mut b = fs::DirBuilder::new();
+    b.recursive(true);
+    #[cfg(unix)]
+    b.mode(0o700);
+    b.create(path).await?;
+    if !fs::symlink_metadata(path).await?.is_dir() {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+fn free(path: &FsPath) -> Result<u64> {
+    let v = rustix::fs::statvfs(path).map_err(std::io::Error::from)?;
+    Ok((v.f_bavail as u64).saturating_mul(v.f_frsize as u64))
+}
+
+async fn sync_dir(path: &FsPath) -> Result<()> {
+    File::open(path).await?.sync_all().await?;
+    Ok(())
+}
+mod control;
+mod identity;
+mod listing;
+mod maintenance;
+mod retention;
+pub(crate) use control::Control;
+use control::locate;
+use identity::actor;
+pub(crate) use identity::verify;
+
+pub(crate) use listing::Task;
+use listing::summary;
+
+pub(crate) use maintenance::maintenance;
+pub(crate) use retention::retention;
+use utoipa_axum::{
+    router::{OpenApiRouter, UtoipaMethodRouterExt},
+    routes,
+};
+pub(crate) fn routes() -> OpenApiRouter<App> {
+    OpenApiRouter::new()
+        .routes(routes!(listing::list, export::begin))
+        .routes(routes!(listing::status, retention::clear))
+        .routes(routes!(export::download))
+        .routes(routes!(upload::start))
+        .routes(routes!(upload::check))
+        .routes(routes!(upload::chunk).layer(DefaultBodyLimit::max(upload::CHUNK)))
+        .routes(routes!(upload::finish))
+        .routes(routes!(restore::preview))
+        .routes(routes!(restore::start))
+        .routes(routes!(listing::restore_status))
+        .routes(routes!(restore::remove))
+}

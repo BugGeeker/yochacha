@@ -1,0 +1,76 @@
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly code?: string,
+    readonly requestId?: string,
+  ) {
+    super(message);
+  }
+}
+
+let expired: (() => void) | undefined;
+export function onExpired(handler: () => void) {
+  expired = handler;
+  return () => {
+    if (expired === handler) expired = undefined;
+  };
+}
+
+export function url(
+  path: string,
+  query?: Record<string, string | number | boolean | null | undefined>,
+) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query ?? {})) {
+    if (value !== undefined && value !== null) params.set(key, String(value));
+  }
+  return params.size ? path + "?" + params : path;
+}
+
+export async function request<T>(
+  method: string,
+  path: string,
+  body: unknown,
+  signal?: AbortSignal,
+  headers?: Record<string, string>,
+): Promise<T> {
+  const binary = body instanceof Blob;
+  const response = await fetch(path, {
+    method,
+    cache: "no-store",
+    credentials: "same-origin",
+    mode: "same-origin",
+    redirect: "error",
+    signal,
+    headers: {
+      ...headers,
+      "x-yochacha": "1",
+      "content-type": binary ? "application/octet-stream" : "application/json",
+    },
+    body: binary ? body : JSON.stringify(body),
+  });
+  if (!response.ok) {
+    if (
+      response.status === 401 &&
+      path !== "/api/sessions" &&
+      path !== "/api/vault/unlock"
+    )
+      expired?.();
+    const reason: unknown = await response.json().catch(() => null);
+    const field = (key: string) => {
+      const value: unknown =
+        reason && typeof reason === "object"
+          ? Reflect.get(reason, key)
+          : undefined;
+      return typeof value === "string" ? value : undefined;
+    };
+    throw new ApiError(
+      response.status,
+      field("message") ?? "请求未完成，请检查输入或稍后重试",
+      field("code"),
+      field("requestId"),
+    );
+  }
+  return response.json();
+}

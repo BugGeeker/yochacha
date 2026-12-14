@@ -1,0 +1,157 @@
+import { listCreators, listCollections } from "@yochacha/api-client";
+import { computed, ref, onUnmounted, watch } from "vue";
+import { useAction } from "../../shared/useAction";
+import { type Creator, type Summary } from "@yochacha/api-client";
+import { readDrop, walk, type Source, type Entry } from "./sources";
+import { uploadPending } from "./queue";
+import { beginImport, abortImport, type Batch } from "@yochacha/api-client";
+export function useImport(creator = "", collection = "") {
+  const { run, error, busy } = useAction();
+  const entries = ref<Entry[]>([]),
+    groups = ref<
+      Record<string, { mode: string; title: string; creator: string }>
+    >(Object.create(null)),
+    albums = ref<Summary[]>([]),
+    creators = ref<Creator[]>([]);
+  const batch = ref<Batch>(),
+    current = ref(""),
+    request = ref(""),
+    skipped = ref(0);
+  const controller = new AbortController();
+  const folders = computed(() => {
+    const counts = new Map<string, number>();
+    for (const { folder } of entries.value)
+      counts.set(folder, (counts.get(folder) ?? 0) + 1);
+    return Array.from(counts, ([name, n]) => ({
+      name,
+      n,
+      group: groups.value[name]!,
+    }));
+  });
+  // 批次创建后列表固定，串行上传只需记录已确认的连续项数。
+  const done = ref(0);
+  function add(sources: Source[]) {
+    const order = new Intl.Collator("zh-CN", { numeric: true });
+    for (const s of sources.sort((a, b) =>
+      order.compare(a.file.name, b.file.name),
+    )) {
+      const kind = /\.(mov|mp4|m4v|mkv|webm)$/i.test(s.file.name)
+        ? "video"
+        : /\.(png|jpe?g|webp|gif|avif)$/i.test(s.file.name)
+          ? "image"
+          : null;
+      if (!kind) {
+        skipped.value++;
+        continue;
+      }
+      groups.value[s.folder] ??= {
+        mode: collection
+          ? "existing:" + collection
+          : s.folder || creator
+            ? "new"
+            : "",
+        creator: creator || s.folder.split("/").at(-2) || "",
+        title: s.folder.split("/").pop() ?? "",
+      };
+      entries.value.push({ ...s, kind });
+    }
+  }
+  function choose(e: Event) {
+    const input = e.target as HTMLInputElement;
+    add(
+      Array.from(input.files ?? [], (file) => ({
+        file,
+        folder: file.webkitRelativePath.split("/").slice(0, -1).join("/"),
+      })),
+    );
+    input.value = "";
+  }
+  function drop(dt: DataTransfer) {
+    if (busy.value || request.value) return;
+    const { entries, files } = readDrop(dt);
+    accept(entries, files);
+  }
+  function accept(roots: FileSystemEntry[], files: File[]) {
+    if (!roots.length) return add(files.map((file) => ({ file, folder: "" })));
+    void run(async () => {
+      for (const entry of roots) add(await walk(entry));
+    });
+  }
+  async function send(success: () => void) {
+    await run(async () => {
+      if (entries.value.length > 5000)
+        throw Error("每批最多导入 5000 项，请分批选择");
+      const items = entries.value.map(({ file, kind, folder }) => {
+        const g = groups.value[folder]!;
+        if (g.mode === "new" && !g.title.trim())
+          throw Error("请填写作品集名称");
+        if (
+          !file.size ||
+          file.size > (kind === "image" ? 128 * 2 ** 20 : 64 * 2 ** 30)
+        )
+          throw Error("「" + file.name + "」为空或超过大小限制");
+        return {
+          name: file.name,
+          kind,
+          creator: g.mode === "new" ? g.creator.trim() : "",
+          group: g.mode === "new" ? "new:" + g.title.trim() : g.mode,
+        };
+      });
+      request.value ||=
+        crypto.randomUUID?.() ??
+        crypto.getRandomValues(new Uint32Array(4)).join("-");
+      const signal = controller.signal;
+      batch.value ??= await beginImport(
+        { body: { request: request.value, items } },
+        signal,
+      );
+      await uploadPending(batch.value, entries.value, done, current, signal);
+      success();
+    });
+  }
+  function discard(fn: () => void) {
+    void run(async () => {
+      if (batch.value) await abortImport({ batch: batch.value.id });
+      fn();
+    });
+  }
+  async function load() {
+    try {
+      albums.value = (await listCollections()).items;
+    } catch {
+      error.value = "无法获取已有作品集";
+    }
+  }
+  const stop = watch(
+    () => folders.value.some(({ group }) => group.mode === "new"),
+    async (needed) => {
+      if (!needed) return;
+      stop();
+      try {
+        creators.value = (await listCreators(controller.signal)).items;
+      } catch {
+        if (!controller.signal.aborted)
+          error.value = "暂时无法获取创作者列表，仍可直接输入姓名";
+      }
+    },
+  );
+  void load();
+  onUnmounted(() => controller.abort());
+  return {
+    accept,
+    entries,
+    albums,
+    creators,
+    choose,
+    drop,
+    send,
+    discard,
+    current,
+    request,
+    busy,
+    error,
+    folders,
+    done,
+    skipped,
+  };
+}

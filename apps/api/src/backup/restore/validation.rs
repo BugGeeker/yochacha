@@ -1,0 +1,148 @@
+use crate::backup::restore::Manifest;
+use crate::backup::{Control, archive, invalid, uuid};
+use crate::db::migrations::{SCHEMA, migrate, migrate_to};
+use crate::http::error::{Result, bad};
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use sqlx::{Row, SqlitePool};
+use tokio::fs;
+use yo_crypto as crypto;
+use zeroize::Zeroizing;
+
+pub(super) async fn validate(
+    c: &Control,
+    m: &Manifest,
+    admin: String,
+    pass: Zeroizing<String>,
+    task: &str,
+) -> Result<()> {
+    let db = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            SqliteConnectOptions::new()
+                .filename(c.data().join("library.sqlite"))
+                .pragma("trusted_schema", "OFF")
+                .foreign_keys(true),
+        )
+        .await?;
+    let result = check_database(&db, c, m, admin, pass, task).await;
+    db.close().await;
+    result
+}
+
+async fn check_database(
+    db: &SqlitePool,
+    c: &Control,
+    m: &Manifest,
+    admin: String,
+    pass: Zeroizing<String>,
+    task: &str,
+) -> Result<()> {
+    if sqlx::query_scalar::<_, i64>("PRAGMA user_version")
+        .fetch_one(db)
+        .await?
+        != m.schema
+    {
+        return Err(invalid());
+    }
+    check_schema(db, m.schema).await?;
+    let stats:(i64,i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM users),(SELECT count(*) FROM assets WHERE original_size IS NOT NULL),(SELECT count(*) FROM collections)").fetch_one(db).await?;
+    if stats != (m.users, m.assets, m.collections) {
+        return Err(invalid());
+    }
+    let row=sqlx::query("SELECT users.*,settings.encrypted FROM users CROSS JOIN settings WHERE username=? AND admin=1 AND first_login=0").bind(admin).fetch_optional(db).await?.ok_or_else(||bad("请核对备份中的管理员账号"))?;
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        if !crypto::verify(&pass, row.try_get("hash")?) {
+            return Err(bad("备份中的管理员密码不正确"));
+        }
+        if row.try_get::<bool, _>("encrypted")? {
+            let uid = row.try_get::<&str, _>("id")?;
+            let key = crypto::derive(&pass, row.try_get("salt")?)?;
+            let master =
+                crypto::unwrap_key(&key, &format!("password/{uid}"), row.try_get("wrapped")?)?;
+            crypto::unwrap_key(
+                &master,
+                &format!("private/{uid}"),
+                row.try_get("private_key")?,
+            )?;
+        }
+        Ok(())
+    })
+    .await??;
+    let entries = archive::inventory(db).await?;
+    if entries.len() as u64 != m.files {
+        return Err(invalid());
+    }
+    for (i, (name, n)) in entries.iter().enumerate() {
+        if fs::metadata(c.media().join(uuid(name)?.simple().to_string()))
+            .await?
+            .len()
+            != *n
+        {
+            return Err(invalid());
+        }
+        if i % 128 == 0 {
+            c.progress(task, "checking", i as u64, m.files).await?
+        }
+    }
+    if m.schema < SCHEMA {
+        let mut tx = db.begin().await?;
+        migrate(&mut tx).await.map_err(|_| invalid())?;
+        tx.commit().await?;
+        check_schema(db, SCHEMA).await?;
+    }
+    sqlx::raw_sql("DELETE FROM staging; UPDATE imports SET expires=0 WHERE state='committed'; UPDATE jobs SET state='waiting' WHERE state IN ('pending','running','cleanup');").execute(db).await?;
+    Ok(())
+}
+
+async fn check_schema(db: &SqlitePool, version: i64) -> Result<()> {
+    // 归档中只接受本应用生成的表与索引，不执行外来迁移、触发器或视图。
+    let reference = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await?;
+    let mut tx = reference.begin().await?;
+    migrate_to(&mut tx, version).await.map_err(|_| invalid())?;
+    tx.commit().await?;
+    let schema = "SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY type,name";
+    let expected = sqlx::query_as::<_, (String, String, String)>(schema)
+        .fetch_all(&reference)
+        .await?;
+    if sqlx::query_as::<_, (String, String, String)>(schema)
+        .fetch_all(db)
+        .await?
+        != expected
+    {
+        return Err(bad("备份数据库结构不匹配"));
+    }
+    if sqlx::query_scalar::<_, String>("PRAGMA integrity_check")
+        .fetch_one(db)
+        .await?
+        != "ok"
+        || sqlx::query("PRAGMA foreign_key_check")
+            .fetch_optional(db)
+            .await?
+            .is_some()
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn archive_must_match_declared_schema() {
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    migrate_to(&mut tx, 4).await.unwrap();
+    tx.commit().await.unwrap();
+    check_schema(&pool, 4).await.unwrap();
+    assert!(check_schema(&pool, 5).await.is_err());
+    sqlx::query("CREATE VIEW unexpected AS SELECT * FROM users")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(check_schema(&pool, 4).await.is_err());
+}

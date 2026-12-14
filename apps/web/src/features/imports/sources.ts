@@ -1,0 +1,35 @@
+// drop 事件结束后浏览器可能不再允许读取 DataTransfer。
+export function readDrop(dt: DataTransfer) {
+  const entries = Array.from(dt.items, (i) => i.webkitGetAsEntry?.()).filter(
+    (x): x is FileSystemEntry => !!x,
+  );
+  return { entries, files: Array.from(dt.files) };
+}
+export type Source = { file: File; folder: string };
+export type Entry = Source & { kind: "image" | "video" };
+export async function walk(
+  entry: FileSystemEntry,
+  path = "",
+): Promise<Source[]> {
+  if (entry.isFile)
+    return [
+      {
+        file: await new Promise<File>((resolve, reject) =>
+          (entry as FileSystemFileEntry).file(resolve, reject),
+        ),
+        folder: path,
+      },
+    ];
+  const reader = (entry as FileSystemDirectoryEntry).createReader(),
+    result: Source[] = [];
+  while (true) {
+    const entries = await new Promise<FileSystemEntry[]>((resolve, reject) =>
+      reader.readEntries(resolve, reject),
+    );
+    if (!entries.length) return result;
+    for (const child of entries)
+      result.push(
+        ...(await walk(child, path ? path + "/" + entry.name : entry.name)),
+      );
+  }
+}

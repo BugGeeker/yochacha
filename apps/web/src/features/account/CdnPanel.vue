@@ -1,0 +1,389 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from "vue";
+import { Button, TextField } from "@yochacha/ui";
+import { cdnSettings, saveCdn, type CdnSettings } from "@yochacha/api-client";
+import { useAction } from "../../shared/useAction";
+import { readyWorker } from "../media/distribution";
+defineProps<{ encrypted: boolean }>();
+const emit = defineEmits<{ refresh: [] }>();
+const { run, busy, error } = useAction();
+const state = ref<CdnSettings>(),
+  config = computed(() => state.value?.config);
+const password = ref(""),
+  note = ref(""),
+  saved = ref(""),
+  results = ref<string[]>([]),
+  proof = ref<number[]>();
+const dirty = computed(() => JSON.stringify(config.value) !== saved.value);
+const flags = [
+  ["images", "图片"],
+  ["videos", "视频"],
+  ["thumbs", "缩略图与封面"],
+  ["fallback", "网络故障时允许主站直连"],
+] as const;
+const gallery = location.origin;
+let hideTimer: number | undefined;
+function hideSecrets() {
+  clearTimeout(hideTimer);
+  if (state.value) {
+    state.value.origin_key = null;
+    state.value.signing_key = null;
+  }
+}
+onUnmounted(hideSecrets);
+function show(value: CdnSettings) {
+  hideSecrets();
+  if (value.origin_key || value.signing_key)
+    hideTimer = window.setTimeout(hideSecrets, 120000);
+  saved.value = JSON.stringify(value.config);
+  state.value = value;
+  results.value = [];
+  proof.value = undefined;
+}
+onMounted(() => run(async () => show(await cdnSettings())));
+function save(action: "save" | "toggle" | "origin" | "signing") {
+  void run(async () => {
+    const d = config.value!;
+    const body = {
+      config: { ...d, enabled: action === "toggle" ? !d.enabled : d.enabled },
+      password: password.value,
+      revision: state.value!.revision,
+      proof: action === "toggle" && !d.enabled ? proof.value : null,
+      rotate_origin: action === "origin",
+      rotate_signing: action === "signing",
+    };
+    password.value = "";
+    note.value = "";
+    show(await saveCdn({ body }));
+    note.value = "已保存。其他页面刷新后应用新设置。";
+    emit("refresh");
+  });
+}
+function test() {
+  void run(async () => {
+    results.value = [];
+    proof.value = undefined;
+    const worker = await readyWorker();
+    const channel = new MessageChannel();
+    try {
+      const reply = await new Promise<{ results: string[]; proof?: number[] }>(
+        (resolve, reject) => {
+          const timer = setTimeout(
+            () => reject(Error("测试超时，请检查回源和边缘设置")),
+            60000,
+          );
+          channel.port1.onmessage = (e) => {
+            clearTimeout(timer);
+            resolve(e.data);
+          };
+          worker.postMessage("probe", [channel.port2]);
+        },
+      );
+      results.value = reply.results;
+      if (
+        results.value.length >= 5 &&
+        results.value.every(
+          (s, i) =>
+            s.startsWith("通过") ||
+            ((i === 1 || i >= 5) && s.startsWith("无法确认")),
+        )
+      )
+        proof.value = reply.proof;
+    } finally {
+      channel.port1.close();
+    }
+  });
+}
+function copy(value: string) {
+  void run(async () => {
+    await navigator.clipboard.writeText(value);
+    note.value = "已复制，请妥善保管并及时清空剪贴板。";
+  });
+}
+const sample = computed(
+  () =>
+    config.value &&
+    [
+      "server_name " + config.value.origin.split("//")[1] + ";",
+      "location ^~ /media/v1/ {",
+      "    access_log off;",
+      "    proxy_pass http://127.0.0.1:4381;",
+      "}",
+    ].join("\n"),
+);
+</script>
+<template>
+  <section class="stack">
+    <div class="row">
+      <h3>{{ $t("加密媒体分发") }}</h3>
+      <small>{{
+        state?.invalid
+          ? $t("配置异常，分发暂停")
+          : config?.enabled
+            ? $t("已开启")
+            : state?.configured
+              ? $t("已配置，未启用")
+              : $t("主站直连")
+      }}</small>
+    </div>
+    <p v-if="error" class="error" role="alert">{{ $t(error) }}</p>
+    <p v-if="!encrypted">{{ $t("仅加密媒体库可以开启 CDN。") }}</p>
+    <template v-else-if="state && config">
+      <p v-if="state.invalid" role="alert">
+        {{
+          $t(
+            "请检查部署密钥、域名许可清单和签名配置。修复后重启，或重新保存有效配置。",
+          )
+        }}
+      </p>
+      <p v-if="!state.available">
+        {{
+          $t("请按部署指南启用独立回源容器，检查部署密钥、套接字和允许的域名。")
+        }}
+      </p>
+      <template v-else>
+        <h3>{{ $t("1 · 选择服务与域名") }}</h3>
+        <small>{{
+          $t(
+            "仅可选择部署时允许的地址。媒体服务商能看到访问时间、IP 和文件大小。主站必须独立提供 HTTPS。",
+          )
+        }}</small>
+        <label class="field"
+          >{{ $t("服务商")
+          }}<select v-model="config.provider" :disabled="config.enabled">
+            <option value="hmac">
+              {{ $t("通用 / 自托管 · HMAC-SHA256") }}
+            </option>
+            <option value="cloudflare">Cloudflare Workers · HMAC-SHA256</option>
+            <option value="aliyun">{{ $t("阿里云 CDN · 方式 A") }}</option>
+            <option value="cloudfront" :disabled="!state.cloudfront_id">
+              CloudFront · {{ state.cloudfront_id || $t("需部署 RSA 密钥") }}
+            </option>
+            <option value="tencent">{{ $t("腾讯云 CDN · Type A") }}</option>
+          </select></label
+        >
+        <small v-if="config.provider === 'cloudflare'">{{
+          $t("请先确认套餐允许视频与大文件分发，使用随附的 Worker 脚本。")
+        }}</small>
+        <div class="inline">
+          <label class="field"
+            >{{ $t("加速地址")
+            }}<select v-model="config.edge" :disabled="config.enabled">
+              <option v-for="s in state.sites" :key="s">{{ s }}</option>
+            </select></label
+          >
+          <label class="field"
+            >{{ $t("回源地址")
+            }}<select v-model="config.origin" :disabled="config.enabled">
+              <option v-for="s in state.sites" :key="s">{{ s }}</option>
+            </select></label
+          >
+        </div>
+        <label v-for="[key, label] in flags" :key="key" class="choice"
+          ><input type="checkbox" v-model="config[key]" />{{ label }}</label
+        >
+        <details>
+          <summary>{{ $t("高级设置") }}</summary>
+          <div class="stack">
+            <TextField
+              :disabled="config.enabled"
+              v-model="config.header"
+              :label="$t('回源头名称（Yochacha- 或 X-CDN- 开头）')"
+            />
+            <label class="field"
+              >{{ $t("每片大小（MiB）")
+              }}<select v-model.number="config.blocks">
+                <option v-for="n in [1, 2, 4, 8, 16]" :key="n">{{ n }}</option>
+              </select></label
+            >
+            <label class="field"
+              >{{ $t("签名有效期（秒）")
+              }}<input
+                type="number"
+                min="60"
+                max="3600"
+                :disabled="
+                  config.enabled &&
+                  ['aliyun', 'tencent'].includes(config.provider)
+                "
+                v-model.number="config.ttl"
+            /></label>
+            <label class="field"
+              >{{ $t("单路视频并行数")
+              }}<input
+                type="number"
+                min="1"
+                max="4"
+                v-model.number="config.parallel"
+            /></label>
+            <label class="field"
+              >{{ $t("视频预取窗口（片）")
+              }}<input
+                type="number"
+                min="1"
+                max="4"
+                v-model.number="config.prefetch"
+            /></label>
+            <small>{{
+              $t(
+                "窗口默认含当前片。每路最多预取 8 MiB，16 MiB 规格仅读当前片。浏览器共享最多四路下载。",
+              )
+            }}</small>
+            <label class="field"
+              >{{ $t("单片请求超时（秒）")
+              }}<input
+                type="number"
+                min="5"
+                max="60"
+                v-model.number="config.timeout"
+            /></label>
+            <label class="field"
+              >{{ $t("边缘缓存（天）")
+              }}<input
+                type="number"
+                min="1"
+                max="365"
+                v-model.number="config.days"
+            /></label>
+          </div>
+        </details>
+        <h3>{{ $t("2 · 保存并配置回源") }}</h3>
+        <small>{{
+          $t(
+            "首次保存时生成回源密钥和独立签名密钥（CloudFront 使用部署密钥），仅显示一次，两分钟后隐藏。每次保存、轮换或切换状态前需输入管理员密码。",
+          )
+        }}</small>
+        <TextField
+          type="password"
+          autocomplete="current-password"
+          v-model="password"
+          :label="$t('管理员密码')"
+        />
+        <div class="inline">
+          <Button :disabled="busy || !password" @click="save('save')">{{
+            $t("保存配置")
+          }}</Button>
+          <template v-if="state.configured">
+            <Button
+              variant="ghost"
+              :disabled="busy || !password || dirty"
+              @click="save('origin')"
+              >{{ $t("轮换回源密钥") }}</Button
+            >
+            <Button
+              variant="ghost"
+              :disabled="busy || !password || dirty"
+              v-if="!config.enabled && config.provider !== 'cloudfront'"
+              @click="save('signing')"
+              >{{ $t("轮换签名密钥") }}</Button
+            >
+          </template>
+        </div>
+        <small role="status">{{ $t(note) }}</small>
+        <template v-if="state.configured">
+          <div
+            v-for="[label, value] in [
+              [config.header, state.origin_key],
+              ...(config.provider === 'cloudfront'
+                ? []
+                : [['边缘签名密钥', state.signing_key]]),
+            ]"
+            :key="label!"
+          >
+            <small
+              >{{ label }} ·
+              {{ value ? $t("仅本次可见") : $t("已配置") }}</small
+            >
+            <div v-if="value" class="row">
+              <code>{{ value }}</code><Button
+                variant="ghost"
+                @click="copy(value)"
+                >{{ $t("复制") }}</Button
+              >
+            </div>
+          </div>
+          <Button
+            v-if="state.origin_key || state.signing_key"
+            variant="ghost"
+            @click="hideSecrets"
+            >{{ $t("立即隐藏密钥") }}</Button
+          >
+          <small>{{
+            $t(
+              "旧回源密钥保留 10 分钟。签名轮换后请在边缘保留旧密钥直到旧凭证到期。",
+            )
+          }}</small>
+          <h3>{{ $t("3 · 在边缘控制台配置") }}</h3>
+          <p>
+            {{ $t("为") }} {{ config.edge }}
+            {{ $t("配置证书与 DNS。源站和 Host 使用") }} {{ config.origin }}
+            {{ $t("的主机名，HTTPS 443 转至本机 4381。覆盖回源头") }}
+            {{ config.header }}。
+          </p>
+          <Button v-if="sample" variant="ghost" @click="copy(sample)">{{
+            $t("复制 Nginx 回源片段")
+          }}</Button>
+          <p v-if="['aliyun', 'tencent'].includes(config.provider)">
+            {{ $t("所有 .bin 启用方式 A，参数") }}
+            {{ config.provider === "aliyun" ? "auth_key" : "sign"
+            }}{{ $t("，十进制秒，时长") }} {{ config.ttl }} {{ $t("秒。") }}
+          </p>
+          <p v-else-if="config.provider === 'cloudfront'">
+            {{ $t("使用受信密钥组，公钥 ID 为") }}
+            {{ state.cloudfront_id
+            }}{{ $t("。限制查看器访问，启用自定义策略签名 URL。") }}
+          </p>
+          <p v-else>
+            {{
+              $t(
+                "使用 deploy/cdn/edge.mjs 校验完整路径、过期时间和随机值。设置 SIGNING_KEY、ORIGIN_KEY、ORIGIN、ORIGIN_HEADER 与 GALLERY。",
+              )
+            }}
+          </p>
+          <small
+            >{{ $t("先验签，再按 /media/v1/ 完整路径共享缓存") }}
+            {{ config.days }} {{ $t("天。关闭压缩、转码和改写。允许") }}
+            {{ gallery }}
+            {{ $t("跨域读取及查看 X-Cache，包括错误响应。") }}</small
+          >
+          <h3>{{ $t("4 · 测试并启用") }}</h3>
+          <div class="inline">
+            <Button :disabled="busy || dirty" @click="test">{{
+              $t("测试连接")
+            }}</Button>
+            <Button
+              :disabled="
+                busy || dirty || !password || (!config.enabled && !proof)
+              "
+              @click="save('toggle')"
+              >{{ config.enabled ? $t("停用 CDN") : $t("启用 CDN") }}</Button
+            >
+          </div>
+          <small v-if="proof && !config.enabled">{{
+            $t("测试成功，请在两分钟内输入管理员密码并启用。")
+          }}</small>
+          <small v-if="dirty">{{ $t("请先保存更改。") }}</small>
+          <small v-for="s in results" :key="s">{{ s }}</small>
+          <small>{{
+            $t(
+              "测试仅使用合成图片。请另外核对防火墙、回源日志、Cookie 和真实播放。已发放的文件密钥无法远程收回。",
+            )
+          }}</small>
+        </template>
+      </template></template
+    >
+  </section>
+</template>
+<style scoped>
+code,
+p,
+small {
+  overflow-wrap: anywhere;
+}
+select {
+  max-width: 100%;
+}
+.inline {
+  flex-wrap: wrap;
+}
+</style>

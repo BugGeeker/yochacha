@@ -1,0 +1,181 @@
+// 只在一次性实例中模拟归档、恢复和清理过程被打断。
+import { server, client, fixture, password } from "../support/api.mjs";
+import { DatabaseSync } from "node:sqlite";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { stat, writeFile, readFile, readdir } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import assert from "node:assert/strict";
+const s = await server(4452),
+  a = client(s.base),
+  b = client(s.base);
+const login = { username: "curator", password: password() },
+  viewer = { username: "member", password: password() };
+const admin = "admin/backups",
+  control = join(s.data, "transfers", "control.sqlite");
+const proof = { password: login.password };
+async function waitUntil(fn) {
+  for (let i = 0; i < 450; i++) {
+    if (await fn()) return;
+    await sleep(50);
+  }
+  throw Error("状态等待超时");
+}
+let peak = 0;
+async function footprint(dir) {
+  let total = 0;
+  for (const item of await readdir(dir, { withFileTypes: true })) {
+    const name = join(dir, item.name);
+    if (item.isDirectory()) total += await footprint(name);
+    else if (item.isFile()) total += (await stat(name)).size;
+  }
+  return total;
+}
+const measure = setInterval(async () => {
+  try {
+    peak = Math.max(peak, await footprint(join(s.data, "transfers")));
+  } catch {
+    /* 任务刚刚清理临时目录 */
+  }
+}, 100);
+try {
+  await a("setup", { ...login, encrypted: false, token: s.token });
+  await a("sessions", login);
+  await a(
+    "admin/settings",
+    { hours: 24, encrypted: false, backupRetentionDays: 2 },
+    "PATCH",
+  );
+  await a("admin/users", viewer);
+  await b("sessions", viewer);
+  viewer.password = password();
+  await b("me/password", viewer);
+  await b("sessions", viewer);
+  await b(admin, undefined, "GET", 403);
+  await b(
+    admin,
+    { mode: "server", plain: true, password: viewer.password },
+    "POST",
+    403,
+  );
+  const batch = await a("imports", {
+    request: password(),
+    items: [{ name: "暂存.png", kind: "image", group: "" }],
+  });
+  const body = Buffer.concat([fixture(), Buffer.alloc(8 << 20)]);
+  await a("imports/" + batch.id + "/items/" + batch.items[0], body, "PUT");
+  const archive = await a(admin, {
+    ...proof,
+    mode: "server",
+    backupPassword: "transfer",
+  });
+  const task = admin + "/" + archive.taskId;
+  await waitUntil(async () =>
+    ["packing", "ready"].includes((await a(task)).phase),
+  );
+  await a("imports/" + batch.id, undefined, "DELETE");
+  await a("collections", { title: "快照后的作品" });
+  await waitUntil(async () => (await a(task)).phase === "ready");
+  const formal = join(s.data, "backups", archive.taskId + ".ycb");
+  const plan = async () =>
+    a("admin/restores/preview", {
+      source: archive.taskId,
+      server: true,
+      backupPassword: "transfer",
+      ...proof,
+    });
+  const start = async (id) =>
+    a("admin/restores/" + id + "/start", {
+      ...proof,
+      confirm: true,
+      admin: login.username,
+      adminPassword: login.password,
+      backupPassword: "transfer",
+    });
+  const first = await plan();
+  assert.equal(first.manifest.assets, 1);
+  await start(first.id);
+  await b("gallery", undefined, "GET", 503);
+  await b("admin/restores/" + first.id, undefined, "GET", 403);
+  await waitUntil(async () =>
+    ["checking", "unpacking"].includes(
+      (await a("admin/restores/" + first.id)).phase,
+    ),
+  );
+  await s.stop();
+  const ledger = new DatabaseSync(control);
+  const staged = ledger
+    .prepare("SELECT id FROM libraries WHERE state='staging'")
+    .get();
+  assert(staged);
+  assert.equal(
+    ledger.prepare("SELECT id FROM libraries WHERE state='active'").get().id,
+    "base",
+  );
+  ledger.close();
+  await s.restart();
+  await a("sessions", login);
+  assert.equal((await a("collections")).items.length, 1);
+  await assert.rejects(stat(join(s.data, "library-" + staged.id)), {
+    code: "ENOENT",
+  });
+  assert.equal((await a("admin/restores/" + first.id)).phase, "failed");
+  // 再次在新库自检阶段停止。活动库指针必须仍选择原库。
+  const checking = await plan();
+  await start(checking.id);
+  await waitUntil(
+    async () => (await a("admin/restores/" + checking.id)).phase === "checking",
+  );
+  await s.stop();
+  await s.restart();
+  await a("sessions", login);
+  assert.equal((await a("collections")).items.length, 1);
+  assert.equal((await a("admin/restores/" + checking.id)).phase, "failed");
+  const other = await plan();
+  await start(other.id);
+  await waitUntil(async () => {
+    const state = await a("status");
+    return !state.maintenance && !state.user;
+  });
+  await s.restart();
+  await a("sessions", login);
+  assert.equal((await a("collections")).items.length, 0);
+  assert.equal((await a("imports")).items[0].missing.length, 0);
+  await a("imports/" + batch.id + "/commit", {});
+  assert.equal((await a("gallery?view=assets")).items.length, 1);
+  const temp = await a(admin, { ...proof, mode: "browser", plain: true });
+  await waitUntil(
+    async () => (await a(admin + "/" + temp.taskId)).phase === "ready",
+  );
+  await s.stop();
+  const db = new DatabaseSync(control);
+  db.exec("UPDATE tasks SET updated=unixepoch()-3*86400");
+  const stillFresh = randomUUID(),
+    dir = join(s.data, "transfers");
+  db.prepare(
+    "INSERT INTO tasks(id,library,owner,kind,phase,updated) SELECT ?,library,owner,'upload','upload',unixepoch()-86400 FROM tasks WHERE id=?",
+  ).run(stillFresh, temp.taskId);
+  db.close();
+  await writeFile(join(dir, stillFresh + ".ycb"), "incomplete");
+  await s.restart();
+  await a("sessions", login);
+  await waitUntil(
+    async () => !(await a(admin)).items.some((t) => t.id === temp.taskId),
+  );
+  await assert.rejects(stat(join(dir, temp.taskId + ".ycb")), {
+    code: "ENOENT",
+  });
+  assert((await stat(formal)).size > 0);
+  assert((await stat(join(s.data, "library.sqlite"))).size > 0);
+  assert.equal(
+    await readFile(join(dir, stillFresh + ".ycb"), "utf8"),
+    "incomplete",
+  );
+  console.log(
+    "PASS snapshot while discarding, maintenance ACL, interrupted extraction rollback, committed restart, old library + retention",
+  );
+} finally {
+  clearInterval(measure);
+  console.log("peak transfers bytes sampled", peak);
+  await s.close();
+}

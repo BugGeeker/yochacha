@@ -1,0 +1,113 @@
+.secret {
+  line-height: 1.8;
+  background: #14151a;
+  padding: 18px;
+  word-break: break-all;
+  color: #cbccff;
+  border-radius: 10px;
+  user-select: all;
+}
+.access {
+  display: grid;
+  grid-template-columns: minmax(504px, 44%) 1fr;
+  min-height: 100dvh;
+  background: #101013;
+}
+.front {
+  padding: 38px clamp(36px, 4vw, 80px);
+  display: flex;
+  flex-direction: column;
+  gap: 56px;
+}
+.credentials {
+  width: min(100%, 364px);
+  margin: auto;
+  gap: 19px;
+}
+.credentials h1 {
+  font-size: 28px;
+  letter-spacing: -0.04em;
+  margin-bottom: 9px;
+}
+.credentials > div:first-child {
+  margin-bottom: 8px;
+}
+.credentials .btn {
+  min-height: 42px;
+  font-size: 14px;
+}
+.credentials .primary {
+  margin-top: 5px;
+}
+.credentials .field + small {
+  margin-top: -14px;
+  font-size: 12px;
+}
+.online {
+  color: #a7abb7;
+  font-size: 12px;
+}
+.online i {
+  height: 6px;
+  width: 6px;
+  background: #66c9a3;
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px #66c9a310;
+}
+.art {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 62% 58%, #30306250, transparent 55%),
+    linear-gradient(128deg, #15151b, #1b1c2d 65%, #12121a);
+  margin: 13px;
+  border-radius: 19px;
+  border: 1px solid #ffffff0b;
+}
+.art:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(#b8beee35 0.6px, transparent 0.9px);
+  background-size: 20px 20px;
+  mask-image: linear-gradient(120deg, black, transparent 60%, black);
+}
+.art > svg {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(107%, 91vh);
+  filter: drop-shadow(0 0 5px #9188ff4d);
+}
+.art footer {
+  position: absolute;
+  inset: auto 32px 26px;
+  color: #b9bad4;
+  font-size: 12px;
+  letter-spacing: 0.23em;
+}
+
+@media (max-width: 870px) {
+  .modal:has(.security-form) {
+    width: 100vw;
+    max-width: none;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    margin: 0;
+    overflow: auto;
+    padding: max(20px, env(safe-area-inset-top)) 20px;
+  }
+}
+.front .row {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.front .row select {
+  width: auto;
+  max-width: 100%;
+}
+.credentials {
+  max-width: 100%;
+}

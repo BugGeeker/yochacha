@@ -1,0 +1,21 @@
+services:
+  gallery:
+    build: .
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${YOCHACHA_PORT:-4380}:4380"
+    environment:
+      YOCHACHA_SECURE: "${YOCHACHA_SECURE:-1}"
+      YOCHACHA_LOCAL_SETUP: "1"
+    volumes:
+      - library:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ulimits:
+      core: 0
+    tmpfs:
+      - /tmp:noexec,nosuid,size=32m
+volumes:
+  library: {}

@@ -1,0 +1,141 @@
+import { spawn, execFileSync } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
+const root = fileURLToPath(new URL("../../../", import.meta.url));
+export const password = () => randomUUID();
+export async function server(port = 4498, initialBinary) {
+  const data = await mkdtemp(join(tmpdir(), "yo-test-")),
+    token = randomUUID();
+  const base = "http://127.0.0.1:" + port;
+  let child;
+  async function start(binary = resolve(root, "target/debug/yochacha")) {
+    child = spawn(binary, [], {
+      cwd: root,
+      env: {
+        ...process.env,
+        YOCHACHA_DATA: data,
+        YOCHACHA_BACKUPS: join(data, "backups"),
+        YOCHACHA_WEB: resolve(root, "apps/web/dist"),
+        YOCHACHA_MEDIA: join(data, "objects"),
+        YOCHACHA_BIND: "127.0.0.1:" + port,
+        YOCHACHA_SETUP_TOKEN: token,
+        YOCHACHA_SECURE: "0",
+      },
+      stdio: ["ignore", "ignore", "inherit"],
+    });
+    for (let i = 0; i < 100; i++) {
+      await sleep(75);
+      if (child.exitCode !== null) throw Error("服务启动失败");
+      if (
+        await fetch(base + "/api/health")
+          .then((r) => r.ok)
+          .catch(() => false)
+      )
+        return;
+    }
+    throw Error("服务超时");
+  }
+  async function stop() {
+    if (child.exitCode === null && !child.killed) {
+      const done = new Promise((r) => child.once("exit", r));
+      child.kill();
+      await done;
+    }
+  }
+  await start(initialBinary);
+  return {
+    base,
+    get pid() {
+      return child.pid;
+    },
+    data,
+    token,
+    stop,
+    restart: async () => {
+      await stop();
+      await start();
+    },
+    close: async () => {
+      await stop();
+      await rm(data, { recursive: true, force: true });
+    },
+  };
+}
+export function client(base) {
+  let cookie = "";
+  return async function request(
+    path,
+    body,
+    method = body ? "POST" : "GET",
+    expect = 200,
+    extra = {},
+  ) {
+    const r = await fetch(base + "/api/" + path, {
+      method,
+      headers: {
+        connection: "close",
+        "content-type": Buffer.isBuffer(body)
+          ? "application/octet-stream"
+          : "application/json",
+        "x-yochacha": "1",
+        cookie,
+        ...extra,
+      },
+      body: Buffer.isBuffer(body) ? body : JSON.stringify(body),
+    });
+    cookie = r.headers.get("set-cookie")?.split(";")[0] ?? cookie;
+    if (r.status !== expect)
+      throw Error(
+        method + " " + path + " expected " + expect + " got " + r.status,
+      );
+    if (r.headers.get("content-type")?.includes("json")) return r.json();
+    return Buffer.from(await r.arrayBuffer());
+  };
+}
+export function fixture(video = false, silent = false) {
+  const ff = [
+    "-v",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    video
+      ? "testsrc2=size=320x180:duration=2:rate=24"
+      : "testsrc2=size=604x402",
+  ];
+  const args = video
+    ? [
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=440:duration=2",
+        "-c:v",
+        "libx264",
+        "-crf",
+        "10",
+        ...(silent ? ["-an"] : ["-c:a", "aac"]),
+        "-movflags",
+        "frag_keyframe+empty_moov",
+        "-f",
+        "mp4",
+      ]
+    : ["-frames:v", "1", "-f", "image2pipe", "-c:v", "png"];
+  return execFileSync("ffmpeg", [...ff, ...args, "pipe:1"], {
+    maxBuffer: 10e6,
+  });
+}
+export async function importFile(req, data, name, group, kind = "image") {
+  const batch = await req("imports", {
+    request: randomUUID(),
+    items: [{ name, group, kind }],
+  });
+  const asset = batch.items[0];
+  await req("imports/" + batch.id + "/items/" + asset, data, "PUT");
+  await req("imports/" + batch.id + "/commit", {});
+  await req("imports/" + batch.id + "/commit", {});
+  return asset;
+}

@@ -1,0 +1,11 @@
+{
+  "name": "@yochacha/e2e",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@playwright/test": "^1.57.0"
+  },
+  "scripts": {
+    "test:e2e": "playwright test"
+  }
+}

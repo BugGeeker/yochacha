@@ -1,0 +1,112 @@
+use sqlx::Row;
+use sqlx::sqlite::SqliteRow;
+
+pub(super) fn tag_list(v: &str) -> Vec<String> {
+    v.split(',')
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+pub(super) fn focus(r: &SqliteRow) -> Option<[f64; 2]> {
+    Some([
+        r.try_get::<Option<f64>, _>("fx").ok()??,
+        r.try_get::<Option<f64>, _>("fy").ok()??,
+    ])
+}
+
+#[derive(serde::Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Card {
+    pub(super) id: String,
+    pub(super) kind: Kind,
+    pub(super) title: String,
+    #[schema(required)]
+    pub(super) author: Option<String>,
+    pub(super) count: i64,
+    #[schema(required)]
+    pub(super) cover: Option<String>,
+    #[schema(min_items = 2, max_items = 2)]
+    pub(super) cover_focus: Option<[f64; 2]>,
+    #[schema(required)]
+    pub(super) thumbnail: Option<String>,
+    pub(super) reading: Option<String>,
+    #[schema(required)]
+    pub(super) width: Option<i64>,
+    #[schema(required)]
+    pub(super) height: Option<i64>,
+    #[schema(required)]
+    pub(super) duration: Option<f64>,
+    #[schema(required)]
+    pub(super) grant: Option<String>,
+    pub(super) tags: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) creator_id: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) issue: Option<i64>,
+}
+
+#[derive(serde::Serialize, utoipa::ToSchema, sqlx::Type)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(type_name = "TEXT", rename_all = "lowercase")]
+pub(super) enum Kind {
+    Image,
+    Video,
+    Collection,
+}
+
+#[derive(serde::Serialize, utoipa::ToSchema, sqlx::Type)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(type_name = "TEXT", rename_all = "lowercase")]
+pub(super) enum OrderMode {
+    Original,
+    Global,
+    Manual,
+}
+
+#[derive(serde::Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Collection {
+    pub(super) id: String,
+    pub(super) title: String,
+    pub(super) revision: i64,
+    pub(super) order_mode: OrderMode,
+    #[schema(required)]
+    pub(super) cover: Option<String>,
+    pub(super) effective_cover: Option<String>,
+    #[schema(min_items = 2, max_items = 2)]
+    pub(super) cover_focus: Option<[f64; 2]>,
+    pub(super) creator_id: Option<String>,
+    #[schema(required)]
+    pub(super) author: Option<String>,
+    pub(super) issue: Option<i64>,
+    pub(super) tags: Vec<String>,
+    pub(super) items: Vec<Card>,
+}
+
+pub(super) fn item(r: &SqliteRow, grant: Option<&str>) -> Card {
+    let private = grant.is_none();
+    let collection = private && r.get::<&str, _>("kind") == "collection";
+    Card {
+        id: r.get("id"),
+        kind: r.get("kind"),
+        title: r.get("title"),
+        count: r.get("n"),
+        cover: r.get("cover"),
+        author: private.then(|| r.get("author")).flatten(),
+        cover_focus: focus(r),
+        thumbnail: r.get("thumbnail"),
+        reading: r.try_get("reading").ok().flatten(),
+        width: r.get("width"),
+        height: r.get("height"),
+        duration: r.get("duration"),
+        grant: grant.map(str::to_owned),
+        tags: if private {
+            tag_list(r.get("tags"))
+        } else {
+            vec![]
+        },
+        creator_id: collection.then(|| r.get("creator")),
+        issue: collection.then(|| r.get("issue")),
+    }
+}

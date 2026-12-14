@@ -1,0 +1,161 @@
+use super::access::{access, allowed};
+use crate::auth::User;
+use crate::gallery::Scope;
+use crate::http::error::Result;
+use crate::http::range as range_headers;
+use crate::objects::file_key;
+use crate::state::App;
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, header};
+use axum::response::Response;
+use axum::{
+    body::{Body, Bytes},
+    http::Method,
+};
+use sqlx::Row;
+use yo_domain::Span;
+
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
+type Readers = Arc<Mutex<HashMap<String, usize>>>;
+struct Lease(Readers, String);
+impl Lease {
+    fn acquire(readers: &Readers, id: &str) -> Self {
+        *readers.lock().unwrap().entry(id.to_owned()).or_default() += 1;
+        Self(readers.clone(), id.to_owned())
+    }
+}
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        let mut map = self.0.lock().unwrap();
+        if let Some(n) = map.get_mut(&self.1) {
+            *n -= 1;
+            if *n == 0 {
+                map.remove(&self.1);
+            }
+        }
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/assets/{id}/variants/{version}",
+    operation_id = "variant",
+    params(
+        ("id" = String, Path),
+        ("version" = String, Path),
+        ("grant" = Option<String>, Query),
+        ("Range" = Option<String>, Header)
+    ),
+    responses(
+        (
+            status = 200,
+            content((Vec<u8> = "image/*"), (Vec<u8> = "video/*")),
+            headers(("Accept-Ranges" = String), ("Content-Length" = u64))
+        ),
+        (
+            status = 206,
+            content((Vec<u8> = "image/*"), (Vec<u8> = "video/*")),
+            headers(("Content-Range" = String), ("Accept-Ranges" = String), ("Content-Length" = u64))
+        ),
+        (status = 416, description = "范围无效", headers(("Content-Range" = String)))
+    )
+)]
+pub(super) async fn download(
+    State(app): State<App>,
+    u: User,
+    Path((a, v)): Path<(String, String)>,
+    Query(q): Query<Scope>,
+    method: Method,
+    h: HeaderMap,
+) -> Result<Response> {
+    let gate = app.gate.lock().await;
+    let k = access(&app, &u, &a, q.grant.as_deref()).await?;
+    let lease = Lease::acquire(&app.readers, &v);
+    let r=sqlx::query("SELECT mime,size,wrapped FROM variants WHERE id=? AND asset=? AND (verified=1 OR purpose='original')").bind(&v).bind(&a).fetch_one(&app.db).await?;
+    drop(gate);
+    let length = r.get::<i64, _>("size") as u64;
+    let fk = file_key(&a, &v, k.as_ref(), r.get("wrapped"))?;
+    let reader = app.store.read(&v, fk, length).await?;
+    let range = h
+        .get(header::RANGE)
+        .and_then(|v| v.to_str().ok())
+        .filter(|s| !s.contains(',') && method != Method::HEAD);
+    let Some(span) = Span::parse(range, length) else {
+        return Ok(range_headers::unsatisfied(length));
+    };
+    let response = range_headers::headers(span, length, range.is_some())
+        .header(header::CONTENT_TYPE, r.get::<String, _>("mime"));
+    let body = if method == Method::HEAD {
+        Body::empty()
+    } else {
+        Body::from_stream(guarded(reader, span, lease, async move || {
+            !app.backup.paused() && allowed(&app, &u, &a, q.grant.as_deref()).await.is_ok()
+        }))
+    };
+    Ok(response.body(body).unwrap())
+}
+
+// 每个分块读取前后都检查权限。连接断开时由响应流释放占用。
+fn guarded(
+    mut reader: yo_storage::Reader,
+    span: Span,
+    lease: Lease,
+    mut permitted: impl AsyncFnMut() -> bool,
+) -> impl futures_util::Stream<Item = std::io::Result<Bytes>> {
+    async_stream::stream! {
+       let _lease=lease;
+       let mut pos=span.start;
+       while pos<=span.end && permitted().await{
+           let part=match reader.part(pos,span.end).await{
+               Ok(data)=>data,
+               Err(_)=>{yield Err(std::io::Error::other("媒体完整性检查失败"));break}
+           };
+           if !permitted().await{break}
+           pos+=part.len() as u64;
+           yield Ok(Bytes::from(part));
+       }
+    }
+}
+
+#[tokio::test]
+async fn revocation_and_disconnect_release_readers() {
+    use futures_util::StreamExt;
+    let dir = tempfile::tempdir().unwrap();
+    let store = yo_storage::Store::init(dir.path()).await.unwrap();
+    let id = crate::state::id();
+    let mut writer = store.write(&id, None).await.unwrap();
+    writer.push(&vec![1; yo_storage::BLOCK + 1]).await.unwrap();
+    let length = writer.finish().await.unwrap();
+    let span = Span::parse(None, length).unwrap();
+    let readers = Readers::default();
+    let mut checks = 0;
+    let mut stream = Box::pin(guarded(
+        store.read(&id, None, length).await.unwrap(),
+        span,
+        Lease::acquire(&readers, &id),
+        async || {
+            checks += 1;
+            checks < 4
+        },
+    ));
+    assert_eq!(
+        stream.next().await.unwrap().unwrap().len(),
+        yo_storage::BLOCK
+    );
+    assert_eq!(readers.lock().unwrap().get(&id), Some(&1));
+    assert!(stream.next().await.is_none());
+    assert!(readers.lock().unwrap().is_empty());
+    let mut stream = Box::pin(guarded(
+        store.read(&id, None, length).await.unwrap(),
+        span,
+        Lease::acquire(&readers, &id),
+        async || true,
+    ));
+    assert!(stream.next().await.unwrap().is_ok());
+    drop(stream);
+    assert!(readers.lock().unwrap().is_empty());
+}
