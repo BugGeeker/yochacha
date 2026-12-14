@@ -52,10 +52,14 @@ export async function setup(s, a, encrypted) {
   await a("collections", { title: "Empty" });
   for (let i = 0; i < 240; i++) {
     await sleep(200);
-    if ((await a("jobs")).items.every((x) => x.state === "done")) break;
+    const jobs = (await a("jobs")).items;
+    const failed = jobs.find((x) => x.state === "failed");
+    if (failed) throw Error("封面测试的媒体任务失败 · " + failed.error);
+    if (jobs.length && jobs.every((x) => x.state === "done")) break;
   }
   const collection = await a(p);
   const thumb = collection.items.find((x) => x.id === video).thumbnail;
+  assert.ok(thumb, "超时仍未生成视频封面");
   const data = await a("assets/" + video + "/variants/" + thumb);
   const gray = exec(
     "ffmpeg",

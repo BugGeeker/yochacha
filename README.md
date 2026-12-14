@@ -36,7 +36,7 @@ docker compose exec gallery cat /data/setup-token
 
 ### Linux 与 macOS 精简包
 
-解压对应架构的 tar.gz，在终端进入目录，确认服务进程的 PATH 中有 `ffmpeg` 和 `ffprobe`。FFmpeg 需支持 `libsvtav1`、`libx264`、`aac` 和 `png`。运行 `./start.sh`，在另一终端执行 `cat "$HOME/.yochacha/setup-token"`。默认数据目录为 `$HOME/.yochacha`，可通过 `YOCHACHA_DATA` 覆盖。升级时先停止旧进程并沿用数据目录。
+解压对应架构的 tar.gz，在终端进入目录，确认服务进程的 PATH 中有 `ffmpeg` 和 `ffprobe`。建议使用 FFmpeg 和 FFprobe 7.1 或更新版本。FFprobe 需支持从标准输入加载请求头（`-/headers`）。FFmpeg 需支持 `libsvtav1`、`libx264`、`aac` 和 `png`。运行 `./start.sh`，在另一终端执行 `cat "$HOME/.yochacha/setup-token"`。默认数据目录为 `$HOME/.yochacha`，可通过 `YOCHACHA_DATA` 覆盖。升级时先停止旧进程并沿用数据目录。
 
 ### 飞牛 fnOS
 
