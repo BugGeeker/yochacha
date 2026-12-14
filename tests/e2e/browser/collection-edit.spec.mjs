@@ -216,8 +216,11 @@ test("同页预览、选图、成组排序、批量移出和追加作品", async
     await button("编辑").click();
     await field("名称").fill("未保存的草稿");
     await a(path + "/tags", { tags: ["外部更改"] }, "PUT");
-    await button("保存").click();
+    // A background preview refresh may already have detected the conflict.
+    // Native click is a no-op when the editor has disabled the button.
+    await button("保存").evaluate((button) => button.click());
     await expect(page.getByRole("alert")).toContainText("其他页面修改");
+    await expect(button("保存")).toBeDisabled();
     await expect(field("名称")).toHaveValue("未保存的草稿");
     await button("重新加载").click();
     await button("放弃并重新加载").click();

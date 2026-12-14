@@ -160,10 +160,11 @@ test("从加密初始化到浏览、锁定与恢复访问", async ({ page, brows
     await click("快速隐藏");
     await expect(page.locator(".tile")).toHaveCount(0);
     await click("继续浏览");
-    const other = await browser.newPage({locale:"zh-CN"});
+    const other = await browser.newPage({ locale: "zh-CN" });
     await other.goto(s.base);
     await signIn(other);
-    await other.getByRole("button",{name:"个人菜单"}).click();await click("个人菜单");
+    await other.getByRole("button", { name: "个人菜单" }).click();
+    await click("个人菜单");
     await expect(
       other.getByRole("button", { name: "锁定所有设备" }),
     ).toBeVisible();
@@ -251,7 +252,10 @@ test("使用已清理原件的共享视频实测播放、版本切换与撤权",
       .toBe("done");
     const playback = (await a("assets/" + asset + "/playback")).items;
     expect(playback.map((v) => v.purpose).sort()).toEqual(["av1", "h264"]);
-    await expect(page.getByRole("button",{name:"设置",exact:true})).toHaveCount(0);await page.getByRole("button",{name:"个人菜单"}).click();
+    await expect(
+      page.getByRole("button", { name: "设置", exact: true }),
+    ).toHaveCount(0);
+    await page.getByRole("button", { name: "个人菜单" }).click();
     await expect(page.getByRole("button", { name: "优化版" })).toBeVisible();
     await expect(page.getByRole("button", { name: "备份与恢复" })).toHaveCount(
       0,
@@ -373,8 +377,14 @@ test("多页瀑布流与键盘编辑", async ({ page }) => {
     const offset = await page.evaluate(() => scrollY);
     await page.reload();
     await expect
-      .poll(() => page.evaluate(() => scrollY))
-      .toBeCloseTo(offset, 0);
+      .poll(() =>
+        page.evaluate(() => ({
+          y: Math.round(scrollY),
+          saved: Math.round(history.state?.reading?.y ?? -1),
+          error: document.querySelector('[role="alert"]')?.textContent ?? "",
+        })),
+      )
+      .toEqual({ y: Math.round(offset), saved: Math.round(offset), error: "" });
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.getByRole("button", { name: "全部媒体" }).click();
     await page.getByRole("button", { name: "连续阅读" }).click();

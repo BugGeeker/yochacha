@@ -35,7 +35,21 @@ export function useSession() {
   async function refresh() {
     const ticket = ++seq;
     try {
-      const next = await getStatus();
+      // Only retry transport failures on the read-only status request.
+      // A newer refresh or logout invalidates both retries and late failures.
+      let next: Status;
+      for (let attempt = 0; ; attempt++) {
+        try {
+          next = await getStatus();
+          break;
+        } catch (error) {
+          if (!(error instanceof TypeError) || attempt >= 2) throw error;
+          await new Promise((resolve) =>
+            window.setTimeout(resolve, 250 * (attempt + 1)),
+          );
+          if (ticket !== seq) return;
+        }
+      }
       if (ticket !== seq) return;
       const prefix = await prepare(next);
       if (ticket !== seq) return;
@@ -47,6 +61,7 @@ export function useSession() {
       failure.value = "";
       if (!next.user) masked.value = false;
     } catch (e) {
+      if (ticket !== seq) return;
       failure.value = message(e);
       masked.value = true;
     }

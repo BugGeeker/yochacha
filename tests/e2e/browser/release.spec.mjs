@@ -14,8 +14,18 @@ test("初始化语言、站点回退、跨设备账号偏好和管理权限", as
   });
   const second = await browser.newPage({ locale: "en-US" });
   try {
+    let interruptions = 0;
+    await first.route(
+      "**/api/status",
+      (route) => {
+        interruptions++;
+        return route.abort("connectionreset");
+      },
+      { times: 2 },
+    );
     await first.goto(s.base);
     await expect(first.locator("h1")).toHaveText("Create your private gallery");
+    expect(interruptions).toBe(2);
     for (const [value, title] of [
       ["ko-KR", "개인 갤러리 만들기"],
       ["zh-TW", "創建私人畫廊"],
