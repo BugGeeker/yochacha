@@ -40,8 +40,18 @@ pub(super) async fn guard(req: axum::extract::Request, next: axum::middleware::N
             .is_some_and(|t| {
                 matches!(t, "text/javascript" | "application/javascript" | "text/css")
             });
+    let preview = r
+        .extensions()
+        .get::<crate::media::PrivatePreview>()
+        .is_some();
     let h = r.headers_mut();
-    if cacheable {
+    if preview {
+        h.insert(header::VARY, "Cookie".parse().unwrap());
+        h.insert(
+            header::CACHE_CONTROL,
+            "private, no-cache, must-revalidate".parse().unwrap(),
+        );
+    } else if cacheable {
         h.insert(header::VARY, "Accept-Encoding".parse().unwrap());
         h.insert(
             header::CACHE_CONTROL,

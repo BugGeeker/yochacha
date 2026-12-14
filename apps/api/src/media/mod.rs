@@ -2,6 +2,9 @@ mod access;
 pub(crate) mod cdn;
 mod playback;
 mod stream;
+
+#[derive(Clone)]
+pub(crate) struct PrivatePreview;
 use crate::state::App;
 use utoipa_axum::{router::OpenApiRouter, routes};
 

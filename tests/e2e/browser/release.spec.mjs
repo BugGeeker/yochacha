@@ -141,3 +141,69 @@ test("首次登录缩略图自动重试并保留无障碍名称", async ({ page 
     await s.close();
   }
 });
+test("作品集首屏预加载，浏览器缓存命中仍须通过权限检查", async ({ page }) => {
+  const s = await server(4530);
+  const a = client(s.base);
+  const login = { username: "owner", password: password() };
+  try {
+    await a("setup", { ...login, token: s.token, encrypted: false });
+    await a("sessions", login);
+    const id = await importFile(a, fixture(), "preview.png", "new:album");
+    const collection = "collections/" + (await a("collections")).items[0].id;
+    await expect
+      .poll(async () => (await a(collection)).items[0].thumbnail)
+      .toBeTruthy();
+    const { thumbnail } = (await a(collection)).items[0];
+    const url = s.base + "/api/assets/" + id + "/variants/" + thumbnail;
+    const request = page.request;
+    await request.post(s.base + "/api/sessions", {
+      headers: { "x-yochacha": "1" },
+      data: login,
+    });
+    const first = await request.get(url);
+    expect(first.status()).toBe(200);
+    expect(first.headers()["cache-control"]).toBe(
+      "private, no-cache, must-revalidate",
+    );
+    expect(first.headers().vary).toContain("Cookie");
+    const etag = first.headers().etag;
+    expect(etag).toBe('"' + thumbnail + '"');
+    const headers = { "If-None-Match": etag };
+    const hit = await request.get(url, { headers });
+    expect(hit.status()).toBe(304);
+    expect((await hit.body()).length).toBe(0);
+    const partial = await request.get(url, { headers: { range: "bytes=0-5" } });
+    expect(partial.status()).toBe(206);
+    expect(partial.headers()["cache-control"]).toBe("no-store");
+    await page.addInitScript(() => {
+      const original = window.fetch;
+      window.preloads = [];
+      window.fetch = (url, options) => {
+        if (options?.priority)
+          window.preloads.push([
+            String(url),
+            options.priority,
+            !!document.querySelector(".tile"),
+          ]);
+        return original(url, options);
+      };
+    });
+    await page.goto(s.base + "/" + collection + "?view=grid");
+    await expect(page.locator(".preview img")).toBeVisible();
+    expect(await page.evaluate(() => window.preloads)).toEqual([
+      [new URL(url).pathname, "high", false],
+    ]);
+    const cache = await page.evaluate(async (url) => {
+      const response = await fetch(url);
+      await response.blob();
+      return performance.getEntriesByName(url).at(-1).transferSize;
+    }, url);
+    expect(cache).toBeLessThanOrEqual(300);
+    await a("vault/lock", {});
+    const denied = await request.get(url, { headers });
+    expect(denied.status()).toBe(401);
+    expect(denied.headers()["cache-control"]).toBe("no-store");
+  } finally {
+    await s.close();
+  }
+});

@@ -25,6 +25,8 @@ import {
 import { type Account, type Status, type Card } from "@yochacha/api-client";
 import { useBackToTop } from "../composables/useBackToTop";
 import { useGallery } from "../features/gallery/useGallery";
+import { mediaUrl } from "../features/media/variants";
+import { useReadingQuality } from "../features/media/useReadingQuality";
 import { ReadingImages, readingImages } from "../features/media/readingImages";
 import GalleryHeading from "../features/gallery/GalleryHeading.vue";
 import Reader from "../features/reader/Reader.vue";
@@ -86,7 +88,44 @@ const {
   refresh,
   navigate,
   close,
-} = useGallery(props.user.id, loadWall);
+} = useGallery(props.user.id, loadWall, preloadAlbum);
+const { quality } = useReadingQuality();
+function preloadAlbum(cards: Card[], anchor?: string) {
+  const pool = pictures.value;
+  if (!pool || document.hidden) return;
+  const start = anchor
+    ? Math.max(
+        0,
+        cards.findIndex((c) => c.id === anchor),
+      )
+    : 0;
+  const connection = (
+    navigator as Navigator & {
+      connection?: { saveData?: boolean; effectiveType?: string };
+    }
+  ).connection;
+  const limited =
+    connection?.saveData || connection?.effectiveType?.includes("2g");
+  const size = limited ? 1 : reading.value ? 3 : 6;
+  const keys = cards.slice(start, start + size).flatMap((c) => {
+    const id =
+      !reading.value || c.kind === "video"
+        ? c.thumbnail
+        : quality.value === "optimized"
+          ? c.reading
+          : null;
+    if (c.grant) return [];
+    if (!id && reading.value && c.kind === "image") {
+      // Start the version lookup while the reader is mounting. The image
+      // component shares this lookup and controls large original transfers.
+      void pool.variants
+        .load(c, quality.value, new AbortController().signal)
+        .catch(() => {});
+    }
+    return id ? [mediaUrl(c, id)] : [];
+  });
+  pool.preload(keys);
+}
 usePendingCovers(displayed, () => {
   if (!loading.value && viewing.value == null) refresh();
 });
@@ -100,7 +139,9 @@ watch(
   [reading, () => route.path, () => route.query.filter],
   ([enabled], _, cleanup) => {
     const pool =
-      enabled && mode.value !== "shared" ? new ReadingImages() : undefined;
+      (enabled || cid.value) && mode.value !== "shared"
+        ? new ReadingImages()
+        : undefined;
     pictures.value = pool;
     cleanup(() => pool?.clear());
   },

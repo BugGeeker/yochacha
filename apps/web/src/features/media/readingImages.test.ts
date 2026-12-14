@@ -110,3 +110,23 @@ it("拒绝非图片响应，解码失败的资源可以重新获取", async () =
   await visit(pool, "a");
   expect(mockFetch).toHaveBeenCalledTimes(3);
 });
+it("首图优先，预加载和挂载共用请求，重复预加载不会重复下载", async () => {
+  const requests = respond();
+  const pool = new ReadingImages();
+  pool.preload(["first", "next"]);
+  pool.preload(["first", "next"]);
+  expect(requests).toHaveBeenNthCalledWith(
+    1,
+    "first",
+    expect.objectContaining({ priority: "high" }),
+  );
+  expect(requests).toHaveBeenNthCalledWith(
+    2,
+    "next",
+    expect.objectContaining({ priority: "low" }),
+  );
+  await visit(pool, "first");
+  await visit(pool, "next");
+  expect(requests).toHaveBeenCalledTimes(2);
+  pool.clear();
+});

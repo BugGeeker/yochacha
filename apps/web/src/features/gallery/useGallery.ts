@@ -12,7 +12,11 @@ import { useGalleryRoute, type Mode } from "./useGalleryRoute";
 import { useFilters } from "./useFilters";
 import { useShared } from "./useShared";
 import { loadThrough } from "./pagination";
-export function useGallery(user: string, loadWall: () => Promise<unknown>) {
+export function useGallery(
+  user: string,
+  loadWall: () => Promise<unknown>,
+  preload: (cards: Card[], anchor?: string) => void,
+) {
   const {
     route,
     router,
@@ -108,6 +112,14 @@ export function useGallery(user: string, loadWall: () => Promise<unknown>) {
       if (cid.value) {
         const result = await detail();
         if (ticket !== seq) return;
+        if (reset && !result.card.grant && (!prev?.y || prev.anchor)) {
+          preload(
+            result.items,
+            typeof route.query.media === "string"
+              ? route.query.media
+              : prev?.anchor,
+          );
+        }
         album.value = result.card;
         displayed.value = result.items;
       } else {

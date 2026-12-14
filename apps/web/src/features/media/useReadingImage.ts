@@ -45,7 +45,7 @@ export function useReadingImage(
         return;
       }
       url.value = "";
-      const lease = cache.acquire(src);
+      const lease = cache.acquire(src, "auto", failures > 0);
       let active = true;
       discard = () => lease.release(true);
       cleanup(() => {

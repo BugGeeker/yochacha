@@ -75,10 +75,32 @@ pub(super) async fn download(
     let gate = app.gate.lock().await;
     let k = access(&app, &u, &a, q.grant.as_deref()).await?;
     let lease = Lease::acquire(&app.readers, &v);
-    let r=sqlx::query("SELECT mime,size,wrapped FROM variants WHERE id=? AND asset=? AND (verified=1 OR purpose='original')").bind(&v).bind(&a).fetch_one(&app.db).await?;
+    let r=sqlx::query("SELECT mime,size,wrapped,purpose FROM variants WHERE id=? AND asset=? AND (verified=1 OR purpose='original')").bind(&v).bind(&a).fetch_one(&app.db).await?;
     drop(gate);
     let length = r.get::<i64, _>("size") as u64;
     let fk = file_key(&a, &v, k.as_ref(), r.get("wrapped"))?;
+    // Only immutable, owner-only previews may be revalidated. Never bypass
+    // the session, ownership, key and current variant checks above.
+    let preview = q.grant.is_none()
+        && !h.contains_key(header::RANGE)
+        && matches!(r.get::<&str, _>("purpose"), "thumb" | "reading" | "display")
+        && r.get::<&str, _>("mime").starts_with("image/");
+    let etag = format!("\"{v}\"");
+    if preview
+        && h.get_all(header::IF_NONE_MATCH)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .flat_map(|value| value.split(','))
+            .map(str::trim)
+            .any(|tag| tag == "*" || tag.trim_start_matches("W/") == etag)
+    {
+        return Ok(Response::builder()
+            .status(axum::http::StatusCode::NOT_MODIFIED)
+            .extension(super::PrivatePreview)
+            .header(header::ETAG, etag)
+            .body(Body::empty())
+            .unwrap());
+    }
     let reader = app.store.read(&v, fk, length).await?;
     let range = h
         .get(header::RANGE)
@@ -89,6 +111,13 @@ pub(super) async fn download(
     };
     let response = range_headers::headers(span, length, range.is_some())
         .header(header::CONTENT_TYPE, r.get::<String, _>("mime"));
+    let response = if preview {
+        response
+            .extension(super::PrivatePreview)
+            .header(header::ETAG, etag)
+    } else {
+        response
+    };
     let body = if method == Method::HEAD {
         Body::empty()
     } else {

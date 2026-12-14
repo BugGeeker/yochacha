@@ -43,7 +43,20 @@ export class ReadingImages {
     return !!this.entries.get(key)?.bytes;
   }
 
-  acquire(key: string) {
+  preload(keys: string[]) {
+    for (const [index, key] of keys.entries()) {
+      if (this.entries.has(key)) continue;
+      const lease = this.acquire(key, index === 0 ? "high" : "low");
+      // A mounted image acquires the same request. Failed speculative
+      // downloads leave no broken cache entry or visible retry control.
+      void lease.ready.then(
+        () => lease.release(),
+        () => lease.release(true),
+      );
+    }
+  }
+
+  acquire(key: string, priority: RequestPriority = "auto", reload = false) {
     let entry = this.entries.get(key);
     if (entry) {
       if (!entry.users) this.retained -= entry.bytes;
@@ -52,7 +65,8 @@ export class ReadingImages {
       const controller = new AbortController();
       const pending = fetch(key, {
         signal: controller.signal,
-        cache: "no-store",
+        priority,
+        cache: reload ? "reload" : "default",
       }).then((r) => {
         if (!r.ok || !r.headers.get("content-type")?.startsWith("image/"))
           throw Error("图片暂不可用");
