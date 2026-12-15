@@ -7,11 +7,12 @@ import {
   password,
 } from "../support/api.mjs";
 import { execFileSync } from "node:child_process";
+import { writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 
-const s = await server(4499);
+const s = await server(4499, process.env.YO_TEST_START);
 const db = new DatabaseSync(join(s.data, "library.sqlite"), { readOnly: true });
 try {
   const r = client(s.base),
@@ -47,20 +48,19 @@ try {
       ["main", "thumb"],
     );
     const data = await r(path + "/variants/" + tracks[0].id);
+    // ffprobe can finish reading MP4 headers before stdin drains (EPIPE).
+    const sample = join(s.data, "probe-media");
+    await writeFile(sample, data);
     const streams = JSON.parse(
-      execFileSync(
-        "ffprobe",
-        [
-          "-v",
-          "error",
-          "-show_entries",
-          "stream=codec_name,width,height",
-          "-of",
-          "json",
-          "pipe:0",
-        ],
-        { input: data },
-      ),
+      execFileSync("ffprobe", [
+        "-v",
+        "error",
+        "-show_entries",
+        "stream=codec_name,width,height",
+        "-of",
+        "json",
+        sample,
+      ]),
     ).streams;
     console.log(tracks[0].mime, streams, data.length);
     assert.equal(streams[0].codec_name, codec);

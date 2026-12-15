@@ -91,7 +91,7 @@ ninja -C dav-build -j "$jobs" install
   --enable-encoder=libsvtav1,libx264,aac,png,wrapped_avframe,pcm_s16le \
   --enable-parser=aac,ac3,av1,h264,hevc,vp8,vp9,mpeg4video,mpegaudio,opus,vorbis,flac,mjpeg \
   --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,aac_adtstoasc,av1_frame_merge,extract_extradata \
-  --enable-filter=scale,pad,select,transpose,hflip,vflip,rotate,format,aformat,aresample,null,anull \
+  --enable-filter=scale,setsar,pad,select,transpose,hflip,vflip,rotate,format,aformat,aresample,null,anull \
   "${fopts[@]}" || { tail -70 ffbuild/config.log; exit 1; }
   make -j "$jobs" ffmpeg ffprobe)
 mkdir -p "$out/bin" "$out/licenses"
