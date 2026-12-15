@@ -41,6 +41,14 @@ test("混排作品，滚动释放视频源后点击续播", async ({ page }) => 
     const articles = page.locator(".reader article"),
       v = articles.first().locator("video");
     await expect(articles).toHaveCount(50);
+    const checkGaps = async (gap) => {
+      const gaps = await articles.evaluateAll((nodes) => {
+        const rects = nodes.map((node) => node.getBoundingClientRect());
+        return rects.slice(1).map((r, i) => r.top - rects[i].bottom);
+      });
+      for (const measured of gaps) expect(measured).toBeCloseTo(gap, 1);
+    };
+    await checkGaps(8);
     const detail = await a(path);
     expect(
       await articles.evaluateAll((ns) => ns.map((n) => n.dataset.reading)),
@@ -159,9 +167,30 @@ test("混排作品，滚动释放视频源后点击续播", async ({ page }) => 
     expect(last.items.slice(-5).every((i) => i.kind === "video")).toBe(true);
     await page.reload();
     await expect(articles).toHaveCount(50);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await checkGaps(4);
     await articles.last().scrollIntoViewIfNeeded();
     await expect(articles.last().locator("video")).toBeVisible();
-    await page.goto(s.base + "/media?view=read");
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await button("缩略图").click();
+    await expect(page).toHaveURL(/view=grid/);
+    const other = await a("collections", { title: "另一组" });
+    for (const id of [path, "collections/" + other.id, "media"]) {
+      await page.goto(s.base + "/" + id);
+      await expect(button("缩略图")).toHaveAttribute("aria-pressed", "true");
+    }
+    await page.goto(s.base + "/" + path + "#at-" + original[24]);
+    await expect(articles).toHaveCount(50);
+    await expect(page.locator("#read-" + original[24])).toBeInViewport();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(page).toHaveURL(s.base + "/" + path);
+    await expect(articles).toHaveCount(50);
+    await page.goto(s.base + "/media");
+    await page.goto(s.base + "/" + path);
+    await expect(button("缩略图")).toHaveAttribute("aria-pressed", "true");
+    await button("连续阅读").click();
+    await expect(articles).toHaveCount(50);
+    await page.goto(s.base + "/media");
     await expect(articles).toHaveCount(48);
     await articles.last().scrollIntoViewIfNeeded();
     await expect(articles).toHaveCount(50);

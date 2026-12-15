@@ -5,7 +5,7 @@
 .reader article {
   position: relative;
 }
-.reader article[data-kind="image"] + article[data-kind="image"] {
+.reader > article + article {
   margin-top: 8px;
 }
 .sheet {
@@ -59,7 +59,7 @@
   .reader {
     margin: 0 -16px;
   }
-  .reader article[data-kind="image"] + article[data-kind="image"] {
+  .reader > article + article {
     margin-top: 4px;
   }
 }

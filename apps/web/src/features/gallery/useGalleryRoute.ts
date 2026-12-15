@@ -1,4 +1,4 @@
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRouter, useRoute } from "vue-router";
 export type Mode = "collections" | "creators" | "assets" | "shared";
 export function useGalleryRoute(user: string) {
@@ -10,11 +10,31 @@ export function useGalleryRoute(user: string) {
   const cid = computed(() => String(route.params.collectionId || ""));
   const pid = computed(() => String(route.params.creatorId || ""));
   const directory = computed(() => mode.value === "creators" && !pid.value);
-  const reading = computed(() =>
-    cid.value
-      ? route.query.view !== "grid"
-      : mode.value === "assets" && route.query.view === "read",
+  const viewKey = "yochacha.view." + user;
+  let preferred = "read";
+  const entryView = ref(preferred);
+  watch(
+    [() => route.path, () => route.hash],
+    ([path, hash], [previous]) => {
+      if (path !== previous) {
+        try {
+          preferred =
+            localStorage.getItem(viewKey) === "grid" ? "grid" : "read";
+        } catch {
+          // Storage may be disabled. Keep the in-memory preference.
+        }
+        entryView.value = preferred;
+      }
+      // Returning to the top clears the anchor but must not exit the reader.
+      if (/^#at-[a-f0-9-]{36}$/.test(hash)) entryView.value = "read";
+    },
+    { immediate: true, flush: "sync" },
   );
+  const reading = computed(() => {
+    if (!cid.value && mode.value !== "assets") return false;
+    if (route.query.view === "grid") return false;
+    return route.query.view === "read" || entryView.value === "read";
+  });
   const page = computed(() =>
     [user, route.path, route.query.filter, reading.value].join("/"),
   );
@@ -27,13 +47,13 @@ export function useGalleryRoute(user: string) {
       });
   }
   function switchView() {
-    const view = cid.value
-      ? reading.value
-        ? "grid"
-        : undefined
-      : reading.value
-        ? undefined
-        : "read";
+    const view = reading.value ? "grid" : "read";
+    preferred = view;
+    try {
+      localStorage.setItem(viewKey, view);
+    } catch {
+      // Switching views still works without persistent storage.
+    }
     void router.replace({ query: { ...route.query, view } });
   }
   return {
