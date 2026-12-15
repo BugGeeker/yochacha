@@ -74,12 +74,13 @@ pub(crate) fn document() -> Value {
             }
             let id = op["operationId"].as_str().unwrap().to_owned();
             match id.as_str() {
-                "health" | "login" | "logout" | "setup" | "unlock" | "recover" | "getStatus" => {
+                "health" | "login" | "logout" | "setup" | "recover" | "getStatus" => {
                     op["security"] = json!([])
                 }
-                "listBackups" | "backupStatus" | "clearBackup" | "startUpload" | "uploadStatus"
-                | "uploadChunk" | "finishUpload" | "previewRestore" | "startRestore"
-                | "restoreStatus" => op["security"] = json!([{"session":[]},{"setup":[]}]),
+                "listBackups" | "clearBackup" | "startUpload" | "uploadStatus" | "uploadChunk"
+                | "finishUpload" | "previewRestore" | "startRestore" | "restoreStatus" => {
+                    op["security"] = json!([{"session":[]},{"setup":[]}])
+                }
                 _ => {}
             }
             if method != "get" {

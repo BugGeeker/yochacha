@@ -23,17 +23,17 @@ for (const encrypted of [false, true]) {
       assert.deepEqual(card.coverFocus, d.coverFocus);
     };
     const jobs = await a("jobs");
-    assert(jobs.items.every((x) => x.state === "done"));
+    assert.equal(jobs.total, 0);
     assert(maxGray > 150);
     await auto();
     const empty = (await a("gallery")).items.find((c) => c.title === "Empty");
     assert.equal(empty.cover, null);
     const rev = (await a(p)).revision;
-    await patch({ cover: first }, 409);
+    await patch({ cover: first }, 422);
     await patch({ cover: password(), revision: rev }, 404);
     await patch({ cover: first, revision: rev });
     await patch({ cover: video, revision: rev }, 409);
-    await patch({ creator: "Gallery" });
+    await change({ creator: "Gallery" });
     const creator = (await a("creators")).items[0];
     assert.equal(
       (await a("gallery?creatorId=" + creator.id)).items[0].cover,

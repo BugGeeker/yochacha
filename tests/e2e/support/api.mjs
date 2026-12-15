@@ -27,6 +27,7 @@ export async function server(port = 4498, initialBinary) {
       cwd: root,
       env: {
         ...process.env,
+        ...(binary === initialBinary ? { YOCHACHA_SETUP_TOKEN: token } : {}),
         YOCHACHA_DATA: data,
         YOCHACHA_BACKUPS: join(data, "backups"),
         YOCHACHA_WEB: resolve(root, "apps/web/dist"),
@@ -146,7 +147,7 @@ export async function submitFile(
   name,
   group,
   kind = "image",
-  processing,
+  processing = {},
 ) {
   const batch = await req("imports", {
     request: randomUUID(),
@@ -170,9 +171,25 @@ export async function publishedBatch(req, batch) {
   }
   throw Error("Batch publication timeout " + batch.id);
 }
+export async function backupTask(req, id) {
+  const task = (await req("admin/backups")).items.find((t) => t.id === id);
+  if (!task) throw Error("Missing backup task " + id);
+  return task;
+}
+
+export async function activeJobs(req) {
+  const { groups } = await req("jobs");
+  const batches = await Promise.all(
+    groups.map(({ id }) => req("jobs?batch=" + id + "&limit=500")),
+  );
+  return batches.flatMap((batch) => batch.items);
+}
 export async function published(req, asset) {
   for (let i = 0; i < 600; i++) {
-    const job = (await req("jobs")).items.find((j) => j.id === asset);
+    const { items } = await req("jobs?history=true&limit=500");
+    const job =
+      items.find((j) => j.id === asset) ??
+      (await activeJobs(req)).find((j) => j.id === asset);
     if (job?.state === "done") return job;
     if (job?.state === "failed") throw Error(JSON.stringify(job));
     await sleep(100);

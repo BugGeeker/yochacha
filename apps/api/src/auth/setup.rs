@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 #[derive(Deserialize, utoipa::ToSchema)]
 pub(super) struct Setup {
-    locale: Option<String>,
+    locale: String,
     encrypted: bool,
     #[serde(flatten)]
     account: Credentials,
@@ -28,7 +28,7 @@ pub(super) async fn setup(State(app): State<App>, Json(req): Json<Setup>) -> Rep
         return Err(crate::http::error::conflict("画廊已初始化，请登录"));
     }
     validate(&req.account)?;
-    let locale = req.locale.as_deref().unwrap_or("en-US");
+    let locale = &req.locale;
     super::status::validate_locale(locale)?;
     require_tools().await?;
     let hash = hashed(&app, req.account.password).await?;

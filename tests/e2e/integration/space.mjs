@@ -2,6 +2,8 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
+  backupTask,
+  activeJobs,
   client,
   password,
   fixture,
@@ -45,7 +47,7 @@ try {
   }
   const a = client(base);
   const owner = { username: "admin", password: password() };
-  await a("setup", { ...owner, encrypted: true });
+  await a("setup", { locale: "en-US", ...owner, encrypted: true });
   await a("sessions", owner);
   await a("vault/verify-recovery", await a("vault/setup", owner));
 
@@ -53,7 +55,7 @@ try {
   let job;
   for (let n = 0; n < 75; n++) {
     await sleep(200);
-    job = (await a("jobs")).items[0];
+    job = (await activeJobs(a))[0];
     if (job.state === "failed") break;
   }
   assert.equal(job.state, "failed");
@@ -66,7 +68,7 @@ try {
       backupPassword: key,
     });
   for (let i = 0; i < 150; i++) {
-    const state = await a("admin/backups/" + task.taskId);
+    const state = await backupTask(a, task.taskId);
     if (state.phase === "ready") break;
     assert.notEqual(state.phase, "failed");
     await sleep(100);
@@ -160,12 +162,8 @@ try {
     await b("sessions", owner);
     await b("job-batches/" + job.batch + "/reauthorize", {});
     await published(b, asset);
-    const all = (await b(p + "/playback")).items;
-    assert.deepEqual(
-      all.map((x) => x.purpose),
-      ["main"],
-    );
-    assert((await b(p + "/variants/" + all[0].id)).equals(src));
+    const main = await b(p + "/playback");
+    assert((await b(p + "/variants/" + main.id)).equals(src));
     console.log(
       "PASS separate data and media mounts, low space refusal and encrypted restore",
     );

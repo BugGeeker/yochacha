@@ -1,4 +1,5 @@
 import {
+  activeJobs,
   server,
   client,
   password,
@@ -68,7 +69,8 @@ try {
     assert.equal(error.message, message);
     assert.ok(error.requestId);
   }
-  const params = { ...owner, encrypted: true };
+  await a("setup", { ...owner, encrypted: true }, "POST", 422);
+  const params = { ...owner, encrypted: true, locale: "en-US" };
   const race = await Promise.all(
     [0, 1].map(() =>
       fetch(s.base + "/api/setup", {
@@ -104,6 +106,7 @@ try {
     await r("vault/verify-recovery", await r("vault/setup", user));
   }
   const incomplete = {
+    processing: {},
     request: randomUUID(),
     items: [{ name: "半成品.png", group: "", kind: "image" }],
   };
@@ -122,10 +125,10 @@ try {
   const img = fixture();
   const id = await importFile(a, img, "第一张.png", "existing:" + cid);
   const path = "assets/" + id;
-  const job = (await a("jobs")).items[0];
+  const job = (await a("jobs?history=true")).items[0];
   assert(Math.abs(job.expires - Date.now() / 1000 - 10800) < 10);
   await a("admin/settings", { hours: 1, encrypted: true }, "PATCH");
-  assert.equal((await a("jobs")).items[0].expires, job.expires);
+  assert.equal((await a("jobs?history=true")).items[0].expires, job.expires);
   await a(path + "/tags", { tags: ["私有标签"] }, "PUT");
   await a(
     cp,
@@ -138,9 +141,7 @@ try {
   assert.deepEqual((await b(cp + grant)).items[0].tags, []);
   await c(cp + grant, undefined, "GET", 404);
   await b(path, { title: "改名" }, "PATCH", 404);
-  const original = (await b(path + "/playback" + grant)).items.find(
-    (v) => v.purpose === "main",
-  );
+  const original = await b(path + "/playback" + grant);
   const file = path + "/variants/" + original.id;
   await c(file + grant, undefined, "GET", 404);
   assert(
@@ -193,12 +194,12 @@ try {
     "video",
     { video: { format: "av1" } },
   );
-  const unfinished = (await a("jobs")).items.find((j) => j.id === waiting);
+  const unfinished = (await activeJobs(a)).find((j) => j.id === waiting);
   await a("vault/lock", {});
   await other("gallery", undefined, "GET", 401);
   await a("sessions", owner);
   assert.equal(
-    (await a("jobs")).items.find((x) => x.id === waiting).state,
+    (await activeJobs(a)).find((x) => x.id === waiting).state,
     "waiting",
   );
   const reauthorize = "job-batches/" + unfinished.batch + "/reauthorize";
@@ -211,7 +212,7 @@ try {
   await b(path + "/playback" + grant2);
   await a("sessions", owner);
   assert.equal(
-    (await a("jobs")).items.find((x) => x.id === waiting).state,
+    (await activeJobs(a)).find((x) => x.id === waiting).state,
     "waiting",
   );
   await b("jobs/" + waiting, undefined, "DELETE", 404);

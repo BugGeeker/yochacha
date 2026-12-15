@@ -4,9 +4,9 @@ import { playback } from "./variants";
 interface Pending {
   controller: AbortController;
   users: number;
-  ready: Promise<Variant[]>;
+  ready: Promise<Variant>;
 }
-type Entry = Variant[] | Pending;
+type Entry = Variant | Pending;
 
 // 生命周期只覆盖当前阅读页。卡片替换时结果随旧对象回收。
 export class VariantPool {
@@ -16,7 +16,7 @@ export class VariantPool {
     signal.throwIfAborted();
     if (card.grant) return playback(card, signal);
     let entry = this.entries.get(card);
-    if (Array.isArray(entry)) {
+    if (entry && "id" in entry) {
       if (!refresh) return entry;
       entry = undefined;
     }
@@ -30,10 +30,10 @@ export class VariantPool {
       this.entries.set(card, pending);
       entry = pending;
       this.active.add(entry);
-      const settle = (result?: Variant[]) => {
+      const settle = (result?: Variant) => {
         this.active.delete(pending);
         if (this.entries.get(card) !== pending) return;
-        if (result?.length && !controller.signal.aborted)
+        if (result && !controller.signal.aborted)
           this.entries.set(card, result);
         else this.entries.delete(card);
       };

@@ -20,9 +20,10 @@ test("编辑页关闭视频预览保留草稿、已选项目和路由", async ({
       errors.push(msg.text());
   });
   try {
-    await a("setup", { ...login, encrypted: false });
+    await a("setup", { locale: "en-US", ...login, encrypted: false });
     await a("sessions", login);
     const batch = await a("imports", {
+      processing: {},
       request: password(),
       items: [
         { name: "沿途.mp4", kind: "video", group: "new:光影" },
@@ -40,15 +41,7 @@ test("编辑页关闭视频预览保留草稿、已选项目和路由", async ({
     const path = "collections/" + (await a("collections")).items[0].id;
     const url = s.base + "/" + path + "/edit";
     const media = url + "?media=" + batch.items[0];
-    await expect
-      .poll(
-        async () =>
-          (await a("assets/" + batch.items[0] + "/playback")).items.map(
-            (v) => v.purpose,
-          ),
-        { timeout: 45000 },
-      )
-      .toContain("main");
+    expect((await a("assets/" + batch.items[0] + "/playback")).id).toBeTruthy();
     await page.goto(url);
     await page.getByLabel("用户名", { exact: true }).fill(login.username);
     await page.getByLabel("密码", { exact: true }).fill(login.password);

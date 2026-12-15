@@ -90,8 +90,9 @@ pub(super) async fn list(
             .bind(&u.id)
             .fetch_one(&mut *tx)
             .await?;
-    let limit = filter.limit.unwrap_or(500).clamp(1, 500);
-    if filter.grouped {
+    let limit = filter.limit.unwrap_or(20).clamp(1, 500);
+    // A notice filter selects completed jobs even without an explicit history flag.
+    if filter.grouped || (filter.batch.is_none() && !filter.history && !filter.notices) {
         // Start at the partial index of unfinished work. Resolve filenames and
         // original batch sizes only for the current page.
         let rows = sqlx::query(
@@ -143,10 +144,8 @@ pub(super) async fn list(
     // Only fixed SQL fragments enter these clauses. All client values are bound.
     let scope = if filter.batch.is_some() {
         "a.batch=?2 AND j.state!='done'"
-    } else if filter.history {
-        "?2 IS NULL AND j.state='done'"
     } else {
-        "?2 IS NULL"
+        "?2 IS NULL AND j.state='done'"
     };
     let (total, notices): (i64, i64) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT count(*),count(j.notice) FROM jobs j JOIN assets a ON j.asset=a.id WHERE a.owner=?1 AND {scope}")))
@@ -154,9 +153,9 @@ pub(super) async fn list(
     let priority = if filter.batch.is_some() {
         "CASE WHEN j.state IN ('failed','waiting') THEN 0 WHEN j.state='running' THEN 1 ELSE 2 END"
     } else {
-        "(j.state='done')"
+        "0"
     };
-    let order = if filter.history && filter.batch.is_none() {
+    let order = if filter.batch.is_none() {
         "j.updated DESC,j.rowid DESC"
     } else {
         "priority,j.updated DESC,j.rowid DESC"

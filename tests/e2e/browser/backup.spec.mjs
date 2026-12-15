@@ -1,5 +1,11 @@
 import { test, expect } from "@playwright/test";
-import { server, client, password, fixture, importFile } from "../support/api.mjs";
+import {
+  server,
+  client,
+  password,
+  fixture,
+  importFile,
+} from "../support/api.mjs";
 import { join } from "node:path";
 test("从设置下载加密归档并通过浏览器恢复至空库", async ({ page }) => {
   const source = await server(
@@ -25,7 +31,7 @@ test("从设置下载加密归档并通过浏览器恢复至空库", async ({ pa
   const errors = [];
   page.on("pageerror", (err) => errors.push(err.name));
   try {
-    await a("setup", { ...login, encrypted: false });
+    await a("setup", { locale: "en-US", ...login, encrypted: false });
     await a("sessions", login);
     await importFile(a, fixture(), "海.png", "new:清晨");
     await page.goto(source.base);

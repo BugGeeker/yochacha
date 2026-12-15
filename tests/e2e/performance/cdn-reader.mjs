@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 export async function seedGallery(a, image) {
   const batch = await a("imports", {
+    processing: {},
     request: crypto.randomUUID(),
     items: Array.from({ length: 48 }, (_, i) => ({
       name: "frame-" + i + ".png",
@@ -17,9 +18,7 @@ export async function seedGallery(a, image) {
   await publishedBatch(a, batch);
   return Promise.all(
     batch.items.map(async (id) => {
-      const version = (await a("assets/" + id + "/playback")).items.find(
-        (v) => v.purpose === "main",
-      ).id;
+      const version = (await a("assets/" + id + "/playback")).id;
       return "/api/assets/" + id + "/variants/" + version;
     }),
   );

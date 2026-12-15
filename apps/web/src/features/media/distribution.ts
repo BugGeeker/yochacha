@@ -1,5 +1,14 @@
 import { ref } from "vue";
 import type { Status } from "@yochacha/api-client";
+
+export interface ProbeResult {
+  status: "pass" | "warning" | "fail";
+  message: string;
+  label?: string;
+  http?: number;
+  hint?: string;
+}
+
 const prefix = ref("");
 export const distributionNotice = ref("");
 if (typeof navigator !== "undefined")
@@ -31,6 +40,8 @@ export async function worker(revision = activeRevision, signal?: AbortSignal) {
   if (issue) throw Error(issue);
   const sw = navigator.serviceWorker;
   const script = new URL("/media-worker.js", location.origin);
+  // 探测结果协议变化时，等待新 Worker 接管，即使 CDN 配置没有变动。
+  script.searchParams.set("protocol", "2");
   if (revision) script.searchParams.set("v", revision);
   await sw.register(script.href, { updateViaCache: "none" });
   await sw.ready;

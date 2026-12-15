@@ -47,13 +47,15 @@ it("取消加载后旧请求不会覆盖新版本，授权卡片不复用结果"
     b = new AbortController();
   const send = vi.fn(async () =>
     Response.json({
-      items: [{ id: "1", purpose: "main", size: 50, mime: "image/png" }],
+      id: "1",
+      size: 50,
+      mime: "image/png",
     }),
   );
   vi.stubGlobal("fetch", send);
   const old = pool.load(card, a.signal);
   a.abort();
-  expect(await pool.load(card, b.signal)).toHaveLength(1);
+  expect(await pool.load(card, b.signal)).toMatchObject({ id: "1" });
   await expect(old).rejects.toMatchObject({ name: "AbortError" });
   await pool.load(card, b.signal);
   expect(send).toHaveBeenCalledTimes(2);

@@ -50,21 +50,14 @@ try {
   const api = client(app.base),
     owner = { username: "test", password: password() };
   measure("boot");
-  await api("setup", { ...owner, encrypted: true });
+  await api("setup", { locale: "en-US", ...owner, encrypted: true });
   await api("sessions", owner);
   await api("vault/verify-recovery", await api("vault/setup", owner));
   measure("authenticated");
   for (let round = 1; round <= 2; round++) {
     await importFile(api, jpeg, round + ".jpg", "");
     await importFile(api, png, round + ".png", "");
-    const deadline = Date.now() + 180000;
-    for (;;) {
-      const { items } = await api("jobs");
-      assert(!items.some((j) => j.state === "failed"), "image job failed");
-      if (items.length && items.every((j) => j.state === "done")) break;
-      assert(Date.now() < deadline, "image jobs timed out");
-      await sleep(250);
-    }
+    assert.equal((await api("jobs")).total, 0);
     await sleep(4200);
     const idle = measure("idle-" + round);
     assert(idle < 128, "idle RSS exceeds Linux release budget (128 MiB)");

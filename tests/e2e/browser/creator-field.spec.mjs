@@ -25,7 +25,7 @@ test("创作者下拉支持触屏、搜索、键盘、新名称和清空", async
   page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(6000);
   try {
-    await a("setup", { ...login, encrypted: false });
+    await a("setup", { locale: "en-US", ...login, encrypted: false });
     await a("sessions", login);
     const { id } = await a("collections", {
       title: "山间",
@@ -156,30 +156,6 @@ test("创作者下拉支持触屏、搜索、键盘、新名称和清空", async
       "山水",
       "春日",
     ]);
-    // 旧服务忽略创建请求中的标签。模拟第二步中断后修改名称并重试。
-    await page.route("**/api/collections", async (route) => {
-      if (route.request().method() !== "POST") return route.continue();
-      const body = route.request().postDataJSON();
-      delete body.tags;
-      const response = await route.fetch({ postData: body });
-      const { id } = await response.json();
-      await route.fulfill({ json: { id } });
-    });
-    await page.route("**/api/collections/*/tags", (route) => route.abort(), {
-      times: 1,
-    });
-    await button("新建作品集").click();
-    await field("名称").fill("未完成");
-    await labels.fill("一月");
-    await button("保存").click();
-    await expect(page.getByRole("alert")).toBeVisible();
-    await field("名称").fill("冬日");
-    await button("保存").click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    const all = (await a("collections")).items;
-    expect(all).toHaveLength(3);
-    const retried = all.find((c) => c.title === "冬日");
-    expect((await a("collections/" + retried.id)).tags).toEqual(["一月"]);
     await button("导入").click();
     await page
       .locator('input[type="file"]:not([webkitdirectory])')

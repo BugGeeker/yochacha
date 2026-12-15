@@ -80,7 +80,7 @@ test("成员改名使旧会话失效，校验权限、重名、过期表单和�
   const admin = { username: "owner", password: password() },
     login = { username: "visitor", password: password() };
   try {
-    await a("setup", { ...admin, encrypted: false });
+    await a("setup", { locale: "en-US", ...admin, encrypted: false });
     await a("sessions", admin);
     await a("admin/users", login);
     await b("sessions", login);

@@ -5,7 +5,7 @@ const s = await server(4481);
 try {
   const request = client(s.base);
   const login = { username: "subscriber", password: password() };
-  await request("setup", { ...login, encrypted: false });
+  await request("setup", { locale: "en-US", ...login, encrypted: false });
   await request("sessions", login);
   const other = await fetch(s.base + "/api/sessions", {
     method: "POST",

@@ -114,6 +114,7 @@ test("缺少媒体工具时不创建管理员", async ({ page }) => {
     await a(
       "setup",
       {
+        locale: "en-US",
         username: "owner",
         password: password(),
         encrypted: false,
@@ -131,7 +132,7 @@ test("首次登录缩略图自动重试并保留无障碍名称", async ({ page 
     a = client(s.base),
     login = { username: "owner", password: password() };
   try {
-    await a("setup", { ...login, encrypted: false });
+    await a("setup", { locale: "en-US", ...login, encrypted: false });
     await a("sessions", login);
     const id = await importFile(a, fixture(), "sample.png", "");
     await expect
@@ -169,7 +170,7 @@ test("作品集首屏预加载，浏览器缓存命中仍须通过权限检查",
   const a = client(s.base);
   const login = { username: "owner", password: password() };
   try {
-    await a("setup", { ...login, encrypted: false });
+    await a("setup", { locale: "en-US", ...login, encrypted: false });
     await a("sessions", login);
     const id = await importFile(a, fixture(), "preview.png", "new:album");
     const collection = "collections/" + (await a("collections")).items[0].id;
@@ -296,6 +297,7 @@ test("加密库内置回源，区分安全与非安全连接", async ({ page }) 
   const headers = { "x-yochacha": "1" };
   try {
     await client(s.base)("setup", {
+      locale: "en-US",
       ...login,
       encrypted: true,
     });

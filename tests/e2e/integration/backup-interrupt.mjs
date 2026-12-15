@@ -1,6 +1,12 @@
-import { publishedBatch } from "../support/api.mjs";
 // 只在一次性实例中模拟归档、恢复和清理过程被打断。
-import { server, client, fixture, password } from "../support/api.mjs";
+import {
+  backupTask,
+  publishedBatch,
+  server,
+  client,
+  fixture,
+  password,
+} from "../support/api.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -40,7 +46,7 @@ const measure = setInterval(async () => {
   }
 }, 100);
 try {
-  await a("setup", { ...login, encrypted: false });
+  await a("setup", { locale: "en-US", ...login, encrypted: false });
   await a("sessions", login);
   await a(
     "admin/settings",
@@ -60,6 +66,7 @@ try {
     403,
   );
   const batch = await a("imports", {
+    processing: {},
     request: password(),
     items: [{ name: "暂存.png", kind: "image", group: "" }],
   });
@@ -70,13 +77,15 @@ try {
     mode: "server",
     backupPassword: "transfer",
   });
-  const task = admin + "/" + archive.taskId;
+  await a("admin/restores/" + archive.taskId, undefined, "GET", 404);
   await waitUntil(async () =>
-    ["packing", "ready"].includes((await a(task)).phase),
+    ["packing", "ready"].includes((await backupTask(a, archive.taskId)).phase),
   );
   await a("imports/" + batch.id, undefined, "DELETE");
   await a("collections", { title: "快照后的作品" });
-  await waitUntil(async () => (await a(task)).phase === "ready");
+  await waitUntil(
+    async () => (await backupTask(a, archive.taskId)).phase === "ready",
+  );
   const formal = join(s.data, "backups", archive.taskId + ".ycb");
   const plan = async () =>
     a("admin/restores/preview", {
@@ -147,7 +156,7 @@ try {
   assert.equal((await a("gallery?view=assets")).items.length, 1);
   const temp = await a(admin, { ...proof, mode: "browser", plain: true });
   await waitUntil(
-    async () => (await a(admin + "/" + temp.taskId)).phase === "ready",
+    async () => (await backupTask(a, temp.taskId)).phase === "ready",
   );
   await s.stop();
   const db = new DatabaseSync(control);

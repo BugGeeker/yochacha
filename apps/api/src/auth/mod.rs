@@ -37,7 +37,6 @@ pub(crate) fn routes() -> OpenApiRouter<App> {
         .routes(routes!(security::confirm))
         .routes(routes!(keys::init))
         .routes(routes!(session::lock))
-        .routes(routes!(session::unlock))
         .routes(routes!(keys::confirm))
         .routes(routes!(keys::recover))
 }

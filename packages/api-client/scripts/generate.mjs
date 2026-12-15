@@ -101,7 +101,14 @@ function emit(doc, dir) {
             p.name + ": " + opType + '["parameters"]["path"]["' + p.name + '"]',
         );
       const query = params.some((p) => p.in === "query");
-      if (query) fields.push("query?: " + opType + '["parameters"]["query"]');
+      if (query) {
+        const required = params.some((p) => p.in === "query" && p.required);
+        fields.push(
+          (required ? "query: " : "query?: ") +
+            opType +
+            '["parameters"]["query"]',
+        );
+      }
       const content = op.requestBody?.content;
       const json = op.responses[200].content["application/json"];
       if (content)

@@ -16,7 +16,7 @@ const s = await server(4492),
 const disk = (id) => join(s.data, "objects", id.replaceAll("-", ""));
 try {
   const owner = { username: "test", password: password() };
-  await a("setup", { ...owner, encrypted: true });
+  await a("setup", { locale: "en-US", ...owner, encrypted: true });
   await a("sessions", owner);
   await a("vault/verify-recovery", await a("vault/setup", owner));
   const inputs = [fixture(), fixture(true)];
@@ -43,8 +43,7 @@ try {
   await idle();
   const before = await cards();
   const oldThumb = (id) => before.find((c) => c.id === id).thumbnail;
-  const main = async (id) =>
-    (await a("assets/" + id + "/playback")).items[0].id;
+  const main = async (id) => (await a("assets/" + id + "/playback")).id;
   const stable = await Promise.all([main(photo), main(movie)]);
   await s.stop();
   const db = new DatabaseSync(join(s.data, "library.sqlite"));

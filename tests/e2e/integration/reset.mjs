@@ -1,4 +1,5 @@
 import {
+  backupTask,
   server,
   client,
   fixture,
@@ -27,7 +28,7 @@ const body = { ...proof, phrase: "ERASE ALL DATA" };
 const ticket = async () => ({ id: (await a(prepare, body)).id, confirm: true });
 try {
   await a(prepare, body, "POST", 401);
-  await a("setup", { ...login, encrypted: true });
+  await a("setup", { locale: "en-US", ...login, encrypted: true });
   await a("sessions", login);
   await a("vault/verify-recovery", await a("vault/setup", login));
   await importFile(a, fixture(), "test.png", "new:Pictures");
@@ -37,7 +38,7 @@ try {
     plain: true,
   });
   for (let i = 0; i < 200; i++) {
-    if ((await a("admin/backups/" + exp.taskId)).phase === "ready") break;
+    if ((await backupTask(a, exp.taskId)).phase === "ready") break;
     await sleep(100);
   }
   await copyFile(
@@ -87,7 +88,7 @@ try {
   );
   assert.equal(dirs.length, 1);
   assert.deepEqual(await readdir(join(s.data, "objects", dirs[0])), []);
-  await a("setup", { ...login, encrypted: false });
+  await a("setup", { locale: "en-US", ...login, encrypted: false });
   await a("sessions", login);
   assert.equal((await a("collections")).items.length, 0);
   assert.equal((await a("admin/backups")).libraries.length, 0);

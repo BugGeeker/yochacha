@@ -39,10 +39,11 @@ test("整集和编辑多选都交给浏览器下载，取消不丢失选择或�
     };
   }
   try {
-    await a("setup", { ...login, encrypted: false });
+    await a("setup", { locale: "en-US", ...login, encrypted: false });
     await a("sessions", login);
     const image = fixture();
     const batch = await a("imports", {
+      processing: {},
       request: password(),
       items: ["春", "夏", "冬"].map((name) => ({
         kind: "image",

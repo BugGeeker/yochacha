@@ -18,7 +18,7 @@ const s = await server(0);
 try {
   const a = client(s.base),
     owner = { username: "large", password: password() };
-  await a("setup", { ...owner, encrypted: false });
+  await a("setup", { locale: "en-US", ...owner, encrypted: false });
   await a("sessions", owner);
   const asset = await importFile(
     a,
@@ -29,7 +29,7 @@ try {
   );
   const cid = (await a("collections")).items[0].id;
   await importFile(a, fixture(), "end.png", "existing:" + cid);
-  const version = (await a("assets/" + asset + "/playback")).items[0];
+  const version = await a("assets/" + asset + "/playback");
   const path = join(s.data, "objects", version.id.replaceAll("-", ""));
   // Extend a real MP4 with an ISO BMFF free-space box instead of transcoding 4 GiB.
   const free = Buffer.alloc(16);

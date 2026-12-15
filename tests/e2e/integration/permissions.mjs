@@ -28,7 +28,6 @@ async function adminOnly(member, admin, target, encrypted) {
     confirmReset: { id, confirm: true },
     prepareReset: { password: pass, phrase: "永久清空全部数据" },
     clearBackup: undefined,
-    backupStatus: undefined,
     downloadBackup: undefined,
     cdnSettings: undefined,
     saveCdn: {
@@ -96,7 +95,7 @@ async function run(encrypted) {
     b = client(s.base);
   async function activate(req, username, isAdmin = false) {
     const login = { username, password: password() };
-    if (isAdmin) await req("setup", { ...login, encrypted });
+    if (isAdmin) await req("setup", { locale: "en-US", ...login, encrypted });
     else {
       await admin("admin/users", login);
       await req("sessions", login);
@@ -135,6 +134,7 @@ async function run(encrypted) {
 
     const image = fixture();
     const input = {
+      processing: {},
       request: password(),
       items: [
         {
@@ -168,7 +168,7 @@ async function run(encrypted) {
     await b(cp + "/tags", { tags: ["private"] }, "PUT");
     const detail = await b(cp);
     const { revision, creatorId } = detail;
-    const main = (await b(ap + "/playback")).items[0].id;
+    const main = (await b(ap + "/playback")).id;
     const file = ap + "/variants/" + main;
     const thumb = ap + "/variants/" + detail.items[0].thumbnail;
     assert(creatorId && detail.items[0].thumbnail);
@@ -202,7 +202,7 @@ async function run(encrypted) {
     const query = "?grant=" + grant;
     const outside = await importFile(b, image, "unshared.png", "");
     const outsidePath = "assets/" + outside;
-    const outsideVersion = (await b(outsidePath + "/playback")).items[0].id;
+    const outsideVersion = (await b(outsidePath + "/playback")).id;
     await a(outsidePath + "/playback" + query, undefined, "GET", 404);
     await a(
       outsidePath + "/variants/" + outsideVersion + query,
@@ -227,7 +227,7 @@ async function run(encrypted) {
     assert.deepEqual((await a(cp + "/shares")).items, []);
     await a(cp + "/shares", { username: "admin" }, "POST", 404);
     await a(cp + "/shares/" + grant, undefined, "DELETE", 404);
-    await a(cp, { title: "changed" }, "PATCH", 404);
+    await a(cp, { title: "changed", revision }, "PATCH", 404);
     await a(
       cp + "?deleteExclusiveAtRevision=" + revision,
       undefined,
@@ -244,6 +244,7 @@ async function run(encrypted) {
     await a(
       "imports",
       {
+        processing: {},
         request: password(),
         items: [{ ...input.items[0], creator: "", group: "existing:" + cid }],
       },

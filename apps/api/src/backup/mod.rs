@@ -81,7 +81,7 @@ use utoipa_axum::{
 pub(crate) fn routes() -> OpenApiRouter<App> {
     OpenApiRouter::new()
         .routes(routes!(listing::list, export::begin))
-        .routes(routes!(listing::status, retention::clear))
+        .routes(routes!(retention::clear))
         .routes(routes!(export::download))
         .routes(routes!(upload::start))
         .routes(routes!(upload::check))

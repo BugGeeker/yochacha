@@ -12,21 +12,6 @@ use tokio_util::sync::CancellationToken;
 use yo_crypto as crypto;
 use zeroize::Zeroizing;
 
-#[utoipa::path(
-    post,
-    path = "/vault/unlock",
-    operation_id = "unlock",
-    request_body = Credentials,
-    responses((status = 200, body = Account))
-)]
-pub(super) async fn unlock(
-    app: State<App>,
-    h: HeaderMap,
-    c: Json<Credentials>,
-) -> Result<Response> {
-    login(app, h, c).await
-}
-
 pub(crate) async fn attempt(app: &App, name: &str) -> Result<()> {
     let mut a = app.attempts.lock().await;
     if a.len() > 5000 {

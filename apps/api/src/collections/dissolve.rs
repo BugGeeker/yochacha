@@ -8,15 +8,14 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Options {
-    // 旧客户端的确认框承诺保留文件，只有新版确认后才发送此参数。
-    delete_exclusive_at_revision: Option<i64>,
+    delete_exclusive_at_revision: i64,
 }
 
 #[utoipa::path(
     delete,
     path = "/collections/{id}",
     operation_id = "deleteCollection",
-    params(("id" = String, Path), ("deleteExclusiveAtRevision" = Option<i64>, Query)),
+    params(("id" = String, Path), ("deleteExclusiveAtRevision" = i64, Query)),
     responses((status = 200, body = Success))
 )]
 pub(super) async fn remove_collection(
@@ -33,25 +32,22 @@ pub(super) async fn remove_collection(
             .bind(&u.id)
             .fetch_one(&mut *tx)
             .await?;
-    let mut objects = Vec::new();
-    if let Some(expected) = options.delete_exclusive_at_revision {
-        if expected != revision {
-            return Err(conflict("作品集已变更，请刷新"));
-        }
-        if sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT 1 FROM collection_items i
-            JOIN assets a ON a.id=i.asset WHERE i.collection=? AND a.visible=0)",
-        )
-        .bind(&cid)
-        .fetch_one(&mut *tx)
-        .await?
-        {
-            return Err(conflict(
-                "作品集还有未完成的导入，请先在处理任务中完成或放弃",
-            ));
-        }
-        objects = remove_exclusive(&mut tx, &cid, &u.id).await?;
+    if options.delete_exclusive_at_revision != revision {
+        return Err(conflict("作品集已变更，请刷新"));
     }
+    if sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM collection_items i
+            JOIN assets a ON a.id=i.asset WHERE i.collection=? AND a.visible=0)",
+    )
+    .bind(&cid)
+    .fetch_one(&mut *tx)
+    .await?
+    {
+        return Err(conflict(
+            "作品集还有未完成的导入，请先在处理任务中完成或放弃",
+        ));
+    }
+    let objects = remove_exclusive(&mut tx, &cid, &u.id).await?;
     sqlx::query("DELETE FROM collections WHERE id=? AND owner=?")
         .bind(&cid)
         .bind(&u.id)

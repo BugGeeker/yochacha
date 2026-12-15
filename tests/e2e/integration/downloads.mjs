@@ -28,7 +28,7 @@ async function run(encrypted) {
     await req("vault/verify-recovery", { recovery });
   };
   try {
-    await a("setup", { ...owner, encrypted });
+    await a("setup", { locale: "en-US", ...owner, encrypted });
     await a("sessions", owner);
     await vault(a, owner);
     await a("admin/users", viewer);
@@ -39,6 +39,7 @@ async function run(encrypted) {
     await vault(b, viewer);
     const bytes = fixture();
     const batch = await a("imports", {
+      processing: {},
       request: password(),
       items: ["秘密1.png", "秘密2.png", "秘密3.png"].map((name) => ({
         kind: "image",
@@ -69,7 +70,12 @@ async function run(encrypted) {
     assert.equal(english.name, "相册-2-selected.zip");
     await a("me/language", { locale: "ja-JP" }, "PATCH");
     assert.equal((await a(preview, selected)).name, "相册-選択2件.zip");
-    await a(path, { selection: selected, token: english.token, request: english.request }, "POST", 409);
+    await a(
+      path,
+      { selection: selected, token: english.token, request: english.request },
+      "POST",
+      409,
+    );
     await a("me/language", { locale: "en-US" }, "PATCH");
     const stale = await confirm(b, granted);
     for (const id of batch.items)
@@ -92,7 +98,7 @@ async function run(encrypted) {
       ),
       "3",
     );
-    const main = (await a("assets/" + first + "/playback")).items[0];
+    const main = await a("assets/" + first + "/playback");
     const object = join(s.data, "objects", main.id.replaceAll("-", ""));
     await rename(object, object + ".missing");
     await a(path, await confirm(a, all), "POST", 500);

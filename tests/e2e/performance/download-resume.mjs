@@ -19,7 +19,7 @@ let browser, proxy;
 try {
   const a = client(s.base),
     owner = { username: "resume", password: password() };
-  await a("setup", { ...owner, encrypted: false });
+  await a("setup", { locale: "en-US", ...owner, encrypted: false });
   await a("sessions", owner);
   const payload = fixture(true);
   const extra = Buffer.alloc(8 * 1024 * 1024);

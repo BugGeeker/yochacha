@@ -16,7 +16,7 @@ test("加密 JPEG 列表仅取缩略图，阅读与全屏共用主图", async ({
   try {
     const a = client(s.base),
       login = { username: "paper", password: password() };
-    await a("setup", { ...login, encrypted: true });
+    await a("setup", { locale: "en-US", ...login, encrypted: true });
     await a("sessions", login);
     await a("vault/verify-recovery", await a("vault/setup", login));
     const src = execFileSync(
@@ -50,12 +50,7 @@ test("加密 JPEG 列表仅取缩略图，阅读与全屏共用主图", async ({
     expect(jpeg.length).toBeGreaterThan(524288);
     const asset = await importFile(a, jpeg, "试样.jpg", "new:试样");
     const path = "assets/" + asset;
-    const variants = async () => (await a(path + "/playback")).items;
-    await expect
-      .poll(async () => (await a("jobs")).items[0].state, { timeout: 40000 })
-      .toBe("done");
-    const [original] = await variants();
-    expect(original.purpose).toBe("main");
+    const original = await a(path + "/playback");
     const encrypted = await readFile(
       join(s.data, "objects", original.id.replaceAll("-", "")),
     );

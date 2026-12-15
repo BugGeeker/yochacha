@@ -52,7 +52,7 @@ try {
   }
   const a = client(service.base),
     login = { username: "test", password: password() };
-  await a("setup", { ...login, encrypted: false });
+  await a("setup", { locale: "en-US", ...login, encrypted: false });
   await a("sessions", login);
   const { id } = await a("collections", { title: "临时画廊" });
   const path = "/collections/" + id,

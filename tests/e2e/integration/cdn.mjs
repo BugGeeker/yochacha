@@ -63,7 +63,7 @@ const child = spawn("target/debug/yo-origin", [], {
 let proxy, browser;
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 try {
-  await a("setup", { ...owner, encrypted: false });
+  await a("setup", { locale: "en-US", ...owner, encrypted: false });
   await a("sessions", owner);
   const plainConfig = (await a("admin/cdn")).config;
   await a(
@@ -239,12 +239,8 @@ try {
     movie = Buffer.concat([fixture(true), randomBytes(4 * 1048576)]);
   const asset = await importFile(a, movie, "clip.mp4", "new:CDN", "video");
   const photo = await importFile(a, image, "image.png", "");
-  const version = (await a("assets/" + asset + "/playback")).items.find(
-    (v) => v.purpose === "main",
-  ).id;
-  const photoVersion = (await a("assets/" + photo + "/playback")).items.find(
-    (v) => v.purpose === "main",
-  ).id;
+  const version = (await a("assets/" + asset + "/playback")).id;
+  const photoVersion = (await a("assets/" + photo + "/playback")).id;
   config.enabled = true;
   const proof = Array.from(
     new Uint8Array(await (await fetch(p.first)).arrayBuffer()),
@@ -318,6 +314,7 @@ try {
     400,
   );
   const staged = await a("imports", {
+    processing: {},
     request: crypto.randomUUID(),
     items: [{ name: "pending.png", group: "", kind: "image" }],
   });
@@ -393,7 +390,7 @@ try {
       }),
   );
   console.log(probe);
-  assert(probe.slice(0, 5).every((s) => s.startsWith("通过")));
+  assert(probe.slice(0, 5).every((s) => s.status === "pass"));
   assert.equal(probe.length, 11);
   const virtual =
     "/_media/" + account + "/api/assets/" + asset + "/variants/" + version;
@@ -539,9 +536,7 @@ try {
       console.log("PASS timeout and retry", recovered.ms);
       const large = Buffer.concat([fixture(true), randomBytes(34 * 1048576)]);
       const largeId = await importFile(a, large, "large.mp4", "", "video");
-      const v = (await a("assets/" + largeId + "/playback")).items.find(
-        (i) => i.purpose === "main",
-      ).id;
+      const v = (await a("assets/" + largeId + "/playback")).id;
       const uri =
         "/_media/" + account + "/api/assets/" + largeId + "/variants/" + v;
       assert.equal((await check(uri)).hash, sha(large));
@@ -553,9 +548,7 @@ try {
           "requests, expiry windows",
           expiries.size,
           "original still available",
-          (await a("assets/" + largeId + "/playback")).items.some(
-            (i) => i.id === v,
-          ),
+          (await a("assets/" + largeId + "/playback")).id === v,
         );
         throw e;
       });
@@ -652,9 +645,7 @@ try {
       page.getByRole("button", { name, exact: true }).click();
     const exact = Buffer.concat([image, randomBytes(1048576 - image.length)]);
     const exactId = await importFile(a, exact, "exact.png", "");
-    const exactVersion = (
-      await a("assets/" + exactId + "/playback")
-    ).items.find((v) => v.purpose === "main").id;
+    const exactVersion = (await a("assets/" + exactId + "/playback")).id;
     const exactUrl =
       "/_media/" +
       account +
@@ -697,9 +688,7 @@ try {
             )
           : await readFile(path);
       const asset = await importFile(a, src, "sample." + ext, "");
-      const v = (await a("assets/" + asset + "/playback")).items.find(
-        (i) => i.purpose === "main",
-      ).id;
+      const v = (await a("assets/" + asset + "/playback")).id;
       const uri =
         "/_media/" + account + "/api/assets/" + asset + "/variants/" + v;
       assert.equal((await check(uri)).hash, sha(src));
@@ -722,25 +711,23 @@ try {
       "video",
       { video: { format: "h264" } },
     );
-    const id = (await a("assets/" + clip + "/playback")).items.find(
-      (v) => v.purpose === "main",
-    ).id;
+    const id = (await a("assets/" + clip + "/playback")).id;
     const mainPath = new URL(
       (await get(a, account, [{ asset: clip, version: id, start: 0 }]))[0]
         .ticket.urls[0],
     ).pathname;
     for (let n = 0; n < 120; n++) {
       if (
-        (await a("jobs")).items.find((j) => j.title === "fresh.mp4")?.state ===
-        "done"
+        (await a("jobs?history=true&limit=500")).items.find(
+          (j) => j.title === "fresh.mp4",
+        )?.state === "done"
       )
         break;
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
-    const tracks = (await a("assets/" + clip + "/playback")).items;
-    assert.deepEqual(tracks.map((t) => t.purpose).sort(), ["main"]);
+    const track = await a("assets/" + clip + "/playback");
     assert.equal((await raw(mainPath, env.ORIGIN_KEY)).status, 200);
-    for (const track of tracks) {
+    {
       const uri =
         "/_media/" + account + "/api/assets/" + clip + "/variants/" + track.id;
       const times = await page.evaluate(async (url) => {
@@ -764,7 +751,7 @@ try {
         v.remove();
         return [Math.round(playing - start), Math.round(seek - playing)];
       }, uri);
-      console.log(track.purpose, "play/seek ms", ...times);
+      console.log(track.mime, "play/seek ms", ...times);
       assert.equal(
         (await check(uri)).hash,
         (await check(uri.slice(uri.indexOf("/api/")))).hash,

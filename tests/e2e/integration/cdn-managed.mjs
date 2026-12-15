@@ -14,7 +14,7 @@ const s = await server(4533);
 try {
   const a = client(s.base),
     login = { username: "owner", password: password() };
-  await a("setup", { ...login, encrypted: true });
+  await a("setup", { locale: "en-US", ...login, encrypted: true });
   await a("sessions", login);
   await a("vault/verify-recovery", await a("vault/setup", login));
   const state = await a("admin/cdn");
@@ -105,7 +105,7 @@ try {
   assert((await a("admin/cdn")).config.enabled);
   const image = fixture(),
     asset = await importFile(a, image, "test.png", "");
-  const version = (await a("assets/" + asset + "/playback")).items[0].id;
+  const version = (await a("assets/" + asset + "/playback")).id;
   const tickets = await a("media/tickets", {
     account: (await a("status")).user.id,
     items: [{ asset, version, start: 0 }],
@@ -160,7 +160,9 @@ try {
     assert(active.config.enabled);
     await page.waitForFunction(
       (rev) =>
-        navigator.serviceWorker.controller?.scriptURL.endsWith("?v=" + rev),
+        navigator.serviceWorker.controller?.scriptURL.endsWith(
+          "?protocol=2&v=" + rev,
+        ),
       active.revision,
     );
     console.log("Managed browser probe + activation OK");

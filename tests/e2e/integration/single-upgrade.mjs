@@ -7,6 +7,7 @@ import {
   fixture,
   password,
   importFile,
+  publishedBatch,
 } from "../support/api.mjs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { DatabaseSync } from "node:sqlite";
@@ -29,7 +30,7 @@ for (const encrypted of [false, true]) {
   try {
     const owner = { username: "owner", password: password() },
       viewer = { username: "viewer", password: password() };
-    await a("setup", { ...owner, encrypted });
+    await a("setup", { ...owner, encrypted, token: s.token });
     await a("sessions", owner);
     if (encrypted)
       await a("vault/verify-recovery", await a("vault/setup", owner));
@@ -93,6 +94,11 @@ for (const encrypted of [false, true]) {
       password: owner.password,
       ...(encrypted ? { backupPassword: password() } : {}),
     };
+    // The old server stored bare group names and no per-batch processing settings.
+    const pending = await a("imports", {
+      request: password(),
+      items: [{ kind: "image", name: "pending.png", group: "Pending" }],
+    });
     const { taskId } = await a("admin/backups", {
       mode: "server",
       ...proof,
@@ -161,13 +167,39 @@ for (const encrypted of [false, true]) {
         before.items.map((i) => i.id),
       );
       for (const [i, v] of selected.entries()) {
-        const items = (await a("assets/" + v.asset + "/playback")).items;
-        assert.deepEqual(
-          items.map((m) => [m.id, m.purpose]),
-          [[v.id, "main"]],
-        );
+        const main = await a("assets/" + v.asset + "/playback");
+        assert.equal(main.id, v.id);
+        assert.equal(main.size, v.size);
         assert((await b(url(v) + "?grant=" + share.id)).equals(data[i]));
       }
+      const page = await b(path + "?grant=" + share.id);
+      assert.deepEqual(
+        page.items.map((i) => i.id),
+        before.items.map((i) => i.id),
+      );
+      assert.deepEqual(page.tags, []);
+      // v6 has no ZIP checksums. Exercise their backfill using the restored grant.
+      const downloads = path + "/downloads";
+      const selection = { all: true, items: [], grant: share.id };
+      const { token, request } = await b(downloads + "/preview", selection);
+      const ticket = await b(downloads, { token, request, selection });
+      const zip = await b(downloads + "/" + ticket.id);
+      const extracted = execFileSync(
+        "python3",
+        [
+          "-c",
+          "import io,sys,zipfile; z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())); assert len(z.namelist())==2; sys.stdout.buffer.write(b''.join(z.read(n) for n in z.namelist()))",
+        ],
+        { input: zip },
+      );
+      assert.deepEqual(
+        extracted,
+        Buffer.concat(
+          before.items.map(
+            (item) => data[selected.findIndex((v) => v.asset === item.id)],
+          ),
+        ),
+      );
       for (const v of old) await a(url(v), undefined, "GET", 404);
       if (!restore) {
         const result = rows();
@@ -188,7 +220,29 @@ for (const encrypted of [false, true]) {
           bytes(result),
         );
       }
-      console.log("PASS v6 migration", { encrypted, restore });
+      const [open] = (await a("imports")).items;
+      assert.equal(open.id, pending.id);
+      assert.deepEqual(open.processing, { image: null, video: null });
+      assert.equal(open.missing[0].id, pending.items[0]);
+      const upload = "imports/" + pending.id;
+      const bytes = fixture();
+      await a(upload + "/items/" + pending.items[0], bytes, "PUT");
+      await a(upload + "/commit", {});
+      await publishedBatch(a, pending);
+      const resumed = (await a("collections")).items.find(
+        (c) => c.title === "Pending",
+      );
+      assert.equal(
+        (await a("collections/" + resumed.id)).items[0].id,
+        pending.items[0],
+      );
+      const assetPath = "assets/" + pending.items[0];
+      const main = await a(assetPath + "/playback");
+      assert((await a(assetPath + "/variants/" + main.id)).equals(bytes));
+      console.log("PASS v6 migration and pending upload", {
+        encrypted,
+        restore,
+      });
     }
   } finally {
     await s.close();

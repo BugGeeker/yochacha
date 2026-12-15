@@ -8,7 +8,7 @@ test("大批次按需加载、历史筛选和移动端补传分页", async ({ pa
     a = client(s.base);
   const login = { username: "curator", password: password() };
   try {
-    await a("setup", { ...login, encrypted: false });
+    await a("setup", { locale: "en-US", ...login, encrypted: false });
     await a("sessions", login);
     await page.request.post(s.base + "/api/sessions", {
       headers: { "x-yochacha": "1" },
@@ -16,6 +16,7 @@ test("大批次按需加载、历史筛选和移动端补传分页", async ({ pa
     });
     const start = () =>
       a("imports", {
+        processing: {},
         request: password(),
         items: Array.from({ length: 41 }, (_, i) => ({
           kind: "image",
@@ -24,6 +25,10 @@ test("大批次按需加载、历史筛选和移动端补传分页", async ({ pa
       });
     const pending = await start(),
       batch = await start();
+    const firstPage = await a("imports");
+    expect(firstPage.total).toBe(2);
+    expect(firstPage.items).toHaveLength(1);
+    expect(firstPage.items[0].missing).toHaveLength(20);
     // Seed only this disposable library. No actual encoding or user files.
     const db = new DatabaseSync(join(s.data, "library.sqlite"));
     try {
@@ -55,6 +60,11 @@ test("大批次按需加载、历史筛选和移动端补传分页", async ({ pa
       { id: batch.id, attention: 41, remaining: 41, total: 10041 },
     ]);
     expect(summary.incomplete).toBe(1);
+    expect((await a("jobs")).groups).toEqual(summary.groups);
+    const notices = await a("jobs?notices=true");
+    expect(notices.groups).toEqual([]);
+    expect(notices.notices).toBe(1);
+    expect(notices.items).toMatchObject([{ id: "history-1", state: "done" }]);
     expect(
       (await a("imports?offset=0&missing_offset=40")).items[0],
     ).toMatchObject({
@@ -109,7 +119,7 @@ test("手机设置并发上限，任务概览只计算可执行项目", async ({
     a = client(s.base);
   const login = { username: "operator", password: password() };
   try {
-    await a("setup", { ...login, encrypted: false });
+    await a("setup", { locale: "en-US", ...login, encrypted: false });
     await a("sessions", login);
     await page.request.post(s.base + "/api/sessions", {
       headers: { "x-yochacha": "1" },
@@ -130,6 +140,7 @@ test("手机设置并发上限，任务概览只计算可执行项目", async ({
       await page.evaluate(() => document.body.scrollWidth <= innerWidth),
     ).toBe(true);
     const batch = await a("imports", {
+      processing: {},
       request: password(),
       items: Array.from({ length: 6 }, (_, i) => ({
         kind: "image",

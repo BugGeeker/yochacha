@@ -69,9 +69,8 @@ async function start() {
   open.value = !single;
   try {
     if (single) {
-      const [main] = await playback(single, signal);
+      const main = await playback(single, signal);
       if (signal.aborted) return;
-      if (!main) throw Error("下载失败，请刷新后重试");
       await downloadMedia(single, main);
     } else {
       const result = await previewCollectionDownload(

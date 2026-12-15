@@ -190,7 +190,7 @@ test("共享视频播放、下载入口与撤权", async ({ page, browserName })
   const a = client(s.base),
     b = client(s.base);
   try {
-    await a("setup", { ...owner, encrypted: true });
+    await a("setup", { locale: "en-US", ...owner, encrypted: true });
     await a("sessions", owner);
     await a("vault/verify-recovery", await a("vault/setup", owner));
     await a("admin/users", viewer);
@@ -210,7 +210,12 @@ test("共享视频播放、下载入口与撤权", async ({ page, browserName })
     const c = (await a("collections")).items[0];
     await a(
       "collections/" + c.id,
-      { title: c.title, creator: "工作室", issue: 9 },
+      {
+        title: c.title,
+        creator: "工作室",
+        issue: 9,
+        revision: (await a("collections/" + c.id)).revision,
+      },
       "PATCH",
     );
     const person = (await a("creators")).items[0];
@@ -246,10 +251,13 @@ test("共享视频播放、下载入口与撤权", async ({ page, browserName })
     );
     expect((await b("shared")).items[0].author).toBeNull();
     await expect
-      .poll(async () => (await a("jobs")).items[0].state, { timeout: 42000 })
+      .poll(
+        async () => (await a("jobs?history=true&limit=500")).items[0].state,
+        { timeout: 42000 },
+      )
       .toBe("done");
-    const playback = (await a("assets/" + asset + "/playback")).items;
-    expect(playback.map((v) => v.purpose).sort()).toEqual(["main"]);
+    const playback = await a("assets/" + asset + "/playback");
+    expect(playback.id).toBeTruthy();
     await expect(
       page.getByRole("button", { name: "设置", exact: true }),
     ).toHaveCount(0);
@@ -303,7 +311,7 @@ test("共享视频播放、下载入口与撤权", async ({ page, browserName })
     await expect(page.locator(".preview")).toHaveCount(0);
     await expect(sharedLink).toHaveCount(0);
     await b(
-      "assets/" + asset + "/variants/" + playback[0].id + "?grant=" + grant.id,
+      "assets/" + asset + "/variants/" + playback.id + "?grant=" + grant.id,
       undefined,
       "GET",
       404,
@@ -319,14 +327,18 @@ test("多页瀑布流与键盘编辑", async ({ page }) => {
   const a = client(s.base);
   const login = { username: "collection", password: password() };
   try {
-    await a("setup", { ...login, encrypted: false });
+    await a("setup", { locale: "en-US", ...login, encrypted: false });
     await a("sessions", login);
     const items = Array.from({ length: 104 }, (_, i) => ({
       name: "藏品" + i + ".png",
       kind: "image",
       group: "",
     }));
-    const batch = await a("imports", { request: password(), items });
+    const batch = await a("imports", {
+      processing: {},
+      request: password(),
+      items,
+    });
     const src = fixture();
     for (const id of batch.items)
       await a("imports/" + batch.id + "/items/" + id, src, "PUT");
@@ -441,7 +453,7 @@ test("按创作者导入同名作品、设置期号并浏览目录", async ({ pa
     page.getByRole("button", { name, exact: true }).first();
   const field = (name) => page.getByLabel(name, { exact: true });
   try {
-    await a("setup", { ...login, encrypted: false });
+    await a("setup", { locale: "en-US", ...login, encrypted: false });
     await a("sessions", login);
     const png = fixture();
     for (const name of ["画室甲", "画室乙"]) {

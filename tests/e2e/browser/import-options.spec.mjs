@@ -5,7 +5,7 @@ test("混合导入按内容识别、移动端参数校验和偏好回填", async
     a = client(s.base),
     login = { username: "studio", password: password() };
   try {
-    await a("setup", { ...login, encrypted: false });
+    await a("setup", { locale: "en-US", ...login, encrypted: false });
     await a("sessions", login);
     await page.request.post(s.base + "/api/sessions", {
       headers: { "x-yochacha": "1" },
@@ -145,7 +145,9 @@ test("混合导入按内容识别、移动端参数校验和偏好回填", async
     await button("确认放弃").click();
     await expect(modal.getByText("test.png", { exact: true })).toHaveCount(0);
     expect(
-      (await a("jobs")).items.some((j) => j.id === interrupted.items[0]),
+      (await a("jobs?batch=" + interrupted.id)).items.some(
+        (j) => j.id === interrupted.items[0],
+      ),
     ).toBe(false);
   } finally {
     await s.close();

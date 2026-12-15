@@ -3,10 +3,10 @@ import {
   client,
   password,
   importFile,
+  published,
   fixture,
 } from "../support/api.mjs";
 import assert from "node:assert/strict";
-import { setTimeout as sleep } from "node:timers/promises";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -73,20 +73,11 @@ const gif = execFileSync(binary, [
 process.env.PATH = dir + ":" + process.env.PATH;
 const s = await server(4494);
 const a = client(s.base);
-async function wait(id, state) {
-  for (let n = 0; n < 160; n++) {
-    const j = (await a("jobs")).items.find((j) => j.id === id);
-    if (j.state === state) return j;
-    if (state !== "failed" && j.state === "failed") throw Error(j.error);
-    await sleep(250);
-  }
-  throw Error("未到达 " + state);
-}
-const versions = async (id) => (await a("assets/" + id + "/playback")).items;
+const playback = (id) => a("assets/" + id + "/playback");
 const get = (id, v) => a("assets/" + id + "/variants/" + v.id);
 try {
   const owner = { username: "owner", password: password() };
-  await a("setup", { ...owner, encrypted: false });
+  await a("setup", { locale: "en-US", ...owner, encrypted: false });
   await a("sessions", owner);
   const retained = [];
   for (const [codec, format] of [
@@ -97,7 +88,7 @@ try {
     const id = await importFile(a, src, "影像.mp4", "", "video", {
       video: { format, quality: "balanced" },
     });
-    const job = await wait(id, "done");
+    const job = await published(a, id);
     assert(job.notice, JSON.stringify(job));
     retained.push([id, src]);
   }
@@ -165,7 +156,7 @@ try {
     const id = await importFile(a, input, "special.mp4", "", "video", {
       video: { format: "av1" },
     });
-    assert.match((await wait(id, "done")).notice, /Special tracks/);
+    assert.match((await published(a, id)).notice, /Special tracks/);
     retained.push([id, input]);
   }
   const gifId = await importFile(
@@ -178,14 +169,23 @@ try {
       image: { format: "webp", maxWidth: 50 },
     },
   );
-  assert((await wait(gifId, "done")).notice);
+  assert((await published(a, gifId)).notice);
   // Read the same persisted notice under five account preferences.
   for (const [locale, expected] of [
     ["zh-CN", "动画或特殊图片格式，已保留原文件"],
     ["zh-TW", "動畫或特殊圖片格式，已保留原始檔"],
-    ["ja-JP", "アニメーション画像または特殊な画像形式のため、元ファイルを保持しました。"],
-    ["ko-KR", "애니메이션 이미지이거나 특수한 이미지 형식이어서 원본을 보관했습니다."],
-    ["en-US", "The original was kept because the image is animated or uses a special format."],
+    [
+      "ja-JP",
+      "アニメーション画像または特殊な画像形式のため、元ファイルを保持しました。",
+    ],
+    [
+      "ko-KR",
+      "애니메이션 이미지이거나 특수한 이미지 형식이어서 원본을 보관했습니다.",
+    ],
+    [
+      "en-US",
+      "The original was kept because the image is animated or uses a special format.",
+    ],
   ]) {
     await a("me/language", { locale }, "PATCH");
     const history = await a("jobs?history=true&notices=true");
@@ -194,7 +194,7 @@ try {
     assert.equal(entry.state, "done");
   }
   retained.push([gifId, gif]);
-  const v = (await versions(gifId))[0];
+  const v = await playback(gifId);
   const accessible =
     "assets/" + gifId + "/variants/" + v.id + "?grant=" + grant.id;
   assert((await b(accessible)).equals(gif));
@@ -206,33 +206,29 @@ try {
   );
   await b(accessible, undefined, "GET", 404);
   const notices = await a("jobs?notices=true");
+  assert.deepEqual(notices, await a("jobs?history=true&notices=true"));
   assert.equal(notices.notices, retained.length);
   assert(notices.items.every((j) => j.notice));
   assert.deepEqual(
-    (await a("jobs?notices=true&offset=2")).items,
+    (await a("jobs?history=true&notices=true&offset=2")).items,
     notices.items.slice(2),
   );
-  assert.equal((await b("jobs?notices=true")).notices, 0);
+  assert.equal((await b("jobs?history=true&notices=true")).notices, 0);
   const alpha = await importFile(a, png, "alpha.png", "", "image", {
     image: { format: "webp" },
   });
-  assert.equal((await versions(alpha))[0].mime, "image/webp");
+  assert.equal((await playback(alpha)).mime, "image/webp");
   const noAudio = await importFile(a, silent, "silent.mp4", "", "video", {
     video: { format: "h264", quality: "balanced" },
   });
-  assert.equal((await wait(noAudio, "done")).notice, null);
-  const encoded = await get(noAudio, (await versions(noAudio))[0]);
+  assert.equal((await published(a, noAudio)).notice, null);
+  const encoded = await get(noAudio, await playback(noAudio));
   assert(!encoded.equals(silent));
   await s.restart();
   await a("sessions", owner);
   for (const [id, input] of retained) {
-    const all = await versions(id);
-    assert.deepEqual(
-      all.map((v) => v.purpose),
-      ["main"],
-    );
-    assert((await get(id, all[0])).equals(input));
-    assert((await wait(id, "done")).notice);
+    assert((await get(id, await playback(id))).equals(input));
+    assert((await published(a, id)).notice);
   }
   console.log(
     "PASS both encoders unavailable, animated GIF, alpha, silent MP4, restart",

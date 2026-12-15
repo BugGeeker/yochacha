@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
+  activeJobs,
   server,
   client,
   fixture,
@@ -33,7 +34,7 @@ for (const encrypted of [false, true]) {
       .get(asset, purpose)?.id;
   try {
     const owner = { username: "owner", password: password() };
-    await r("setup", { ...owner, encrypted });
+    await r("setup", { locale: "en-US", ...owner, encrypted });
     await r("sessions", owner);
     if (encrypted)
       await r("vault/verify-recovery", await r("vault/setup", owner));
@@ -57,7 +58,7 @@ for (const encrypted of [false, true]) {
     await r(upload + "/commit", {});
     if (!encrypted) {
       const job = await until(async () => {
-        const j = (await r("jobs")).items.find((x) => x.id === asset);
+        const j = (await activeJobs(r)).find((x) => x.id === asset);
         return ["failed", "done"].includes(j.state) && j;
       });
       assert.equal(
@@ -98,7 +99,7 @@ for (const encrypted of [false, true]) {
       "existing:" + album,
     );
     await until(async () =>
-      (await r("jobs")).items.some(
+      (await activeJobs(r)).some(
         (x) => x.id === broken && x.state === "failed",
       ),
     );
@@ -117,7 +118,7 @@ for (const encrypted of [false, true]) {
     );
     await r("jobs/" + broken, undefined, "DELETE");
     await assert.rejects(readFile(disk(brokenId)), { code: "ENOENT" });
-    assert.equal((await r("jobs")).total, 1);
+    assert.equal((await r("jobs?history=true")).total, 1);
     assert((await r(url(main))).equals(before));
     console.log("PASS upload checksum and same-length thumbnail damage", {
       encrypted,

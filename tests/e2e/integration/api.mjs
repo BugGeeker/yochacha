@@ -23,6 +23,7 @@ async function run(encrypted) {
     await req("gallery", undefined, "GET", 403);
     await req("vault/verify-recovery", { recovery: "invalid" }, "POST", 400);
     const batch = {
+      processing: {},
       request: randomUUID(),
       items: [{ kind: "image", group: "", name: "未验证.png" }],
     };
@@ -36,7 +37,7 @@ async function run(encrypted) {
     return recovery;
   }
   try {
-    await a("setup", { ...admin, encrypted });
+    await a("setup", { locale: "en-US", ...admin, encrypted });
     await a("sessions", admin);
     if (!encrypted) {
       await a("admin/settings", { hours: 24, encrypted: true }, "PATCH");
@@ -46,6 +47,21 @@ async function run(encrypted) {
       await a("sessions", admin);
     }
     const recovery = encrypted ? await init(a, admin) : null;
+    for (const cursor of ["123/a", "1:bad/a", "1:123/", "1:123/a/b"])
+      await a(
+        "gallery?cursor=" + encodeURIComponent(cursor),
+        undefined,
+        "GET",
+        400,
+      );
+    const input = {
+      request: randomUUID(),
+      items: [{ kind: "image", name: "test.png", group: "" }],
+    };
+    await a("imports", input, "POST", 422);
+    input.items[0].group = "bare";
+    await a("imports", { ...input, processing: {} }, "POST", 400);
+    assert.equal((await a("imports")).total, 0);
     await a("admin/users", user);
     await b("sessions", user);
     await b("gallery", undefined, "GET", 403);
@@ -87,7 +103,7 @@ async function run(encrypted) {
     assert.equal((await a("collections")).items.length, 1);
     assert.equal((await a("creators")).items.length, 0);
     const dup = await a("collections", { title: "同一张照片", tags: ["春日"] });
-    assert.equal(dup.tagsSaved, true);
+    assert.deepEqual(Object.keys(dup), ["id"]);
     assert.deepEqual((await a("collections/" + dup.id)).tags, ["春日"]);
     await a(
       "collections/" + dup.id + "/items",
@@ -117,9 +133,7 @@ async function run(encrypted) {
       grant: null,
     });
     const path = "assets/" + asset;
-    const orig = (await b(path + "/playback" + grant)).items.find(
-      (x) => x.purpose === "main",
-    );
+    const orig = await b(path + "/playback" + grant);
     const link = path + "/variants/" + orig.id;
     assert.deepEqual(
       await b(link + grant, undefined, "GET", 206, { range: "bytes=1-35" }),
@@ -127,7 +141,12 @@ async function run(encrypted) {
     );
     await b(link, undefined, "GET", 404);
     await c(link + grant, undefined, "GET", 401);
-    await b("collections/" + album.id, { title: "修改" }, "PATCH", 404);
+    await b(
+      "collections/" + album.id,
+      { title: "修改", revision: 0 },
+      "PATCH",
+      404,
+    );
     assert.equal((await b("shared")).items.length, 1);
     await other("sessions", admin);
     await a("vault/lock", {});
@@ -177,17 +196,17 @@ async function run(encrypted) {
     const current = await a(group);
     assert.equal(current.items.length, 2);
     await b(deletion + current.revision, undefined, "DELETE", 404);
-    const versions = await a("assets/" + exclusive + "/playback");
+    const version = await a("assets/" + exclusive + "/playback");
     await a(deletion + current.revision, undefined, "DELETE");
     await a("assets/" + exclusive + "/playback", undefined, "GET", 404);
     const files = await readdir(join(service.data, "objects"));
-    for (const version of versions.items)
-      assert(!files.includes(version.id.replaceAll("-", "")));
+    assert(!files.includes(version.id.replaceAll("-", "")));
     assert.equal((await a("collections/" + dup.id)).items[0].id, asset);
     const all = (await a("gallery?view=assets")).items;
     assert.deepEqual(all.map((x) => x.id).sort(), [asset, unrelated].sort());
     assert.equal(all.find((x) => x.id === asset).filename, "x.png");
-    await a("collections/" + dup.id, undefined, "DELETE");
+    await a("collections/" + dup.id, undefined, "DELETE", 400);
+    assert.equal((await a("collections/" + dup.id)).items[0].id, asset);
     await a(path + "/playback");
     console.log(
       "PASS",

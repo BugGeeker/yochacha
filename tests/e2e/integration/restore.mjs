@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import assert from "node:assert/strict";
 import {
+  activeJobs,
   client,
   fixture,
   password,
@@ -36,7 +37,7 @@ const a = client(base),
   b = client(base);
 try {
   up(origin);
-  await a("setup", { ...owner, encrypted: true });
+  await a("setup", { locale: "en-US", ...owner, encrypted: true });
   await a("sessions", owner);
   const { recovery } = await a("vault/setup", owner);
   await a("vault/verify-recovery", { recovery });
@@ -55,25 +56,17 @@ try {
   let jobs;
   for (let i = 0; i < 100; i++) {
     await sleep(400);
-    jobs = (await a("jobs")).items;
-    if (jobs.every((j) => ["done", "failed"].includes(j.state))) break;
+    jobs = (await a("jobs?history=true")).items;
+    if (jobs.length === 2) break;
   }
   console.log(
     "Linux worker",
     jobs.map((j) => [j.state, j.error]),
   );
-  assert(jobs.every((j) => j.state === "done"));
-  const tracks = (await a("assets/" + vid + "/playback")).items;
-  assert.deepEqual(
-    tracks.map((t) => t.purpose),
-    ["main"],
-  );
+  assert.equal(jobs.length, 2);
+  const v = await a("assets/" + vid + "/playback");
   assert(jobs.every((j) => !j.notice));
-  assert(
-    (await a("assets/" + img + "/playback")).items.some(
-      (t) => t.mime === "image/avif",
-    ),
-  );
+  assert.equal((await a("assets/" + img + "/playback")).mime, "image/avif");
   const src = execFileSync(
     "ffmpeg",
     [
@@ -100,9 +93,7 @@ try {
     username: recipient.username,
   });
   const path = "assets/" + asset;
-  const original = (await a(path + "/playback")).items.find(
-    (t) => t.purpose === "main",
-  );
+  const original = await a(path + "/playback");
   const file = path + "/variants/" + original.id;
   const unfinished = await submitFile(
     a,
@@ -160,7 +151,7 @@ try {
   await a("vault/recover", { ...owner, recovery });
   await a("sessions", owner);
   assert((await a(file)).equals(src));
-  for (const v of tracks) {
+  {
     const recovered = await a("assets/" + vid + "/variants/" + v.id);
     assert.equal(recovered.length, v.size);
     execFileSync(
@@ -170,7 +161,7 @@ try {
     );
   }
   assert.equal(
-    (await a("jobs")).items.find((j) => j.id === unfinished).state,
+    (await activeJobs(a)).find((j) => j.id === unfinished).state,
     "waiting",
   );
   console.log(

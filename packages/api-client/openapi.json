@@ -199,20 +199,14 @@
             "type": "array"
           },
           "processing": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Processing"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/Processing"
           },
           "request": {
             "type": "string"
           }
         },
         "required": [
+          "processing",
           "request",
           "items"
         ],
@@ -686,14 +680,10 @@
         "properties": {
           "id": {
             "type": "string"
-          },
-          "tagsSaved": {
-            "type": "boolean"
           }
         },
         "required": [
-          "id",
-          "tagsSaved"
+          "id"
         ],
         "type": "object"
       },
@@ -930,14 +920,8 @@
       },
       "Edit": {
         "properties": {
-          "author": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "cover": {
-            "description": "省略保留封面，null 恢复自动选择。提交此字段时必须带 revision。",
+            "description": "省略保留封面，null 恢复自动选择。",
             "type": [
               "string",
               "null"
@@ -959,8 +943,23 @@
           },
           "revision": {
             "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "EditAsset": {
+        "properties": {
+          "author": {
             "type": [
-              "integer",
+              "string",
               "null"
             ]
           },
@@ -1726,12 +1725,6 @@
         ],
         "type": "string"
       },
-      "Purpose": {
-        "enum": [
-          "main"
-        ],
-        "type": "string"
-      },
       "Quality": {
         "enum": [
           "high",
@@ -1914,13 +1907,11 @@
                 "type": "boolean"
               },
               "locale": {
-                "type": [
-                  "string",
-                  "null"
-                ]
+                "type": "string"
               }
             },
             "required": [
+              "locale",
               "encrypted"
             ],
             "type": "object"
@@ -2453,9 +2444,6 @@
           "mime": {
             "type": "string"
           },
-          "purpose": {
-            "$ref": "#/components/schemas/Purpose"
-          },
           "size": {
             "format": "int64",
             "type": "integer"
@@ -2464,22 +2452,7 @@
         "required": [
           "id",
           "mime",
-          "purpose",
           "size"
-        ],
-        "type": "object"
-      },
-      "Variants": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/Variant"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "items"
         ],
         "type": "object"
       },
@@ -3119,63 +3092,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Success"
-                }
-              }
-            },
-            "description": ""
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "500": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "setup": []
-          }
-        ],
-        "tags": [
-          "备份与恢复"
-        ]
-      },
-      "get": {
-        "operationId": "backupStatus",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Task"
                 }
               }
             },
@@ -4088,7 +4004,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Edit"
+                "$ref": "#/components/schemas/EditAsset"
               }
             }
           },
@@ -4158,7 +4074,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Variants"
+                  "$ref": "#/components/schemas/Variant"
                 }
               }
             },
@@ -4526,7 +4442,7 @@
           {
             "in": "query",
             "name": "deleteExclusiveAtRevision",
-            "required": false,
+            "required": true,
             "schema": {
               "format": "int64",
               "type": "integer"
@@ -7502,71 +7418,6 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "tags": [
-          "账号与会话"
-        ]
-      }
-    },
-    "/api/vault/unlock": {
-      "post": {
-        "operationId": "unlock",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "X-Yochacha",
-            "required": true,
-            "schema": {
-              "enum": [
-                "1"
-              ],
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Credentials"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Account"
-                }
-              }
-            },
-            "description": ""
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "500": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [],
         "tags": [
           "账号与会话"
         ]

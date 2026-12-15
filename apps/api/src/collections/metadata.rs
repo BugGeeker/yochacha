@@ -11,19 +11,16 @@ use serde::Deserialize;
 #[derive(utoipa::ToSchema, serde::Serialize)]
 pub(super) struct Created {
     id: String,
-    #[serde(rename = "tagsSaved")]
-    tags_saved: bool,
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]
 pub(super) struct Edit {
     title: String,
-    /// 省略保留封面，null 恢复自动选择。提交此字段时必须带 revision。
+    /// 省略保留封面，null 恢复自动选择。
     #[serde(default, deserialize_with = "cover_input")]
     #[schema(value_type=Option<String>)]
     cover: Option<Option<String>>,
-    revision: Option<i64>,
-    author: Option<String>,
+    revision: i64,
     creator: Option<String>,
     issue: Option<u32>,
 }
@@ -70,10 +67,7 @@ pub(super) async fn create(
     }
     u.check()?;
     tx.commit().await?;
-    Ok(Json(Created {
-        id: cid,
-        tags_saved: true,
-    }))
+    Ok(Json(Created { id: cid }))
 }
 
 pub async fn new_collection(
@@ -120,7 +114,7 @@ pub(super) async fn edit(
             .bind(&u.id)
             .fetch_one(&mut *tx)
             .await?;
-    if e.revision.is_some_and(|v| v != revision) || (e.cover.is_some() && e.revision.is_none()) {
+    if e.revision != revision {
         return Err(conflict("作品集已变更，请刷新后再保存"));
     }
     let pid = creators::resolve(&mut tx, &u.id, e.creator.as_deref().unwrap_or_default()).await?;
@@ -142,19 +136,25 @@ pub(super) async fn edit(
     Ok(Json(Success { ok: true }))
 }
 
+#[derive(Deserialize, utoipa::ToSchema)]
+pub(super) struct EditAsset {
+    title: String,
+    author: Option<String>,
+}
+
 #[utoipa::path(
     patch,
     path = "/assets/{id}",
     operation_id = "editAsset",
     params(("id" = String, Path)),
-    request_body = Edit,
+    request_body = EditAsset,
     responses((status = 200, body = Success))
 )]
 pub(super) async fn edit_asset(
     State(app): State<App>,
     u: User,
     Path(a): Path<String>,
-    Json(e): Json<Edit>,
+    Json(e): Json<EditAsset>,
 ) -> Reply {
     let n = sqlx::query("UPDATE assets SET title=?,author=? WHERE id=? AND owner=? AND visible=1")
         .bind(title(&e.title)?)
@@ -173,9 +173,12 @@ pub(super) async fn edit_asset(
 fn distinguishes_cover_commands() {
     use serde_json::json;
     for (value, expected) in [
-        (json!({"title":"a"}), None),
-        (json!({"title":"a","cover":null}), Some(None)),
-        (json!({"title":"a","cover":"b"}), Some(Some("b".to_owned()))),
+        (json!({"title":"a","revision":0}), None),
+        (json!({"title":"a","revision":0,"cover":null}), Some(None)),
+        (
+            json!({"title":"a","revision":0,"cover":"b"}),
+            Some(Some("b".to_owned())),
+        ),
     ] {
         assert_eq!(
             serde_json::from_value::<Edit>(value).unwrap().cover,

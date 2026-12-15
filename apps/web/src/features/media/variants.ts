@@ -1,13 +1,13 @@
 import { distributed, downloadFile } from "./distribution";
 import {
-  playback as versions,
+  playback as getPlayback,
   variantUrl,
   type Card,
   type Variant,
 } from "@yochacha/api-client";
 // 大原图和动图保留原生渐进加载，不额外持有整份编码数据。
 export const streamMain = (v?: Variant) =>
-  v?.purpose === "main" && (v.size > 4 * 1024 * 1024 || v.mime === "image/gif");
+  !!v && (v.size > 4 * 1024 * 1024 || v.mime === "image/gif");
 export const mediaUrl = (card: Card, version: string) =>
   distributed(
     variantUrl({
@@ -16,15 +16,11 @@ export const mediaUrl = (card: Card, version: string) =>
       query: { grant: card.grant ?? undefined },
     }),
   );
-export async function playback(
-  c: Card,
-  signal: AbortSignal,
-): Promise<Variant[]> {
-  const { items } = await versions(
+export async function playback(c: Card, signal: AbortSignal): Promise<Variant> {
+  return getPlayback(
     { id: c.id, query: { grant: c.grant ?? undefined } },
     signal,
   );
-  return items;
 }
 export function downloadMedia(card: Card, main: Variant) {
   const ext =

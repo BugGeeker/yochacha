@@ -96,9 +96,7 @@ test("短密码登录、更换凭据与恢复后仍能读取原有加密媒体",
     await signIn("新");
     await a("sessions", { ...login, password: "新" });
     const p = "assets/" + asset;
-    const original = (await a(p + "/playback")).items.find(
-      (v) => v.purpose === "main",
-    );
+    const original = await a(p + "/playback");
     expect(await a(p + "/variants/" + original.id)).toEqual(src);
   } finally {
     await s.close();
@@ -112,8 +110,13 @@ test("普通库接受短密码，拒绝空密码和超过上限的密码", async
   const login = { username: "admin", password: "x" };
   try {
     for (const password of ["", "文".repeat(257)])
-      await a("setup", { ...login, password, encrypted: false }, "POST", 400);
-    await a("setup", { ...login, encrypted: false });
+      await a(
+        "setup",
+        { locale: "en-US", ...login, password, encrypted: false },
+        "POST",
+        400,
+      );
+    await a("setup", { locale: "en-US", ...login, encrypted: false });
     await a("sessions", login);
     const member = { username: "viewer", password: "a" };
     await a("admin/users", member);
@@ -144,7 +147,7 @@ test("在账号安全中改名，保留加密媒体和原恢复密钥", async ({
   const button = (name) => page.getByRole("button", { name, exact: true });
   const field = (name) => page.getByLabel(name, { exact: true });
   try {
-    await a("setup", { ...before, encrypted: true });
+    await a("setup", { locale: "en-US", ...before, encrypted: true });
     const owner = await a("sessions", before);
     const key = await a("vault/setup", before);
     await a("vault/verify-recovery", key);
@@ -189,9 +192,7 @@ test("在账号安全中改名，保留加密媒体和原恢复密钥", async ({
     expect(current.id).toBe(owner.id);
     expect(current.admin).toBe(true);
     const path = "assets/" + asset;
-    const original = (await a(path + "/playback")).items.find(
-      (v) => v.purpose === "main",
-    );
+    const original = await a(path + "/playback");
     expect(await a(path + "/variants/" + original.id)).toEqual(bytes);
   } finally {
     await s.close();
@@ -212,7 +213,7 @@ test("普通库校验用户名，两台设备同时修改仅一次生效", async
     ),
   );
   try {
-    await a("setup", { ...login, encrypted: false });
+    await a("setup", { locale: "en-US", ...login, encrypted: false });
     const rename = (username) => ({
       username,
       currentPassword: login.password,

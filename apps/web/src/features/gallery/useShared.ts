@@ -16,13 +16,9 @@ export function useShared(mode: Readonly<Ref<Mode>>) {
     const data = await getShared({
       query: { summary: true, collectionId: id },
     });
-    // 旧版服务会忽略查询参数并返回完整列表。
-    if (ticket === sharedSeq)
-      hasShared.value =
-        "items" in data ? data.items.length > 0 : data.hasShared;
-    return "items" in data
-      ? (data.items.find((c) => c.id === id)?.grant ?? null)
-      : data.grant;
+    if (!("hasShared" in data)) throw Error("共享列表不可用");
+    if (ticket === sharedSeq) hasShared.value = data.hasShared;
+    return data.grant;
   }
   function checkShared() {
     if (mode.value === "shared" || document.hidden) return;

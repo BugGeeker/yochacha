@@ -38,14 +38,18 @@ test("封面选择与移动端回顶、刷新和历史位置", async ({ page }) 
     );
   };
   try {
-    await a("setup", { ...login, encrypted: false });
+    await a("setup", { locale: "en-US", ...login, encrypted: false });
     await a("sessions", login);
     const items = Array.from({ length: 30 }, (_, i) => ({
       kind: "image",
       group: "new:窗边",
       name: i + ".png",
     }));
-    const batch = await a("imports", { request: password(), items }),
+    const batch = await a("imports", {
+        processing: {},
+        request: password(),
+        items,
+      }),
       image = fixture();
     for (const id of batch.items)
       await a("imports/" + batch.id + "/items/" + id, image, "PUT");

@@ -37,7 +37,7 @@ export function swagger(): Plugin {
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const path = req.url?.split("?")[0];
-        if (path === "/swagger" || path === "/swagger/" || path === "/docs/") {
+        if (path === "/docs/") {
           res.writeHead(302, { Location: "/docs" }).end();
           return;
         }

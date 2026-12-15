@@ -12,14 +12,18 @@ test("连续阅读来回滚动时复用视频封面，保留节点并释放离�
   try {
     const a = client(s.base),
       login = { username: "scroll", password: password() };
-    await a("setup", { ...login, encrypted: false });
+    await a("setup", { locale: "en-US", ...login, encrypted: false });
     await a("sessions", login);
     const items = Array.from({ length: 12 }, (_, i) => ({
       group: "new:沿途",
       kind: i ? "image" : "video",
       name: i ? i + ".png" : "沿途.mp4",
     }));
-    const batch = await a("imports", { request: password(), items });
+    const batch = await a("imports", {
+      processing: {},
+      request: password(),
+      items,
+    });
     const image = fixture(),
       clip = fixture(true, true);
     for (const [i, id] of batch.items.entries())

@@ -1,3 +1,4 @@
+import type { ProbeResult } from "./distribution";
 import { block, open, verify } from "./mediaCrypto";
 import sodium from "libsodium-wrappers";
 import {
@@ -553,15 +554,23 @@ async function probe() {
     new Blob([plain.slice()], { type: "image/png" }),
   );
   image.close();
-  const results = ["通过 · 跨域、密文长度、逐字节比对、解密与 PNG 解码"];
+  const results: ProbeResult[] = [
+    {
+      status: "pass",
+      message: "通过 · 跨域、密文长度、逐字节比对、解密与 PNG 解码",
+    },
+  ];
   const second = await get(p.second);
   if (!sodium.memcmp(await read(second, bytes.length), bytes)) throw Error();
   const hit =
     second.headers.get("x-cache") ?? second.headers.get("cf-cache-status");
   results.push(
     hit?.toLowerCase().includes("hit")
-      ? "通过 · 第二个签名命中缓存"
-      : "无法确认 · 请检查缓存规则及暴露的 X-Cache 响应头",
+      ? { status: "pass", message: "通过 · 第二个签名命中缓存" }
+      : {
+          status: "warning",
+          message: "无法确认 · 请检查缓存规则及暴露的 X-Cache 响应头",
+        },
   );
   // 保持 URL 结构有效，实际改变签名字段，避免仅触发参数格式校验。
   const invalid = new URL(p.first);
@@ -586,15 +595,20 @@ async function probe() {
     try {
       const r = await get(url);
       await r.body?.cancel();
-      results.push(
-        ([401, 403].includes(r.status) ? "通过" : "失败，请检查边缘鉴权") +
-          " · " +
-          label +
-          "请求 HTTP " +
-          r.status,
-      );
+      const pass = [401, 403].includes(r.status);
+      results.push({
+        status: pass ? "pass" : "fail",
+        message: pass ? "通过" : "失败，请检查边缘鉴权",
+        label,
+        http: r.status,
+      });
     } catch {
-      results.push("无法确认 · " + label + "请求，请检查错误响应 CORS");
+      results.push({
+        status: "fail",
+        message: "无法确认",
+        label,
+        hint: "请检查错误响应的 CORS 设置",
+      });
     }
   }
   const checks = [
@@ -605,30 +619,45 @@ async function probe() {
   ] as const;
   results.push(
     ...(await Promise.all(
-      checks.map(async ([path, label, expected]) => {
+      checks.map(async ([path, label, expected]): Promise<ProbeResult> => {
         try {
           const r = await get(p.origin + path);
           await r.body?.cancel();
-          return (
-            (expected.some((code) => code === r.status)
-              ? "通过"
-              : "失败，请检查反向代理") +
-            " · " +
-            label +
-            " HTTP " +
-            r.status
-          );
+          const pass = expected.some((code) => code === r.status);
+          return {
+            status: pass ? "pass" : "fail",
+            message: pass ? "通过" : "失败，请检查反向代理",
+            label,
+            http: r.status,
+          };
         } catch {
-          return "无法确认 · " + label + "，请从受信网络核对防火墙和响应码";
+          return {
+            status: "warning",
+            message: "无法确认",
+            label,
+            hint: "请从受信网络核对防火墙和响应码",
+          };
         }
       }),
     )),
   );
   results.push(
-    "通过 · 已连接许可地址，浏览器请求禁用凭据和重定向",
-    "无法确认 · 请在边缘核查实际 Cookie、DNS 记录、证书链和回源白名单",
+    {
+      status: "pass",
+      message: "通过 · 已连接许可地址，浏览器请求禁用凭据和重定向",
+    },
+    {
+      status: "warning",
+      message:
+        "无法确认 · 请在边缘核查实际 Cookie、DNS 记录、证书链和回源白名单",
+    },
   );
-  return { results, proof: Array.from(bytes) };
+  return {
+    results,
+    proof: results.some((r) => r.status === "fail")
+      ? undefined
+      : Array.from(bytes),
+  };
 }
 sw.addEventListener("message", (e) => {
   if (
@@ -664,7 +693,11 @@ sw.addEventListener("message", (e) => {
         .catch(() =>
           e.ports[0]?.postMessage({
             results: [
-              "失败 · 请检查 HTTPS、回源头、CORS、签名、内容长度与 Worker 加载",
+              {
+                status: "fail",
+                message:
+                  "失败 · 请检查 HTTPS、回源头、CORS、签名、内容长度与 Worker 加载",
+              },
             ],
           }),
         ),

@@ -1,5 +1,5 @@
 import { setup } from "../support/cover-fixture.mjs";
-import { server, client, password } from "../support/api.mjs";
+import { backupTask, server, client, password } from "../support/api.mjs";
 import { execFileSync as exec } from "node:child_process";
 
 import { setTimeout as sleep } from "node:timers/promises";
@@ -25,7 +25,7 @@ for (const encrypted of [false, true]) {
       first,
       thumb,
       maxGray,
-    } = await setup(s, a, encrypted);
+    } = await setup(s, a, encrypted, s.token);
     assert.equal(maxGray, 0);
     const guest = client(s.base),
       recipient = { username: "viewer", password: password() };
@@ -55,7 +55,7 @@ for (const encrypted of [false, true]) {
       ...(encrypted ? { backupPassword } : { plain: true }),
     });
     for (let i = 0; i < 100; i++) {
-      if ((await a("admin/backups/" + taskId)).phase === "ready") break;
+      if ((await backupTask(a, taskId)).phase === "ready") break;
       await sleep(100);
     }
     await s.stop();
@@ -139,18 +139,13 @@ for (const encrypted of [false, true]) {
           plain: true,
         });
         for (let i = 0; i < 100; i++) {
-          if ((await a("admin/backups/" + online.taskId)).phase === "ready")
-            break;
+          if ((await backupTask(a, online.taskId)).phase === "ready") break;
           await sleep(100);
         }
-        assert.equal(
-          (await a("admin/backups/" + online.taskId)).phase,
-          "ready",
-        );
+        assert.equal((await backupTask(a, online.taskId)).phase, "ready");
       }
-      for (const v of (await a("assets/" + video + "/playback")).items.filter(
-        (x) => x.purpose === "main",
-      )) {
+      {
+        const v = await a("assets/" + video + "/playback");
         const hash = createHash("sha256")
           .update(await a("assets/" + video + "/variants/" + v.id))
           .digest("hex")

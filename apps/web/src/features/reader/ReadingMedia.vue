@@ -21,7 +21,7 @@ const props = defineProps<{
   near: boolean;
 }>();
 const emit = defineEmits<{ remember: [number]; open: []; size: [string] }>();
-const options = ref<Variant[]>([]),
+const main = ref<Variant>(),
   unsupported = ref(false),
   error = ref(""),
   attempt = ref(0),
@@ -33,7 +33,7 @@ const readingId = computed(() =>
     : undefined,
 );
 const src = computed(() => {
-  const id = readingId.value ?? options.value[0]?.id;
+  const id = readingId.value ?? main.value?.id;
   return id ? mediaUrl(props.card, id) : "";
 });
 let resume = props.time,
@@ -62,9 +62,9 @@ const requested = computed(
   () => phase.value === "loading" || phase.value === "playing",
 );
 async function download() {
-  if (options.value[0])
+  if (main.value)
     try {
-      await downloadMedia(props.card, options.value[0]);
+      await downloadMedia(props.card, main.value);
     } catch {
       error.value = "下载失败，请刷新后重试";
     }
@@ -73,7 +73,7 @@ function retry() {
   unsupported.value = false;
   refreshed = false;
   error.value = "";
-  options.value = [];
+  main.value = undefined;
   attempt.value++;
 }
 function save() {
@@ -145,7 +145,7 @@ watch(
   [attempt, () => props.card.thumbnail, () => listImageId(props.card, false)],
   async (_, __, cleanup) => {
     if (readingId.value) {
-      options.value = [];
+      main.value = undefined;
       error.value = "";
       return;
     }
@@ -159,8 +159,7 @@ watch(
         !!attempt.value,
       );
       if (ctrl.signal.aborted) return;
-      if (!result.length) throw Error("暂无可用文件");
-      options.value = result;
+      main.value = result;
     } catch (e) {
       if (!ctrl.signal.aborted) error.value = message(e);
     }
@@ -179,7 +178,7 @@ function fallback() {
   }
   if (!refreshed) {
     refreshed = true;
-    options.value = [];
+    main.value = undefined;
     attempt.value++;
   } else error.value = "暂时无法显示，请检查处理状态";
 }
@@ -269,7 +268,7 @@ onBeforeUnmount(releaseVideo);
     <ReadingImage
       :key="src"
       :src="src"
-      :direct="streamMain(options[0])"
+      :direct="streamMain(main)"
       :retries="attempt ? 0 : 3"
       :alt="card.title"
       @load="measured"

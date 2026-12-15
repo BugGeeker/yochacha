@@ -152,9 +152,8 @@ watch(
     const controller = new AbortController();
     cleanup(() => controller.abort());
     try {
-      const [main] = await loadVariants(c, controller.signal);
+      const main = await loadVariants(c, controller.signal);
       if (controller.signal.aborted) return;
-      if (!main) throw Error("暂无可用文件");
       current.value = main;
     } catch (e) {
       if (!controller.signal.aborted) error.value = message(e);

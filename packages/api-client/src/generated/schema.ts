@@ -86,7 +86,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["backupStatus"];
+        get?: never;
         put?: never;
         post?: never;
         delete: operations["clearBackup"];
@@ -1011,22 +1011,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/vault/unlock": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["unlock"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/vault/verify-recovery": {
         parameters: {
             query?: never;
@@ -1092,7 +1076,7 @@ export interface components {
         };
         Begin: {
             items: components["schemas"]["Item"][];
-            processing?: components["schemas"]["Processing"] | null;
+            processing: components["schemas"]["Processing"];
             request: string;
         };
         Card: {
@@ -1202,7 +1186,6 @@ export interface components {
         };
         Created: {
             id: string;
-            tagsSaved: boolean;
         };
         Creator: {
             /** Format: int64 */
@@ -1267,14 +1250,17 @@ export interface components {
             id: string;
         };
         Edit: {
-            author?: string | null;
-            /** @description 省略保留封面，null 恢复自动选择。提交此字段时必须带 revision。 */
+            /** @description 省略保留封面，null 恢复自动选择。 */
             cover?: string | null;
             creator?: string | null;
             /** Format: int32 */
             issue?: number | null;
             /** Format: int64 */
-            revision?: number | null;
+            revision: number;
+            title: string;
+        };
+        EditAsset: {
+            author?: string | null;
             title: string;
         };
         Export: {
@@ -1476,8 +1462,6 @@ export interface components {
         /** @enum {string} */
         Provider: "hmac" | "cloudflare" | "cloudfront" | "aliyun" | "tencent";
         /** @enum {string} */
-        Purpose: "main";
-        /** @enum {string} */
         Quality: "high" | "balanced" | "small";
         Recipient: {
             username: string;
@@ -1522,7 +1506,7 @@ export interface components {
         SecurityResult: components["schemas"]["Success"] | components["schemas"]["RecoveryKey"];
         Setup: components["schemas"]["Credentials"] & {
             encrypted: boolean;
-            locale?: string | null;
+            locale: string;
         };
         Share: {
             id: string;
@@ -1645,12 +1629,8 @@ export interface components {
         Variant: {
             id: string;
             mime: string;
-            purpose: components["schemas"]["Purpose"];
             /** Format: int64 */
             size: number;
-        };
-        Variants: {
-            items: components["schemas"]["Variant"][];
         };
         /** @enum {string} */
         VideoFormat: "original" | "h264" | "av1";
@@ -1859,34 +1839,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskId"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            500: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    backupStatus: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Task"];
                 };
             };
             400: components["responses"]["Error"];
@@ -2424,7 +2376,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Edit"];
+                "application/json": components["schemas"]["EditAsset"];
             };
         };
         responses: {
@@ -2463,7 +2415,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Variants"];
+                    "application/json": components["schemas"]["Variant"];
                 };
             };
             400: components["responses"]["Error"];
@@ -2655,8 +2607,8 @@ export interface operations {
     };
     deleteCollection: {
         parameters: {
-            query?: {
-                deleteExclusiveAtRevision?: number;
+            query: {
+                deleteExclusiveAtRevision: number;
             };
             header: {
                 "X-Yochacha": "1";
@@ -4058,38 +4010,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecoveryKey"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            500: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    unlock: {
-        parameters: {
-            query?: never;
-            header: {
-                "X-Yochacha": "1";
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["Credentials"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Account"];
                 };
             };
             400: components["responses"]["Error"];

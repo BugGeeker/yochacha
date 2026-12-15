@@ -47,10 +47,6 @@ try {
   assert.equal((await r("health")).status, "ok");
   browser = await chromium.launch({ channel: "chrome" });
   const page = await browser.newPage({ locale: "zh-CN" });
-  const legacy = await page.request.get(base + "/swagger/", {
-    maxRedirects: 0,
-  });
-  assert.equal(legacy.headers().location, "/docs");
   const docs = await page.goto(base + "/docs");
   assert.equal(docs.status(), 200);
   await page
@@ -84,14 +80,12 @@ try {
   await page.goto(base);
   await page.getByLabel("用户名").waitFor({ timeout: 10000 });
   const login = { username: "dev", password: password() };
-  await r("setup", { ...login, encrypted: false });
+  await r("setup", { locale: "en-US", ...login, encrypted: false });
   await r("sessions", login);
   const dataIn = fixture();
   const id = await importFile(r, dataIn, "临时.png", "");
   const path = "assets/" + id;
-  const v = (await r(path + "/playback")).items.find(
-    (v) => v.purpose === "main",
-  );
+  const v = await r(path + "/playback");
   assert((await r(path + "/variants/" + v.id)).equals(dataIn));
   console.log(
     "PASS pnpm dev, Swagger UI, setup UI, health proxy, upload and read",

@@ -7,7 +7,13 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { client, fixture, importFile, password } from "../support/api.mjs";
+import {
+  backupTask,
+  client,
+  fixture,
+  importFile,
+  password,
+} from "../support/api.mjs";
 const project = "yo-cdn-" + randomUUID(),
   dir = await mkdtemp(join(tmpdir(), "yo-distribution-"));
 const file = join(dir, "deploy.key");
@@ -48,7 +54,7 @@ try {
   compose(false, "up", "-d", "--wait", "--no-build");
   const a = client(base);
   const owner = { username: "owner", password: password() };
-  await a("setup", { ...owner, encrypted: true });
+  await a("setup", { locale: "en-US", ...owner, encrypted: true });
   await a("sessions", owner);
   await a("vault/verify-recovery", await a("vault/setup", owner));
   assert((await a("admin/cdn")).managed);
@@ -92,7 +98,7 @@ try {
     })
   ).arrayBuffer();
   await save(keys.revision, [...new Uint8Array(bytes)]);
-  const version = (await a("assets/" + asset + "/playback")).items[0].id;
+  const version = (await a("assets/" + asset + "/playback")).id;
   const account = (await a("status")).user.id;
   const tickets = await a("media/tickets", {
     account,
@@ -124,7 +130,7 @@ try {
   const proof = { password: owner.password, backupPassword };
   const { taskId } = await a("admin/backups", { ...proof, mode: "server" });
   for (let i = 0; i < 300; i++) {
-    const job = await a("admin/backups/" + taskId);
+    const job = await backupTask(a, taskId);
     assert.notEqual(job.phase, "failed");
     if (job.phase === "ready" || job.phase === "done") break;
     await sleep(100);

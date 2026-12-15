@@ -74,12 +74,7 @@ export async function request<T>(
     body: binary ? body : JSON.stringify(body),
   });
   if (!response.ok) {
-    if (
-      response.status === 401 &&
-      path !== "/api/sessions" &&
-      path !== "/api/vault/unlock"
-    )
-      expired?.();
+    if (response.status === 401 && path !== "/api/sessions") expired?.();
     const reason: unknown = await response.json().catch(() => null);
     const field = (key: string) => {
       const value: unknown =

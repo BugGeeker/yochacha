@@ -10,7 +10,7 @@ test("两种文件夹结构混合导入、静默分组预览和实际提交一�
     dir = await mkdtemp(join(tmpdir(), "yo-folders-"));
   try {
     const login = { username: "curator", password: password() };
-    await a("setup", { ...login, encrypted: false });
+    await a("setup", { locale: "en-US", ...login, encrypted: false });
     await a("sessions", login);
     await page.request.post(s.base + "/api/sessions", {
       headers: { "x-yochacha": "1" },
@@ -66,7 +66,9 @@ test("两种文件夹结构混合导入、静默分组预览和实际提交一�
     await expect
       .poll(
         async () =>
-          (await a("jobs")).items.filter((j) => j.state === "done").length,
+          (await a("jobs?history=true&limit=500")).items.filter(
+            (j) => j.state === "done",
+          ).length,
         { timeout: 30000 },
       )
       .toBe(4);

@@ -55,13 +55,21 @@ pub(super) async fn gallery(
     u: User,
     Query(q): Query<Filter>,
 ) -> Result<Json<Page>> {
-    let (issue, cursor) = q
-        .cursor
-        .split_once(':')
-        .unwrap_or(("9223372036854775807", &q.cursor));
-    let (time, last) = cursor
-        .split_once('/')
-        .unwrap_or(("9223372036854775807", ""));
+    let (issue, time, last) = if q.cursor.is_empty() {
+        (i64::MAX, i64::MAX, "")
+    } else {
+        let invalid = || bad("分页位置无效");
+        let (issue, cursor) = q.cursor.split_once(':').ok_or_else(invalid)?;
+        let (time, last) = cursor.split_once('/').ok_or_else(invalid)?;
+        if last.is_empty() || last.contains(['/', ':']) {
+            return Err(invalid());
+        }
+        (
+            issue.parse::<i64>().map_err(|_| invalid())?,
+            time.parse::<i64>().map_err(|_| invalid())?,
+            last,
+        )
+    };
     let rows = sqlx::query(CARDS)
         .bind(&u.id)
         .bind(q.view == "assets")
@@ -69,10 +77,10 @@ pub(super) async fn gallery(
         .bind(&q.tag_ids)
         .bind(json!(tag_list(&q.tag_ids)).to_string())
         .bind(q.include_collection_tags)
-        .bind(time.parse::<i64>().map_err(|_| bad("分页位置无效"))?)
+        .bind(time)
         .bind(last)
         .bind(&q.creator_id)
-        .bind(issue.parse::<i64>().map_err(|_| bad("分页位置无效"))?)
+        .bind(issue)
         .fetch_all(&app.db)
         .await?;
     let next = (rows.len() > 48).then(|| {

@@ -59,7 +59,7 @@ try {
   const result = await work;
   await settled(a);
   assert(result.maxGray > 150);
-  assert((await a("jobs")).items.every((j) => j.state === "done"));
+  assert.equal((await a("jobs")).total, 0);
   assert.equal(
     (await a("collections/" + result.cid)).effectiveCover,
     result.img,

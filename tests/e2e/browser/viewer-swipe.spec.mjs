@@ -45,7 +45,7 @@ test("灯箱跟手预览、松手翻页、边界回弹与缩放互斥", async ({
   try {
     const a = client(s.base),
       login = { username: "viewer", password: password() };
-    await a("setup", { ...login, encrypted: false });
+    await a("setup", { locale: "en-US", ...login, encrypted: false });
     await a("sessions", login);
     const image = execFileSync("ffmpeg", [
       "-v",
@@ -63,6 +63,7 @@ test("灯箱跟手预览、松手翻页、边界回弹与缩放互斥", async ({
       "pipe:1",
     ]);
     const batch = await a("imports", {
+      processing: {},
       request: password(),
       items: [1, 2, 3].map((i) => ({
         kind: "image",

@@ -51,7 +51,7 @@ pub(super) struct Item {
 
 #[derive(Deserialize, utoipa::ToSchema)]
 pub(super) struct Begin {
-    processing: Option<Processing>,
+    processing: Processing,
     request: String,
     items: Vec<Item>,
 }
@@ -71,7 +71,7 @@ pub(super) async fn begin(State(app): State<App>, u: User, Json(req): Json<Begin
     {
         return Err(bad("批次需包含 1 到 5000 项"));
     }
-    let mut settings = req.processing.unwrap_or_default();
+    let mut settings = req.processing;
     settings.validate()?;
     if !req.items.iter().any(|i| i.kind == "image") {
         settings.image = None;
@@ -126,7 +126,11 @@ pub(super) async fn begin(State(app): State<App>, u: User, Json(req): Json<Begin
                 .fetch_one(&mut *tx)
                 .await?;
         } else if !item.group.is_empty() {
-            gallery::title(item.group.trim_start_matches("new:"))?;
+            let name = item
+                .group
+                .strip_prefix("new:")
+                .ok_or_else(|| bad("请求参数无效"))?;
+            gallery::title(name)?;
         }
         if !item.creator.trim().is_empty() {
             gallery::title(&item.creator)?;
@@ -190,7 +194,7 @@ pub(super) async fn abort(State(app): State<App>, u: User, Path(batch): Path<Str
 #[derive(Default, Deserialize)]
 #[serde(default)]
 pub(super) struct ImportPage {
-    offset: Option<u32>,
+    offset: u32,
     missing_offset: u32,
 }
 
@@ -207,7 +211,6 @@ pub(super) async fn incomplete(
     Query(page): Query<ImportPage>,
 ) -> Reply<Incomplete> {
     let mut tx = app.db.begin().await?;
-    let paged = page.offset.is_some();
     let total = sqlx::query_scalar("SELECT count(*) FROM imports WHERE owner=? AND state='open'")
         .bind(&u.id)
         .fetch_one(&mut *tx)
@@ -216,13 +219,13 @@ pub(super) async fn incomplete(
         (SELECT count(DISTINCT s.recipient) FROM assets t JOIN shares s ON s.collection=substr(t.grouping,10)
          JOIN collections c ON c.id=s.collection AND c.owner=i.owner
          WHERE t.batch=i.id AND t.grouping GLOB 'existing:*') recipients
-        FROM (SELECT * FROM imports WHERE owner=? AND state='open' ORDER BY created DESC,id LIMIT ? OFFSET ?) i
+        FROM (SELECT * FROM imports WHERE owner=? AND state='open' ORDER BY created DESC,id LIMIT 1 OFFSET ?) i
         JOIN assets a ON a.batch=i.id GROUP BY i.id ORDER BY i.created DESC,i.id")
-        .bind(&u.id).bind(if paged {1} else {-1}).bind(page.offset.unwrap_or(0)).fetch_all(&mut *tx).await?;
+        .bind(&u.id).bind(page.offset).fetch_all(&mut *tx).await?;
     let mut batches = Vec::new();
     for r in rows {
         let batch = r.get::<&str, _>("id");
-        let missing=sqlx::query_as::<_,(String,String)>("SELECT id,name FROM assets WHERE batch=? AND owner=? AND original_size IS NULL ORDER BY position LIMIT ? OFFSET ?").bind(batch).bind(&u.id).bind(if paged {20} else {-1}).bind(page.missing_offset).fetch_all(&mut *tx).await?;
+        let missing=sqlx::query_as::<_,(String,String)>("SELECT id,name FROM assets WHERE batch=? AND owner=? AND original_size IS NULL ORDER BY position LIMIT 20 OFFSET ?").bind(batch).bind(&u.id).bind(page.missing_offset).fetch_all(&mut *tx).await?;
         batches.push(PendingBatch {
             id: batch.to_owned(),
             processing: Processing::decode(r.get("processing"))?,

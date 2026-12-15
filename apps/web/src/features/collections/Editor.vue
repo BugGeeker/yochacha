@@ -22,7 +22,6 @@ const title = ref(c?.title ?? ""),
   pending = ref(""),
   target = ref("");
 const albums = ref<Summary[]>([]);
-const create = newCollection();
 onMounted(() =>
   run(async () => {
     if (props.share) return;
@@ -36,7 +35,7 @@ function save() {
     if (c)
       await editItem(c.id, title.value, author.value, labels, target.value);
     else
-      await create(
+      await newCollection(
         title.value,
         author.value.trim(),
         Number(issue.value),

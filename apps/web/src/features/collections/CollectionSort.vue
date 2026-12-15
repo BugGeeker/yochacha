@@ -59,8 +59,8 @@ watch(dragged, (card, _, cleanup) => {
   const timer = window.setTimeout(async () => {
     if (card.kind !== "image") return;
     try {
-      const first = (await playback(card, ctrl.signal))[0];
-      if (first && !ctrl.signal.aborted) full.value = mediaUrl(card, first.id);
+      const main = await playback(card, ctrl.signal);
+      if (!ctrl.signal.aborted) full.value = mediaUrl(card, main.id);
     } catch {
       /* 保留可用的预览 */
     }

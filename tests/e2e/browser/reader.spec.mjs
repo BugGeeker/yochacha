@@ -12,7 +12,7 @@ test("混排作品，滚动释放视频源后点击续播", async ({ page }) => 
     a = client(s.base),
     login = { username: "reader", password: password() };
   try {
-    await a("setup", { ...login, encrypted: false });
+    await a("setup", { locale: "en-US", ...login, encrypted: false });
     await a("sessions", login);
     const items = Array.from({ length: 50 }, (_, i) => {
       const video = [0, 24, 47, 48, 49].includes(i);
@@ -22,7 +22,11 @@ test("混排作品，滚动释放视频源后点击续播", async ({ page }) => 
         name: i + (video ? ".mp4" : ".png"),
       };
     });
-    const batch = await a("imports", { request: password(), items }),
+    const batch = await a("imports", {
+        processing: {},
+        request: password(),
+        items,
+      }),
       image = fixture(),
       clip = fixture(true, true);
     for (const [i, id] of batch.items.entries())

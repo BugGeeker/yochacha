@@ -4,7 +4,11 @@ import { computed, onMounted, onUnmounted, ref } from "vue";
 import { Button, TextField } from "@yochacha/ui";
 import { cdnSettings, saveCdn, type CdnSettings } from "@yochacha/api-client";
 import { useAction } from "../../shared/useAction";
-import { readyWorker, workerIssue } from "../media/distribution";
+import {
+  readyWorker,
+  workerIssue,
+  type ProbeResult,
+} from "../media/distribution";
 defineProps<{ encrypted: boolean }>();
 const emit = defineEmits<{ refresh: [] }>();
 const { run, busy, error } = useAction();
@@ -13,7 +17,7 @@ const state = ref<CdnSettings>(),
 const password = ref(""),
   note = ref(""),
   saved = ref(""),
-  results = ref<string[]>([]),
+  results = ref<ProbeResult[]>([]),
   proof = ref<number[]>();
 const dirty = computed(() => JSON.stringify(config.value) !== saved.value);
 const flags = [
@@ -88,29 +92,29 @@ function test() {
     );
     const channel = new MessageChannel();
     try {
-      const reply = await new Promise<{ results: string[]; proof?: number[] }>(
-        (resolve, reject) => {
-          const timer = setTimeout(
-            () => reject(Error("测试超时，请检查回源和边缘设置")),
-            60000,
-          );
-          channel.port1.onmessage = (e) => {
-            clearTimeout(timer);
-            resolve(e.data);
-          };
-          worker.postMessage("probe", [channel.port2]);
-        },
-      );
-      results.value = reply.results;
+      const reply = await new Promise<{
+        results: ProbeResult[];
+        proof?: number[];
+      }>((resolve, reject) => {
+        const timer = setTimeout(
+          () => reject(Error("测试超时，请检查回源和边缘设置")),
+          60000,
+        );
+        channel.port1.onmessage = (e) => {
+          clearTimeout(timer);
+          resolve(e.data);
+        };
+        worker.postMessage("probe", [channel.port2]);
+      });
       if (
-        results.value.length >= 5 &&
-        results.value.every(
-          (s, i) =>
-            s.startsWith("通过") ||
-            ((i === 1 || i >= 5) && s.startsWith("无法确认")),
+        !reply.results?.length ||
+        !reply.results.every((r) =>
+          ["pass", "warning", "fail"].includes(r.status),
         )
       )
-        proof.value = reply.proof;
+        throw Error("媒体服务启动超时，请刷新页面");
+      results.value = reply.results;
+      proof.value = reply.proof;
     } finally {
       channel.port1.close();
     }
@@ -472,7 +476,9 @@ const sample = computed(
             $t("测试成功，请在两分钟内输入管理员密码并启用。")
           }}</small>
           <small v-if="dirty">{{ $t("请先保存更改。") }}</small>
-          <small v-for="s in results" :key="s">{{ probeMessage(s) }}</small>
+          <small v-for="(s, i) in results" :key="i">{{
+            probeMessage(s)
+          }}</small>
           <small>{{
             $t(
               "测试仅使用合成图片。请另外核对防火墙、回源日志、Cookie 和真实播放。已发放的文件密钥无法远程收回。",

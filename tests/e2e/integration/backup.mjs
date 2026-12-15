@@ -1,4 +1,5 @@
 import {
+  backupTask,
   server,
   client,
   password,
@@ -18,9 +19,9 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 const hash = (b) => createHash("sha256").update(b).digest("hex");
-async function wait(a, path) {
+async function wait(a, id) {
   for (let n = 0; n < 300; n++) {
-    const j = await a(path);
+    const j = await backupTask(a, id);
     if (j.phase === "ready" || j.phase === "done") return j;
     if (j.phase === "failed") throw Error(j.error);
     await sleep(100);
@@ -62,7 +63,7 @@ for (const encrypted of [false, true]) {
       adminPassword: login.password,
     };
   try {
-    await a("setup", { ...login, encrypted });
+    await a("setup", { locale: "en-US", ...login, encrypted });
     await a("sessions", login);
     if (encrypted)
       await a("vault/verify-recovery", await a("vault/setup", login));
@@ -102,6 +103,7 @@ for (const encrypted of [false, true]) {
     await guest(cpath, manual, "PATCH", 404);
     await a(cpath, manual, "PATCH");
     const pending = await a("imports", {
+      processing: {},
       request: password(),
       items: [
         { name: "长卷.png", kind: "image", group: "" },
@@ -142,7 +144,7 @@ for (const encrypted of [false, true]) {
       ...proof,
       backupPassword,
     });
-    await wait(a, path + "/" + taskId);
+    await wait(a, taskId);
     const download = path + "/" + taskId + "/download",
       bytes = await a(download);
     assert(
@@ -256,17 +258,16 @@ for (const encrypted of [false, true]) {
     assert(
       (
         await receiver(
-          sharedPath +
-            "/variants/" +
-            available.items[0].id +
-            "?grant=" +
-            grant.id,
+          sharedPath + "/variants/" + available.id + "?grant=" + grant.id,
         )
       ).length > 0,
     );
     await receiver("admin/backups", undefined, "GET", 403);
     await b("sessions", login);
-    assert.equal((await b("collections/" + album.id)).items[0].id, asset);
+    const restoredAlbum = await b(cpath);
+    assert.equal(restoredAlbum.orderMode, "manual");
+    assert.equal(restoredAlbum.cover, asset);
+    assert.equal(restoredAlbum.items[0].id, asset);
     assert.equal((await b("imports")).items[0].id, pending.id);
     const openBatch = (await b("imports")).items[0];
     assert.deepEqual(
@@ -276,7 +277,7 @@ for (const encrypted of [false, true]) {
     await b("imports/" + pending.id + "/items/" + pending.items[1], src, "PUT");
     await b("imports/" + pending.id + "/commit", {});
     assert.equal((await b("imports")).items.length, 0);
-    const version = (await b("assets/" + asset + "/playback")).items[0];
+    const version = await b("assets/" + asset + "/playback");
     assert((await b("assets/" + asset + "/variants/" + version.id)).length > 0);
     // 同一浏览器归档再走一次已有库替换，确认恢复后新增的批次提交留在旧库。
     if (!encrypted) {
@@ -307,7 +308,7 @@ for (const encrypted of [false, true]) {
     assert(raw.includes(Buffer.from("SQLite format 3")));
     assert.equal(raw.includes(src), !encrypted);
     const formal = await a(path, { ...proof, mode: "server", plain: true });
-    await wait(a, path + "/" + formal.taskId);
+    await wait(a, formal.taskId);
     const filename = join(s.data, "backups", formal.taskId + ".ycb");
     const original = await readFile(filename);
 

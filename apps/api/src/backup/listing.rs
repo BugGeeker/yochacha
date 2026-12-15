@@ -63,22 +63,6 @@ pub(super) fn summary(r: &sqlx::sqlite::SqliteRow) -> Task {
 
 #[utoipa::path(
     get,
-    path = "/admin/backups/{id}",
-    operation_id = "backupStatus",
-    params(("id" = String, Path)),
-    responses((status = 200, body = Task))
-)]
-pub(super) async fn status(
-    State(app): State<App>,
-    h: HeaderMap,
-    Path(task): Path<String>,
-) -> Reply<Task> {
-    let owner = actor(&app, &h).await?;
-    Ok(Json(summary(&app.backup.task(&owner, &task).await?)))
-}
-
-#[utoipa::path(
-    get,
     path = "/admin/backups",
     operation_id = "listBackups",
     responses((status = 200, body = Backups))
@@ -150,9 +134,14 @@ struct OldLibrary {
     responses((status = 200, body = Task))
 )]
 pub(super) async fn restore_status(
-    app: State<App>,
+    State(app): State<App>,
     headers: HeaderMap,
-    task: Path<String>,
+    Path(task): Path<String>,
 ) -> Reply<Task> {
-    status(app, headers, task).await
+    let owner = actor(&app, &headers).await?;
+    let row = app.backup.task(&owner, &task).await?;
+    if row.get::<&str, _>("kind") != "restore" {
+        return Err(crate::http::error::missing());
+    }
+    Ok(Json(summary(&row)))
 }

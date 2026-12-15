@@ -21,12 +21,13 @@ test("同页预览、选图、成组排序、批量移出和追加作品", async
   page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(9000);
   try {
-    await a("setup", { ...login, encrypted: true });
+    await a("setup", { locale: "en-US", ...login, encrypted: true });
     await a("sessions", login);
     const { recovery } = await a("vault/setup", login);
     await a("vault/verify-recovery", { recovery });
     const image = fixture();
     const batch = await a("imports", {
+      processing: {},
       request: password(),
       items: Array.from({ length: 10 }, (_, i) => ({
         kind: "image",

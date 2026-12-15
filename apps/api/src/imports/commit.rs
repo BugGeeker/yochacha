@@ -65,6 +65,7 @@ pub(super) async fn commit(State(app): State<App>, u: User, Path(batch): Path<St
                 let cid = collections::new_collection(
                     &mut tx,
                     &u.id,
+                    // 已落库的待补传批次可能早于分组前缀规则。
                     group.strip_prefix("new:").unwrap_or(group),
                     creator,
                     0,

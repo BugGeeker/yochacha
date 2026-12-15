@@ -17,7 +17,7 @@ const settings = (performance, workers, code = 200) =>
 const status = () => a("status");
 const jobs = async () => (await a("jobs?grouped=true")).activity;
 try {
-  await a("setup", { ...login, encrypted: true });
+  await a("setup", { locale: "en-US", ...login, encrypted: true });
   await a("sessions", login);
   await a("vault/verify-recovery", await a("vault/setup", login));
   const { performance, parallelism } = await status();
@@ -53,7 +53,7 @@ try {
   await wait(({ running }) => running === Math.min(2, parallelism));
   await a("vault/lock", {});
   await a("sessions", login);
-  const after = (await a("jobs")).items;
+  const after = (await a("jobs?batch=" + batch.id)).items;
   assert(after.some((j) => j.state === "waiting"));
   assert(after.every((j) => ["waiting", "done"].includes(j.state)));
   await settings("eco");
@@ -67,7 +67,7 @@ try {
     assert(running <= 2);
     return !running && !queued;
   });
-  const final = (await a("jobs")).items;
+  const final = (await a("jobs?history=true")).items;
   assert.equal(final.length, 6);
   assert(
     final.every((j) => j.state === "done" && j.mime === "image/avif"),

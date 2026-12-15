@@ -53,13 +53,30 @@ it("translates dynamic worker diagnostics and keeps status codes", async () => {
   vi.stubGlobal("navigator", { languages: ["en-US"] });
   try {
     const { probeMessage } = await import("./features/account/probeMessage");
-    expect(probeMessage("通过 · 无签名请求 HTTP 403")).toBe(
-      "Passed · Unsigned HTTP 403",
-    );
     expect(
-      probeMessage("失败，请检查反向代理 · 登录路由隔离 HTTP 200"),
+      probeMessage({
+        status: "pass",
+        message: "通过",
+        label: "无签名",
+        http: 403,
+      }),
+    ).toBe("Passed · Unsigned HTTP 403");
+    expect(
+      probeMessage({
+        status: "fail",
+        message: "失败，请检查反向代理",
+        label: "登录路由隔离",
+        http: 200,
+      }),
     ).toContain("Login route isolation HTTP 200");
-    expect(probeMessage("无法确认 · 签名错误请求，请检查错误响应 CORS")).toBe(
+    expect(
+      probeMessage({
+        status: "fail",
+        message: "无法确认",
+        label: "签名错误",
+        hint: "请检查错误响应的 CORS 设置",
+      }),
+    ).toBe(
       "Unverified · Invalid signature · Check the CORS settings on error responses.",
     );
   } finally {

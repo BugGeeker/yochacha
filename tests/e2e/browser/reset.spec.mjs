@@ -8,7 +8,7 @@ test("移动端清盘要求准确文字和独立的第二次确认，取消后�
   const login = { username: "owner", password: password() };
   const button = (name) => page.getByRole("button", { name, exact: true });
   try {
-    await a("setup", { ...login, encrypted: false });
+    await a("setup", { locale: "en-US", ...login, encrypted: false });
     await page.request.post(s.base + "/api/sessions", {
       headers: { "x-yochacha": "1" },
       data: login,

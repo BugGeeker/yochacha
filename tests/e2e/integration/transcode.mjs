@@ -18,7 +18,7 @@ try {
   const r = client(s.base),
     other = client(s.base);
   const login = { username: "alpha", password: password() };
-  await r("setup", { ...login, encrypted: true });
+  await r("setup", { locale: "en-US", ...login, encrypted: true });
   await r("sessions", login);
   await r("vault/verify-recovery", await r("vault/setup", login));
   await other("sessions", login);
@@ -35,11 +35,7 @@ try {
     const j = await published(r, id);
     assert.equal(j.notice, null, j.notice);
     const path = "assets/" + id;
-    const tracks = (await r(path + "/playback")).items;
-    assert.deepEqual(
-      tracks.map((t) => t.purpose),
-      ["main"],
-    );
+    const track = await r(path + "/playback");
     const rows = db
       .prepare("SELECT purpose FROM variants WHERE asset=? ORDER BY purpose")
       .all(id);
@@ -47,7 +43,7 @@ try {
       rows.map((t) => t.purpose),
       ["main", "thumb"],
     );
-    const data = await r(path + "/variants/" + tracks[0].id);
+    const data = await r(path + "/variants/" + track.id);
     // ffprobe can finish reading MP4 headers before stdin drains (EPIPE).
     const sample = join(s.data, "probe-media");
     await writeFile(sample, data);
@@ -62,10 +58,10 @@ try {
         sample,
       ]),
     ).streams;
-    console.log(tracks[0].mime, streams, data.length);
+    console.log(track.mime, streams, data.length);
     assert.equal(streams[0].codec_name, codec);
     assert.equal(streams[0].width, width);
-    if (tracks[0].mime.startsWith("video"))
+    if (track.mime.startsWith("video"))
       assert.equal(streams[1].codec_name, "aac");
     return data;
   };
@@ -88,8 +84,13 @@ try {
   await put(batch, 1, video);
   await put(batch, 0, image);
   assert.equal((await profile()).image, null);
+  // Both open batches can have the same creation second. The API serves
+  // one per page and breaks ties by UUID, not by insertion order.
+  const open = await r("imports");
+  assert.equal(open.total, 2);
+  const pending = [...open.items, ...(await r("imports?offset=1")).items];
   assert.deepEqual(
-    (await r("imports")).items.find((x) => x.id === batch.id).processing,
+    pending.find((x) => x.id === batch.id)?.processing,
     settings,
   );
   const src = db

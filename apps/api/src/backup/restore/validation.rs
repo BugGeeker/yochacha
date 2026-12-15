@@ -209,19 +209,49 @@ async fn archive_must_match_declared_schema() {
 }
 
 #[tokio::test]
-async fn v7_backup_can_upgrade_and_matches_a_fresh_library() {
-    let pool = SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect("sqlite::memory:")
+async fn historical_schemas_upgrade_to_a_fresh_library_layout() {
+    for version in 1..SCHEMA {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let mut tx = pool.begin().await.unwrap();
+        migrate_to(&mut tx, version).await.unwrap();
+        sqlx::raw_sql(
+            "
+            INSERT INTO users(id,username,hash,admin,first_login) VALUES('u','owner','hash',1,0);
+            INSERT INTO imports(id,owner,request,created) VALUES('b','u','request',0);
+            INSERT INTO assets(id,owner,batch,name,title,kind,grouping,position,created)
+            VALUES('a','u','b','a.png','a','image','legacy album',0,0);
+        ",
+        )
+        .execute(&mut *tx)
         .await
         .unwrap();
-    let mut tx = pool.begin().await.unwrap();
-    migrate_to(&mut tx, 7).await.unwrap();
-    tx.commit().await.unwrap();
-    check_schema(&pool, 7).await.unwrap();
-    let mut tx = pool.begin().await.unwrap();
-    migrate(&mut tx).await.unwrap();
-    tx.commit().await.unwrap();
-    check_schema(&pool, SCHEMA).await.unwrap();
-    assert!(check_schema(&pool, 7).await.is_err());
+        tx.commit().await.unwrap();
+        check_schema(&pool, version).await.unwrap();
+        for _ in 0..2 {
+            let mut tx = pool.begin().await.unwrap();
+            migrate(&mut tx).await.unwrap();
+            tx.commit().await.unwrap();
+            check_schema(&pool, SCHEMA).await.unwrap();
+            let group = sqlx::query_scalar::<_, String>(
+                "SELECT a.grouping FROM assets a JOIN imports i ON i.id=a.batch
+                 JOIN users u ON i.owner=u.id WHERE u.username='owner' AND i.state='open'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(group, "legacy album", "v{version}");
+            assert!(
+                sqlx::query("PRAGMA foreign_key_check")
+                    .fetch_all(&pool)
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+        assert!(check_schema(&pool, version).await.is_err());
+    }
 }

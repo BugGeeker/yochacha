@@ -26,10 +26,10 @@ const vid = gen([
   "-f",
   "mp4",
 ]);
-export async function setup(s, a, encrypted) {
+export async function setup(s, a, encrypted, token) {
   const login = { username: "gallery", password: password() },
     backupPassword = password();
-  await a("setup", { ...login, encrypted });
+  await a("setup", { locale: "en-US", ...login, encrypted, token });
   await a("sessions", login);
   if (encrypted)
     await a("vault/verify-recovery", await a("vault/setup", login));
@@ -50,13 +50,6 @@ export async function setup(s, a, encrypted) {
     "PATCH",
   );
   await a("collections", { title: "Empty" });
-  for (let i = 0; i < 240; i++) {
-    await sleep(200);
-    const jobs = (await a("jobs")).items;
-    const failed = jobs.find((x) => x.state === "failed");
-    if (failed) throw Error("封面测试的媒体任务失败 · " + failed.error);
-    if (jobs.length && jobs.every((x) => x.state === "done")) break;
-  }
   const collection = await a(p);
   const thumb = collection.items.find((x) => x.id === video).thumbnail;
   assert.ok(thumb, "超时仍未生成视频封面");
