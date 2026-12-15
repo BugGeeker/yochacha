@@ -20,9 +20,9 @@ use std::{
     sync::{Arc, Mutex},
 };
 type Readers = Arc<Mutex<HashMap<String, usize>>>;
-struct Lease(Readers, String);
+pub(super) struct Lease(Readers, String);
 impl Lease {
-    fn acquire(readers: &Readers, id: &str) -> Self {
+    pub(super) fn acquire(readers: &Readers, id: &str) -> Self {
         *readers.lock().unwrap().entry(id.to_owned()).or_default() += 1;
         Self(readers.clone(), id.to_owned())
     }

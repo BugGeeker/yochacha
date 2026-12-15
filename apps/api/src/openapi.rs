@@ -102,7 +102,7 @@ fn describe_bytes(message: &mut Value) {
     for (mime, media) in content {
         if matches!(
             mime.as_str(),
-            "application/octet-stream" | "image/*" | "video/*"
+            "application/octet-stream" | "application/zip" | "image/*" | "video/*"
         ) {
             media["schema"] = json!({"type": "string", "format": "binary"});
         }
@@ -124,6 +124,10 @@ fn binary_and_event_contracts() {
         );
     }
     for (path, mime) in [
+        (
+            "/api/collections/{id}/downloads/{downloadId}",
+            "application/zip",
+        ),
         ("/api/assets/{id}/variants/{version}", "image/*"),
         ("/api/assets/{id}/variants/{version}", "video/*"),
         (

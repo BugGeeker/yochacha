@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CollectionDownload from "../features/collections/CollectionDownload.vue";
 import { usePendingCovers } from "../composables/usePendingCovers";
 import { readDrop } from "../features/imports/sources";
 
@@ -154,8 +155,10 @@ const {
 const editor = ref<Card>(),
   uploader = ref<InstanceType<typeof ImportPanel>>(),
   drag = ref(false);
+const downloading = ref(false);
 const showTop = useBackToTop(
   () =>
+    downloading.value ||
     moving.value ||
     !!panel.value ||
     !!manage.value ||
@@ -214,7 +217,13 @@ watch(uploader, (instance) => {
 function drop(e: DragEvent) {
   drag.value = false;
   const dt = e.dataTransfer;
-  if (!dt?.files.length || panel.value || manage.value || viewing.value != null)
+  if (
+    !dt?.files.length ||
+    downloading.value ||
+    panel.value ||
+    manage.value ||
+    viewing.value != null
+  )
     return;
   panel.value = "import";
   pendingDrop = readDrop(dt);
@@ -225,7 +234,8 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
   <div
     class="studio"
     @dragover.prevent="
-      drag = !panel && !!$event.dataTransfer?.types.includes('Files')
+      drag =
+        !downloading && !panel && !!$event.dataTransfer?.types.includes('Files')
     "
     @dragleave.self="drag = false"
     @drop.prevent="drop"
@@ -294,6 +304,14 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
             ><SlidersHorizontal />{{ $t("筛选")
             }}{{ selected.length || "" }}</Button
           >
+          <CollectionDownload
+            v-if="album"
+            :key="album.id"
+            v-model:open="downloading"
+            :id="album.id"
+            :grant="album.grant"
+            :disabled="!album.count"
+          />
         </GalleryHeading>
         <div v-else class="row heading">
           <h1 class="truncate">
@@ -358,7 +376,7 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
           :items="displayed"
           :more="!!cursor && !loading"
           :album="album"
-          :covered="viewing != null || !!panel || !!manage"
+          :covered="downloading || viewing != null || !!panel || !!manage"
           @top="top"
           @progress="updateProgress"
           @select="select"

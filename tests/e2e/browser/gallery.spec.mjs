@@ -264,6 +264,14 @@ test("共享视频播放、下载入口与撤权", async ({ page, browserName })
     await page.locator(".preview").click();
     await expect(page.locator(".reader video")).toBeVisible();
     expect(page.url()).not.toContain(grant.id);
+    await page.getByRole("button", { name: "下载作品集（ZIP）" }).click();
+    await expect(page.getByRole("dialog")).toContainText("1 项作品");
+    const [archive] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: "下载 ZIP" }).click(),
+    ]);
+    expect(await archive.failure()).toBeNull();
+    expect(archive.suggestedFilename()).toBe(c.title + ".zip");
     await expect(
       page.getByRole("button", { name: "编辑", exact: true }),
     ).toHaveCount(0);

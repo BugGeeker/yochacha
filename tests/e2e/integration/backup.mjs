@@ -49,8 +49,8 @@ async function restored(a, token) {
 }
 const size = 4 << 20;
 for (const encrypted of [false, true]) {
-  const s = await server(4450),
-    target = await server(4451),
+  const s = await server(0),
+    target = await server(0),
     a = client(s.base),
     b = client(target.base);
   const login = { username: "owner", password: password() },
@@ -118,6 +118,18 @@ for (const encrypted of [false, true]) {
     const snapshot = await a(cpath);
     assert.equal(snapshot.cover, asset);
     assert.equal(snapshot.coverFocus.length, 2);
+    const downloads = cpath + "/downloads";
+    const selection = { all: true, items: [], grant: grant.id };
+    const { token: previewToken, request } = await guest(
+      downloads + "/preview",
+      selection,
+    );
+    const ticket = await guest(downloads, {
+      token: previewToken,
+      request,
+      selection,
+    });
+    await guest(downloads + "/" + ticket.id);
     const path = "admin/backups";
     await a(
       path,
@@ -201,7 +213,7 @@ for (const encrypted of [false, true]) {
       token,
     );
     const plan = await b(preview, source, "POST", 200, token);
-    assert.equal(plan.manifest.schema, 9);
+    assert.equal(plan.manifest.schema, 10);
     assert.equal(plan.manifest.assets, 2);
     await b(
       "admin/restores/" + plan.id + "/start",
@@ -214,6 +226,8 @@ for (const encrypted of [false, true]) {
     await target.restart();
     const receiver = client(target.base);
     await receiver("sessions", member);
+    await receiver(downloads + "/" + ticket.id, undefined, "GET", 404);
+    await guest(downloads + "/" + ticket.id);
     const shared = await receiver(cpath + "?grant=" + grant.id);
     assert.equal(shared.orderMode, "manual");
     assert.equal(shared.cover, asset);

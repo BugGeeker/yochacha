@@ -7,7 +7,7 @@ const db = new DatabaseSync(path, { readOnly: true });
 try {
   db.exec("PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; BEGIN");
   const { user_version: schema } = db.prepare("PRAGMA user_version").get();
-  if (schema < 4 || schema > 9) throw Error("仅支持数据库 v4 至 v9");
+  if (schema < 4 || schema > 10) throw Error("仅支持数据库 v4 至 v10");
   const inventory = db
     .prepare(
       "SELECT purpose,count(*) objects,sum(size) bytes FROM variants GROUP BY purpose ORDER BY purpose",

@@ -23,6 +23,13 @@
   ["GET", "/api/filters/{key}", "getFilter"],
   ["GET", "/api/shared", "getShared"],
   ["GET", "/api/collections", "listCollections"],
+  [
+    "POST",
+    "/api/collections/{id}/downloads/preview",
+    "previewCollectionDownload"
+  ],
+  ["POST", "/api/collections/{id}/downloads", "createCollectionDownload"],
+  ["GET", "/api/collections/{id}/downloads/{downloadId}", "collectionArchive"],
   ["POST", "/api/collections", "createCollection"],
   ["GET", "/api/collections/{id}", "getCollection"],
   ["PATCH", "/api/collections/{id}", "editCollection"],

@@ -163,6 +163,9 @@
   width: 14px;
 }
 .batch {
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 4px;
 }
 .batch .btn {
@@ -348,7 +351,7 @@
     --pad: 12px;
   }
   .edit-head .primary svg,
-  .batch .btn svg {
+  .batch .btn:not(.download-selection) svg {
     display: none;
   }
   .batch:has(.btn.ghost) {

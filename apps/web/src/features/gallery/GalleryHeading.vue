@@ -106,7 +106,9 @@ const emit = defineEmits<{ switch: [] }>();
 }
 .view-controls {
   gap: 16px;
-  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex: 0 1 auto;
   --control-height: 38px;
 }
 .actions-group {
@@ -212,7 +214,7 @@ const emit = defineEmits<{ switch: [] }>();
 }
 @container (max-width:420px) {
   .view-switch {
-    flex: 1;
+    flex: 1 0 auto;
   }
   .view-switch button {
     padding-inline: 5px;
@@ -226,14 +228,19 @@ const emit = defineEmits<{ switch: [] }>();
   }
 }
 @container (max-width:345px) {
-  .view-switch svg {
-    display: none;
-  }
   .view-controls {
     gap: 8px;
   }
   .actions-group :deep(.btn) {
     padding-inline: 8px;
+  }
+}
+@container (max-width:380px) {
+  .actions-group {
+    margin-left: auto;
+  }
+  .view-switch svg {
+    display: none;
   }
 }
 @media (max-width: 600px) {

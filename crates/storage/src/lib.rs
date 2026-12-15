@@ -54,6 +54,18 @@ impl Store {
             len: 0,
         })
     }
+    // Preflight a batch without opening all its files or reading any payload.
+    pub async fn check_size(&self, id: &str, encrypted: bool, length: u64) -> Result<()> {
+        let meta = fs::metadata(self.path(id)?).await?;
+        let overhead = if encrypted { Self::overhead(length) } else { 0 };
+        if !meta.is_file() || length == 0 || meta.len().checked_sub(length) != Some(overhead) {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
+    fn overhead(length: u64) -> u64 {
+        length.div_ceil(BLOCK as u64) * OVERHEAD as u64 + FOOTER as u64
+    }
     pub async fn read(&self, id: &str, key: Option<Key>, length: u64) -> Result<Reader> {
         let mut file = File::open(self.path(id)?).await?;
         let disk = file.metadata().await?.len();
@@ -79,8 +91,7 @@ impl Store {
         length: u64,
         disk: u64,
     ) -> Result<[u8; FOOTER]> {
-        let overhead = length.div_ceil(BLOCK as u64) * OVERHEAD as u64 + FOOTER as u64;
-        if length == 0 || disk.checked_sub(length) != Some(overhead) {
+        if length == 0 || disk.checked_sub(length) != Some(Self::overhead(length)) {
             return Err(Error::Invalid);
         }
         file.seek(SeekFrom::End(-(FOOTER as i64))).await?;

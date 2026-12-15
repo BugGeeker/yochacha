@@ -228,6 +228,14 @@ pub async fn reap(app: App) {
             }
         });
         jobs::expire(&app).await;
+        if sqlx::query("DELETE FROM zip_downloads WHERE expires<=?")
+            .bind(now())
+            .execute(&app.db)
+            .await
+            .is_err()
+        {
+            tracing::warn!("下载清单清理失败");
+        }
         app.attempts
             .lock()
             .await

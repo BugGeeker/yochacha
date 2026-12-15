@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { issueLabel } from "../shared/format";
 import { translate } from "../locale";
+import CollectionDownload from "../features/collections/CollectionDownload.vue";
 import { usePendingCovers } from "../composables/usePendingCovers";
 import { readDrop } from "../features/imports/sources";
 
@@ -89,6 +90,10 @@ const grid = ref<HTMLElement>(),
 const picking = ref(false),
   expanded = ref(false),
   external = ref(false);
+const downloading = ref(false);
+const chosen = computed(() =>
+  items.value.filter((c) => selected.value.has(c.id)),
+);
 const count = computed(() => selected.value.size);
 const single = computed(() =>
   count.value === 1
@@ -106,7 +111,11 @@ const position = useReadingPosition(
 );
 const blocked = computed(
   () =>
-    !!panel.value || viewing.value >= 0 || !!dragging.value || external.value,
+    downloading.value ||
+    !!panel.value ||
+    viewing.value >= 0 ||
+    !!dragging.value ||
+    external.value,
 );
 const showTop = useBackToTop(() => blocked.value || position.moving.value);
 const locked = computed(() => busy.value || stale.value);
@@ -177,6 +186,7 @@ function unload(e: BeforeUnloadEvent) {
 function keyboard(e: KeyboardEvent) {
   if (
     blocked.value ||
+    (e.target instanceof Element && e.target.closest('[role="dialog"]')) ||
     locked.value ||
     !detail.value ||
     e.target instanceof HTMLInputElement ||
@@ -452,6 +462,12 @@ watch(panel, async (next) => {
                 @click="pick(single.id)"
                 ><Images />{{ $t("设为封面") }}</Button
               >
+              <CollectionDownload
+                v-model:open="downloading"
+                :id="id"
+                :cards="chosen"
+                :disabled="locked || !!dragging"
+              />
               <Button
                 variant="danger"
                 :disabled="locked"

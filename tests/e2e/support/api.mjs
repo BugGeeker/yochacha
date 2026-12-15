@@ -1,5 +1,7 @@
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
+import { once } from "node:events";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -8,6 +10,14 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 export const password = () => randomUUID();
 export async function server(port = 4498, initialBinary) {
+  // Choose a free loopback port for parallel suites, then keep it on restart.
+  if (port === 0) {
+    const probe = createServer();
+    probe.listen(0, "127.0.0.1");
+    await once(probe, "listening");
+    port = probe.address().port;
+    await new Promise((resolve) => probe.close(resolve));
+  }
   const data = await mkdtemp(join(tmpdir(), "yo-test-")),
     token = randomUUID();
   const base = "http://127.0.0.1:" + port;

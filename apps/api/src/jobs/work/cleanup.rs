@@ -24,6 +24,7 @@ pub(super) async fn inspect(
     let key = file_key(a, &obj.v, g.key.as_ref(), obj.wrapped.clone())?;
     let mut file = app.store.read(&obj.v, key, obj.size).await?;
     let mut hash = Sha256::new();
+    let mut crc = crc32fast::Hasher::new();
     let mut pos = 0;
     while pos < obj.size {
         g.check()?;
@@ -35,12 +36,18 @@ pub(super) async fn inspect(
             pixels = yo_media::image_pixels(&part[..part.len().min(65536)]);
         }
         pos += part.len() as u64;
+        crc.update(&part);
         hash.update(part);
     }
     let digest = hash.finalize().to_vec();
     if expected.as_ref().is_some_and(|d| d != &digest) {
         return Err(yo_storage::Error::Invalid.into());
     }
+    sqlx::query("INSERT OR IGNORE INTO zip_crc(version,crc) VALUES (?,?)")
+        .bind(&obj.v)
+        .bind(i64::from(crc.finalize()))
+        .execute(&app.db)
+        .await?;
     Ok((digest, pixels))
 }
 

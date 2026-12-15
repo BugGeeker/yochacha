@@ -28,6 +28,10 @@ pub(crate) async fn open_library(
         .await?;
     let mut tx = db.begin().await?;
     migrate(&mut tx).await?;
+    sqlx::query("DELETE FROM zip_downloads WHERE expires<=?")
+        .bind(crate::state::now())
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("UPDATE jobs SET state='waiting' WHERE state IN ('running','pending')")
         .execute(&mut *tx)
         .await?;
@@ -51,6 +55,7 @@ pub(crate) async fn open_library(
         grants: Default::default(),
         gate: Mutex::new(()),
         resources,
+        zip_backfill: Default::default(),
         kdf: Semaphore::new(2),
         attempts: Default::default(),
         cover_events: Default::default(),
