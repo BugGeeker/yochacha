@@ -12,6 +12,7 @@ mod source;
 mod work;
 pub(crate) use authorization::{Grant, expire};
 pub(crate) use scheduler::worker;
+pub(crate) use work::fill_reading;
 pub(crate) fn routes() -> OpenApiRouter<App> {
     OpenApiRouter::new()
         .routes(routes!(routes::list))
@@ -21,4 +22,10 @@ pub(crate) fn routes() -> OpenApiRouter<App> {
         .routes(routes!(routes::retry))
         .routes(routes!(routes::authorize))
         .routes(routes!(events::events))
+}
+
+// 小队列优先查待办，避免空闲时扫描账号下的所有作品。积压时允许 SQLite
+// 改从账号索引查找，避免每轮遍历其他账号的大量任务。
+fn queue_join(backlogged: bool) -> &'static str {
+    if backlogged { "JOIN" } else { "CROSS JOIN" }
 }

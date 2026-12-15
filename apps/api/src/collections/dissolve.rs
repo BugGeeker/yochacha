@@ -73,7 +73,7 @@ pub(super) async fn remove_collection(
 async fn remove_exclusive(tx: &mut Tx<'_>, cid: &str, owner: &str) -> Result<Vec<String>> {
     // 在同一个写事务内冻结本次范围，不能波及其他未归类的媒体。
     let ids = sqlx::query_scalar::<_, String>(
-        "SELECT a.id FROM collection_items i JOIN assets a ON a.id=i.asset
+        "SELECT a.id FROM collection_items i CROSS JOIN assets a ON a.id=i.asset
          WHERE i.collection=?1 AND a.owner=?2 AND a.visible=1
          AND NOT EXISTS(SELECT 1 FROM collection_items j WHERE j.asset=a.id AND j.collection<>?1)
          AND NOT EXISTS(SELECT 1 FROM collections c WHERE c.cover=a.id AND c.id<>?1)",
@@ -98,11 +98,14 @@ async fn remove_exclusive(tx: &mut Tx<'_>, cid: &str, owner: &str) -> Result<Vec
     .bind(&ids)
     .fetch_all(&mut **tx)
     .await?;
-    for sql in [
-        "DELETE FROM tags WHERE kind='asset' AND target IN (SELECT value FROM json_each(?))",
-        "DELETE FROM assets WHERE id IN (SELECT value FROM json_each(?))",
-    ] {
-        sqlx::query(sql).bind(&ids).execute(&mut **tx).await?;
-    }
+    sqlx::query("DELETE FROM tags WHERE owner=?1 AND kind='asset' AND target IN (SELECT value FROM json_each(?2))")
+        .bind(owner)
+        .bind(&ids)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("DELETE FROM assets WHERE id IN (SELECT value FROM json_each(?))")
+        .bind(&ids)
+        .execute(&mut **tx)
+        .await?;
     Ok(objects)
 }

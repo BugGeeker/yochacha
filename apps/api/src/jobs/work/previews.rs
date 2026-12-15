@@ -7,14 +7,16 @@ pub(in crate::jobs) async fn repair(
     app: &App,
     u: &User,
     retired: &mut Vec<String>,
+    backlogged: bool,
 ) -> Result<bool> {
-    let Some(row) = sqlx::query(
+    let join = crate::jobs::queue_join(backlogged);
+    let Some(row) = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT a.id,a.wrapped,m.id version,m.wrapped file_key,m.mime,m.size,t.id old
-      FROM preview_repairs r JOIN assets a ON a.id=r.asset
-      JOIN variants m ON m.asset=a.id AND m.purpose='main' AND m.verified=1
+      FROM preview_repairs r {join} assets a ON a.id=r.asset
+      {join} variants m ON m.asset=a.id AND m.purpose='main' AND m.verified=1
       LEFT JOIN variants t ON t.asset=a.id AND t.purpose='thumb'
-      WHERE r.failed=0 AND a.owner=? AND a.visible=1 LIMIT 1",
-    )
+      WHERE r.failed=0 AND a.owner=? AND a.visible=1 LIMIT 1"
+    )))
     .bind(&u.id)
     .fetch_optional(&app.db)
     .await?

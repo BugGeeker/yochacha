@@ -6,6 +6,7 @@ use crate::objects;
 use crate::state::App;
 use axum::extract::State;
 use sqlx::Row;
+use std::collections::HashSet;
 use yo_media::cover::{self, Analysis, Candidate, VERSION};
 
 mod assessment;
@@ -21,13 +22,15 @@ pub(super) struct CoverStatus {
 pub(super) async fn status(app: &App, u: &User) -> Result<CoverStatus> {
     // Until a main verifies, only the migration itself is actionable. Its
     // dependent preview work remains queued and resumes after a successful retry.
+    // Keep each sparse work queue on the outer side of the SQLite join.
+    // Otherwise even an empty queue can trigger a scan of every owned asset.
     let (pending,failed):(i64,i64)=sqlx::query_as("WITH tasks AS (
-      SELECT phase='failed' failed FROM cover_analysis f JOIN variants v ON v.id=f.thumb JOIN assets a ON a.id=v.asset WHERE a.owner=?1 AND phase!='ready'
+      SELECT phase='failed' failed FROM cover_analysis f CROSS JOIN variants v ON v.id=f.thumb CROSS JOIN assets a ON a.id=v.asset WHERE a.owner=?1 AND phase!='ready'
         AND EXISTS(SELECT 1 FROM variants m WHERE m.asset=a.id AND m.purpose='main' AND m.verified=1)
-      UNION ALL SELECT r.failed FROM preview_repairs r JOIN assets a ON a.id=r.asset WHERE a.owner=?1 AND a.visible=1
+      UNION ALL SELECT r.failed FROM preview_repairs r CROSS JOIN assets a ON a.id=r.asset WHERE a.owner=?1 AND a.visible=1
         AND EXISTS(SELECT 1 FROM variants m WHERE m.asset=a.id AND m.purpose='main' AND m.verified=1)
-      UNION ALL SELECT l.failed FROM legacy_media l JOIN assets a ON a.id=l.asset WHERE a.owner=?1
-      UNION ALL SELECT q.failed FROM cover_queue q JOIN collections c ON c.id=q.collection WHERE c.owner=?1)
+      UNION ALL SELECT l.failed FROM legacy_media l CROSS JOIN assets a ON a.id=l.asset WHERE a.owner=?1
+      UNION ALL SELECT q.failed FROM cover_queue q CROSS JOIN collections c ON c.id=q.collection WHERE c.owner=?1)
       SELECT count(*)-coalesce(sum(failed),0),coalesce(sum(failed),0) FROM tasks").bind(&u.id).fetch_one(&app.db).await?;
     Ok(CoverStatus { pending, failed })
 }
@@ -77,14 +80,17 @@ impl Worker {
                 tracing::warn!("旧预览将在下次启动清理")
             }
         }
-        let users: Vec<_> = app
-            .sessions
-            .read()
-            .await
-            .values()
-            .filter(|u| u.step == crate::auth::Step::Ready && u.check().is_ok())
-            .cloned()
-            .collect();
+        // 队列属于账号。每轮只选一个有效会话，下一轮重新检查授权。
+        let users: Vec<_> = {
+            let sessions = app.sessions.read().await;
+            let mut seen = HashSet::new();
+            sessions
+                .values()
+                .filter(|u| u.step == crate::auth::Step::Ready && u.check().is_ok())
+                .filter(|u| seen.insert(u.id.as_str()))
+                .cloned()
+                .collect()
+        };
         if let Some(batch) = &self.batch {
             if let Some(u) = users.iter().find(|u| u.id == batch.owner) {
                 self.advance(app, u).await?;
@@ -92,6 +98,26 @@ impl Worker {
             }
             self.reset()
         }
+        if users.is_empty() {
+            return Ok(false);
+        }
+        // 空队列只发一条查询。非空时用第 129 项是否存在来选择连接顺序，
+        // 不缓存结果，下一轮能直接看到新提交的任务。
+        let Some((covers, legacy, previews)) = sqlx::query_as::<_, (bool, bool, bool)>(
+            "SELECT EXISTS(SELECT 1 FROM cover_queue LIMIT 1 OFFSET ?1),
+                    EXISTS(SELECT 1 FROM legacy_media LIMIT 1 OFFSET ?1),
+                    EXISTS(SELECT 1 FROM preview_repairs LIMIT 1 OFFSET ?1)
+             WHERE EXISTS(SELECT 1 FROM cover_analysis WHERE phase IN ('urgent','scan','sample'))
+                OR EXISTS(SELECT 1 FROM cover_queue)
+                OR EXISTS(SELECT 1 FROM legacy_media)
+                OR EXISTS(SELECT 1 FROM preview_repairs)",
+        )
+        .bind(128)
+        .fetch_optional(&app.db)
+        .await?
+        else {
+            return Ok(false);
+        };
         for u in users {
             // 按阶段走索引，避免每取一项都将整库待办重新排序。
             let mut row = None;
@@ -121,7 +147,16 @@ impl Worker {
                 pulse(app, &u);
                 return Ok(true);
             }
-            let r=sqlx::query("SELECT c.id,c.revision,b.asset FROM cover_queue q JOIN collections c ON c.id=q.collection LEFT JOIN cover_choices b ON b.collection=c.id WHERE c.owner=? AND c.cover IS NULL AND q.failed=0 ORDER BY q.rowid LIMIT 1").bind(&u.id).fetch_optional(&app.db).await?;
+            let join = super::queue_join(covers);
+            let r = sqlx::query(sqlx::AssertSqlSafe(format!(
+                "SELECT c.id,c.revision,b.asset FROM cover_queue q
+                 {join} collections c ON c.id=q.collection
+                 LEFT JOIN cover_choices b ON b.collection=c.id
+                 WHERE c.owner=? AND c.cover IS NULL AND q.failed=0 ORDER BY q.rowid LIMIT 1"
+            )))
+            .bind(&u.id)
+            .fetch_optional(&app.db)
+            .await?;
             if let Some(r) = r {
                 self.batch = Some(Selection {
                     owner: u.id.clone(),
@@ -134,8 +169,8 @@ impl Worker {
                 self.advance(app, &u).await?;
                 return Ok(true);
             }
-            if work::migrate_one(app, &u, &mut self.retired).await?
-                || work::repair(app, &u, &mut self.retired).await?
+            if work::migrate_one(app, &u, &mut self.retired, legacy).await?
+                || work::repair(app, &u, &mut self.retired, previews).await?
             {
                 pulse(app, &u);
                 return Ok(true);
@@ -201,3 +236,6 @@ async fn retiring_respects_readers_and_snapshot_pins() {
     assert!(!path.exists());
     assert_eq!(std::fs::read(pinned).unwrap(), b"old");
 }
+
+#[cfg(test)]
+mod idle_tests;

@@ -1,4 +1,5 @@
 import { inject, ref, watch } from "vue";
+import type { ThumbnailGroup } from "./thumbnailQueue";
 import { readingImages } from "./readingImages";
 
 export function useReadingImage(
@@ -6,6 +7,7 @@ export function useReadingImage(
   directMode: () => boolean | undefined = () => false,
   onError?: () => void,
   retries = 3,
+  group?: () => ThumbnailGroup | undefined,
 ) {
   const pool = inject(readingImages, undefined);
   const url = ref("");
@@ -47,7 +49,7 @@ export function useReadingImage(
         return;
       }
       url.value = "";
-      const lease = cache.acquire(src, "auto", failures > 0);
+      const lease = cache.acquire(src, "auto", failures > 0, group?.());
       let active = true;
       discard = () => lease.release(true);
       cleanup(() => {

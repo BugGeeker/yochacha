@@ -122,7 +122,7 @@ test("连续阅读来回滚动时复用视频封面，保留节点并释放离�
     await page.getByRole("button", { name: "关闭预览" }).click();
     await expect(page.locator(".viewer")).toHaveCount(0);
     // 尚未生成缩略图时也不能靠下载视频来显示封面。
-    await page.route("**/api/" + path, async (route) => {
+    await page.route("**/api/" + path + "/items*", async (route) => {
       const response = await route.fetch();
       const detail = await response.json();
       detail.items[0].thumbnail = null;

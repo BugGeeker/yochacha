@@ -10,7 +10,7 @@ import {
   type VideoPlayState,
 } from "@yochacha/ui";
 import { videoDuration, videoName } from "../media/videoCaption";
-import { listImageId } from "../media/listImages";
+import { listImageId, listImageUrl } from "../media/listImages";
 import { skinTone } from "../../skinTone";
 import { vToneVideo } from "../media/toneVideo";
 import ReadingImage from "../media/ReadingImage.vue";
@@ -22,6 +22,7 @@ const props = defineProps<{
   paused: boolean;
   near: boolean;
   visible: boolean;
+  pixels: number;
 }>();
 const emit = defineEmits<{ remember: [number]; open: []; size: [string] }>();
 const main = ref<Variant>(),
@@ -36,7 +37,8 @@ const readingId = computed(() =>
     : undefined,
 );
 const src = computed(() => {
-  const id = readingId.value ?? main.value?.id;
+  if (readingId.value) return listImageUrl(props.card, false, props.pixels);
+  const id = main.value?.id;
   return id ? mediaUrl(props.card, id) : "";
 });
 let resume = props.time,

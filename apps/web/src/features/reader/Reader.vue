@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref } from "vue";
+import { readingPixels } from "../media/listImages";
 import { useRetainedImages } from "../media/useRetainedImages";
 import { locale } from "../../locale";
 import { useViewport } from "./useViewport";
@@ -9,19 +11,37 @@ const props = defineProps<{
   album?: Card;
   items: Card[];
   more: boolean;
+  previous: boolean;
+  start: number;
   covered: boolean;
 }>();
 const emit = defineEmits<{
   top: [];
   select: [number];
   load: [];
+  previous: [];
   progress: [index: number, fraction: number];
 }>();
 const { near, visible, recentVideos, root, tail, times, sizes } = useViewport(
   props,
   () => emit("load"),
+  () => emit("previous"),
   (i, f) => emit("progress", i, f),
 );
+const pixels = ref(readingPixels());
+function measure() {
+  pixels.value = readingPixels(root.value?.clientWidth || window.innerWidth);
+}
+const resize = new ResizeObserver(measure);
+onMounted(() => {
+  if (root.value) resize.observe(root.value);
+  window.addEventListener("resize", measure);
+  measure();
+});
+onBeforeUnmount(() => {
+  resize.disconnect();
+  window.removeEventListener("resize", measure);
+});
 const { idle, remember } = useRetainedImages(
   () => props.items,
   () => near,
@@ -39,6 +59,7 @@ const { idle, remember } = useRetainedImages(
         item,
         i,
         near.has(item.id),
+        near.has(item.id) && pixels <= 960,
         idle.has(item.id),
         recentVideos.has(item.id),
         visible.has(item.id),
@@ -65,6 +86,7 @@ const { idle, remember } = useRetainedImages(
           :key="item.grant ?? item.id"
           :near="near.has(item.id)"
           :visible="!covered && visible.has(item.id)"
+          :pixels="pixels"
           :card="item"
           :time="times.get(item.id) ?? 0"
           @remember="times.set(item.id, $event)"

@@ -1,3 +1,4 @@
+import { readingFixture } from "../support/reading-fixture.mjs";
 import {
   backupTask,
   server,
@@ -68,7 +69,12 @@ for (const encrypted of [false, true]) {
     if (encrypted)
       await a("vault/verify-recovery", await a("vault/setup", login));
     const src = fixture();
-    const asset = await importFile(a, src, "岸.png", "new:海岸");
+    const jpeg = readingFixture();
+    const asset = await importFile(a, jpeg, "岸.jpg", "new:海岸");
+    const main = await a("assets/" + asset + "/playback");
+    const reading = "assets/" + asset + "/variants/" + main.id + "?reading=960";
+    const webp = await a(reading);
+    assert.equal(webp.toString("ascii", 8, 12), "WEBP");
     const album = (await a("collections")).items[0];
     const member = { username: "guest", password: password() },
       guest = client(s.base);
@@ -220,7 +226,7 @@ for (const encrypted of [false, true]) {
       token,
     );
     const plan = await b(preview, source, "POST", 200, token);
-    assert.equal(plan.manifest.schema, 11);
+    assert.equal(plan.manifest.schema, 13);
     assert.equal(plan.manifest.assets, 2);
     await b(
       "admin/restores/" + plan.id + "/start",
@@ -236,10 +242,9 @@ for (const encrypted of [false, true]) {
     assert.equal((await receiver("status")).skinTone, "natural");
     await receiver(downloads + "/" + ticket.id, undefined, "GET", 404);
     await guest(downloads + "/" + ticket.id);
-    const shared = await receiver(cpath + "?grant=" + grant.id);
-    assert.equal(shared.orderMode, "manual");
+    const sharedPage = await receiver(cpath + "/items?grant=" + grant.id);
+    const shared = sharedPage.album;
     assert.equal(shared.cover, asset);
-    assert.equal(shared.effectiveCover, asset);
     assert.deepEqual(shared.coverFocus, snapshot.coverFocus);
     const card = (await receiver("shared")).items[0];
     assert.equal(card.thumbnail, snapshot.items[0].thumbnail);
@@ -256,7 +261,7 @@ for (const encrypted of [false, true]) {
         )
       ).length > 0,
     );
-    assert.equal(shared.items[0].id, asset);
+    assert.equal(sharedPage.items[0].id, asset);
     const sharedPath = "assets/" + asset;
     const available = await receiver(
       sharedPath + "/playback?grant=" + grant.id,
@@ -268,6 +273,7 @@ for (const encrypted of [false, true]) {
         )
       ).length > 0,
     );
+    assert.deepEqual(await receiver(reading + "&grant=" + grant.id), webp);
     await receiver("admin/backups", undefined, "GET", 403);
     await b("sessions", login);
     assert.equal((await b("status")).skinTone, "sakura");
@@ -285,7 +291,10 @@ for (const encrypted of [false, true]) {
     await b("imports/" + pending.id + "/commit", {});
     assert.equal((await b("imports")).items.length, 0);
     const version = await b("assets/" + asset + "/playback");
-    assert((await b("assets/" + asset + "/variants/" + version.id)).length > 0);
+    assert.deepEqual(
+      await b("assets/" + asset + "/variants/" + version.id),
+      jpeg,
+    );
     // 同一浏览器归档再走一次已有库替换，确认恢复后新增的批次提交留在旧库。
     if (!encrypted) {
       const retained = (await b(path)).libraries.map((lib) => lib.id);
@@ -314,6 +323,7 @@ for (const encrypted of [false, true]) {
     const raw = await a(path + "/" + stream.taskId + "/download");
     assert(raw.includes(Buffer.from("SQLite format 3")));
     assert.equal(raw.includes(src), !encrypted);
+    assert.equal(raw.includes(webp), !encrypted);
     const formal = await a(path, { ...proof, mode: "server", plain: true });
     await wait(a, formal.taskId);
     const filename = join(s.data, "backups", formal.taskId + ".ycb");

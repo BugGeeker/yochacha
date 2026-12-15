@@ -124,11 +124,17 @@ impl Task<'_> {
         let original_size = source_size.unwrap_or((out.width, out.height));
         let Some((data, mime)) = out.output else {
             self.meta(original_size.0, original_size.1, 0.).await?;
-            return Ok(super::Outcome::source(out.fallback.or(notice)));
+            return Ok(super::Outcome {
+                reading: out.reading,
+                ..super::Outcome::source(out.fallback.or(notice))
+            });
         };
         self.meta(out.width, out.height, 0.).await?;
         match self.save("candidate", mime, &data, None).await {
-            Ok(obj) => Ok(super::Outcome::converted(obj)),
+            Ok(obj) => Ok(super::Outcome {
+                reading: out.reading,
+                ..super::Outcome::converted(obj)
+            }),
             Err(err) if err.0 == axum::http::StatusCode::UNPROCESSABLE_ENTITY => {
                 if let Some((w, h)) = source_size {
                     self.meta(w, h, 0.).await?

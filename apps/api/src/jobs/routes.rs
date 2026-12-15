@@ -168,7 +168,7 @@ pub(super) async fn list(
         ORDER BY {order} LIMIT ?4 OFFSET ?5
     )
     SELECT page.*,
-        (SELECT coalesce(sum(size),0) FROM variants WHERE asset=page.id AND purpose IN ('main','thumb','source')) total,
+        (SELECT coalesce(sum(size),0) FROM variants WHERE asset=page.id AND purpose IN ('main','thumb','reader960','source')) total,
         (SELECT mime FROM variants WHERE asset=page.id AND purpose='main' AND verified=1) mime
     FROM page ORDER BY priority,updated DESC,seq DESC")))
         .bind(&u.id).bind(&filter.batch).bind(filter.notices).bind(limit).bind(filter.offset).fetch_all(&mut *tx).await?;

@@ -1,10 +1,10 @@
 use super::shares::wrap;
 use crate::auth::User;
-use crate::gallery::{Collection, Scope, detail};
+use crate::gallery::{Collection, detail};
 use crate::http::error::{Reply, Result, bad, conflict};
 use crate::state::{App, Tx};
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use serde::Deserialize;
 use sqlx::Row;
 
@@ -89,7 +89,7 @@ pub(super) async fn order(
         .await?;
     u.check()?;
     tx.commit().await?;
-    detail(State(app), u, Path(cid), Query(Scope { grant: None })).await
+    detail(State(app), u, Path(cid)).await
 }
 
 #[utoipa::path(

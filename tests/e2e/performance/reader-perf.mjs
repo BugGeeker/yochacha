@@ -57,7 +57,7 @@ try {
   await a("me/skin-tone", { skinTone: "peach" }, "PATCH");
   const { id } = await a("collections", { title: "临时画廊" });
   const path = "/collections/" + id,
-    detail = await a("collections/" + id);
+    detail = await a("collections/" + id + "/items");
   const page = await browser.newPage({
     locale: "zh-CN",
     viewport: { width: 390, height: 844 },
@@ -113,12 +113,14 @@ try {
       grant: null,
     };
   });
-  await page.route("**/api" + path, (r) => {
+  await page.route("**/api" + path + "/items**", (r) => {
     details++;
     return r.fulfill({
       json: {
         ...detail,
         items,
+        total: items.length,
+        album: { ...detail.album, count: items.length },
       },
     });
   });

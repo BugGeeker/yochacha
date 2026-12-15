@@ -213,6 +213,8 @@ pub async fn reap(app: App) {
             }
         });
         jobs::expire(&app).await;
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        app.media_activity.maintain(&app).await;
         if sqlx::query("DELETE FROM zip_downloads WHERE expires<=?")
             .bind(now())
             .execute(&app.db)

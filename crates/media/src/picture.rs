@@ -24,6 +24,7 @@ pub struct Picture {
     pub width: i64,
     pub height: i64,
     pub thumb: Vec<u8>,
+    pub reading: Option<Vec<u8>>,
     pub output: Option<(Vec<u8>, &'static str)>,
     pub fallback: Option<&'static str>,
 }
@@ -215,6 +216,48 @@ fn encode(img: &DynamicImage, fmt: ImageFormat, q: Option<u8>) -> Result<(Vec<u8
     Ok((bytes, mime))
 }
 
+// A single optional width avoids a pyramid of near-identical files. Keep
+// very tall pages, animation, wide-gamut and high-bit-depth images intact.
+fn reading_webp(img: &DynamicImage, bytes: usize) -> Option<Vec<u8>> {
+    if img.width() < 1280 || img.height() > img.width() * 4 || bytes < 64 * 1024 {
+        return None;
+    }
+    let scaled = crate::reading::resize(img);
+    // Spend less search time only on disposable reading copies. Preserve
+    // the resampling kernel, quality, alpha and full decode verification.
+    let (w, h) = (scaled.width(), scaled.height());
+    let mut settings = webp::WebPConfig::new().ok()?;
+    settings.quality = 88.;
+    settings.method = 2;
+    let encoded = if scaled.color().has_alpha() {
+        webp::Encoder::from_rgba(&rgba(&scaled), w, h).encode_advanced(&settings)
+    } else {
+        webp::Encoder::from_rgb(&rgb(&scaled), w, h).encode_advanced(&settings)
+    }
+    .ok()?;
+    drop(scaled);
+    if encoded.len() > 768 * 1024 || encoded.len() * 4 > bytes * 3 {
+        return None;
+    }
+    let checked = image::load_from_memory_with_format(&encoded, ImageFormat::WebP).ok()?;
+    ((checked.width(), checked.height()) == (w, h)).then(|| encoded.to_vec())
+}
+
+fn ordinary(img: &DynamicImage, icc: &Option<Vec<u8>>, animated: bool) -> bool {
+    !animated
+        && icc.is_none()
+        && img.color().bits_per_pixel() == u16::from(img.color().channel_count()) * 8
+}
+
+/// Backfill only from a verified, static main file.
+pub fn reading_preview(input: &[u8]) -> Option<Vec<u8>> {
+    let decoded = decode(input).ok()?;
+    if !ordinary(&decoded.img, &decoded.icc, decoded.animated) {
+        return None;
+    }
+    reading_webp(&decoded.img, input.len())
+}
+
 /// AVIF inputs arrive as a full resolution PNG frame from the bounded decoder.
 pub fn picture(
     input: Vec<u8>,
@@ -229,6 +272,7 @@ pub fn picture(
         icc,
         animated,
     } = decode(&input)?;
+    let bytes = input.len();
     drop(input);
     let width = img.width() as i64;
     let height = img.height() as i64;
@@ -244,10 +288,14 @@ pub fn picture(
             icc.as_deref()
                 .filter(|p| format == Some(ImageFormat::Jpeg) && p.len() <= 1 << 20),
         )?,
+        reading: None,
         output: None,
         fallback: None,
     };
     if output == Output::Original && quality.is_none() && limit == img.width() {
+        if !avif_input && ordinary(&img, &icc, animated) {
+            result.reading = reading_webp(&img, bytes);
+        }
         return Ok(result);
     }
     let format = if avif_input {
@@ -277,6 +325,9 @@ pub fn picture(
         Ok(data) => {
             result.width = resized.width() as i64;
             result.height = resized.height() as i64;
+            if !avif_input {
+                result.reading = reading_webp(&resized, data.0.len());
+            }
             result.output = Some(data)
         }
         Err(_) => result.fallback = Some("图片编码失败，已保留原文件"),
@@ -302,6 +353,21 @@ mod tests {
         assert!(out.output.is_some());
         assert_eq!(out.fallback, None);
     }
+    #[test]
+    fn reading_cache_rejects_small_special_and_expensive_images() {
+        let photo = DynamicImage::new_rgb8(1280, 800);
+        assert!(reading_webp(&photo, 65535).is_none());
+        assert!(reading_webp(&DynamicImage::new_rgb8(1279, 300), 100_000).is_none());
+        assert!(reading_webp(&DynamicImage::new_rgb8(1280, 5121), 100_000).is_none());
+        assert!(!ordinary(&photo, &None, true));
+        assert!(!ordinary(&photo, &Some(vec![1]), false));
+        assert!(!ordinary(&DynamicImage::new_rgb16(1280, 800), &None, false));
+        let cache = reading_webp(&photo, 100_000).unwrap();
+        let image = image::load_from_memory(&cache).unwrap();
+        assert_eq!((image.width(), image.height()), (960, 600));
+        assert!(reading_preview(b"broken").is_none());
+    }
+
     #[test]
     fn width_only_and_alpha() {
         for width in [None, Some(200)] {

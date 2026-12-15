@@ -8,12 +8,13 @@ import {
 // 大原图和动图保留原生渐进加载，不额外持有整份编码数据。
 export const streamMain = (v?: Variant) =>
   !!v && (v.size > 4 * 1024 * 1024 || v.mime === "image/gif");
-export const mediaUrl = (card: Card, version: string) =>
+export const directOrigin = () => distributed("") === "";
+export const mediaUrl = (card: Card, version: string, reading?: number) =>
   distributed(
     variantUrl({
       id: card.cover ?? card.id,
       version,
-      query: { grant: card.grant ?? undefined },
+      query: { grant: card.grant ?? undefined, reading },
     }),
   );
 export async function playback(c: Card, signal: AbortSignal): Promise<Variant> {

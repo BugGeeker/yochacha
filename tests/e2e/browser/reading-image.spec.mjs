@@ -1,3 +1,4 @@
+import { readingFixture } from "../support/reading-fixture.mjs";
 import { test, expect } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -6,7 +7,7 @@ import { join } from "node:path";
 import { readFile } from "node:fs/promises";
 import { server, client, importFile, password } from "../support/api.mjs";
 
-test("加密 JPEG 列表仅取缩略图，阅读与全屏共用主图", async ({
+test("加密 JPEG 自适应阅读，预览和下载保持主图", async ({
   page,
   browserName,
 }) => {
@@ -60,6 +61,8 @@ test("加密 JPEG 列表仅取缩略图，阅读与全屏共用主图", async ({
     expect(card.mainImage).toBe(original.id);
     const thumb = await a(path + "/variants/" + card.thumbnail);
     expect(thumb.length).toBeLessThan(jpeg.length);
+    const reading = await a(path + "/variants/" + original.id + "?reading=960");
+    expect(reading.length).toBeLessThan(jpeg.length * 0.75);
     console.log("JPEG / thumb bytes", jpeg.length, thumb.length);
     const db = new DatabaseSync(join(s.data, "library.sqlite"), {
       readOnly: true,
@@ -69,7 +72,7 @@ test("加密 JPEG 列表仅取缩略图，阅读与全屏共用主图", async ({
         .prepare("SELECT purpose FROM variants WHERE asset=? ORDER BY purpose")
         .all(asset)
         .map((x) => x.purpose),
-    ).toEqual(["main", "thumb"]);
+    ).toEqual(["main", "reader960", "thumb"]);
     db.close();
     const downloads = [];
     let lookups = 0;
@@ -85,6 +88,9 @@ test("加密 JPEG 列表仅取缩略图，阅读与全屏共用主图", async ({
     });
     // 对实际交给解码器的 Blob 验证摘要，不再依赖图片 URL 的后缀。
     await page.addInitScript(() => {
+      Object.defineProperty(navigator, "connection", {
+        value: { effectiveType: "4g", downlink: 10, rtt: 20 },
+      });
       const blobs = new Map();
       const { createObjectURL, revokeObjectURL } = URL;
       URL.createObjectURL = (blob) => {
@@ -118,20 +124,68 @@ test("加密 JPEG 列表仅取缩略图，阅读与全屏共用主图", async ({
     await page.getByLabel("密码", { exact: true }).fill(login.password);
     await page.getByRole("button", { name: "登录", exact: true }).click();
     const img = page.locator(".read-image img");
-    await expect(img).toHaveJSProperty("naturalWidth", 2400);
-    await verifyImage(img, jpeg);
+    await expect(img).toHaveJSProperty("naturalWidth", 960);
+    await verifyImage(img, reading);
+    expect(downloads.filter(([id]) => id === original.id)).toHaveLength(0);
     await img.click();
     const frame = page.locator(".frame img");
     await verifyImage(frame, jpeg);
     await frame.click();
     await verifyImage(page.locator(".frame.zoom img"), jpeg);
     await page.getByRole("button", { name: "关闭预览" }).click();
-    await verifyImage(img, jpeg);
+    await verifyImage(img, reading);
+    expect(
+      downloads.filter(([id]) => id === original.id + "?reading=960"),
+    ).toHaveLength(1);
     expect(downloads.filter(([id]) => id === original.id)).toHaveLength(1);
+    expect(lookups).toBe(1);
+    await page.locator(".gallery-heading .view-switch button").nth(1).click();
+    const tile = page.locator(".wall .tile img").first();
+    await expect(tile).toHaveAttribute(
+      "src",
+      new RegExp("/variants/" + card.thumbnail + "$"),
+    );
+    await tile.evaluate((img) => img.decode());
     expect((await a(path + "/variants/" + original.id)).equals(jpeg)).toBe(
       true,
     );
   } finally {
     await s.close();
   }
+});
+
+test.describe("高像素密度屏幕", () => {
+  test.use({ deviceScaleFactor: 2, viewport: { width: 400, height: 800 } });
+  test("窗口宽度跨过阅读图阈值时切换主图，灯箱始终读取主图", async ({
+    page,
+  }) => {
+    const s = await server(0);
+    try {
+      const a = client(s.base);
+      const login = { username: "reader", password: password() };
+      await a("setup", { locale: "zh-CN", ...login, encrypted: false });
+      await a("sessions", login);
+      const jpeg = readingFixture();
+      await importFile(a, jpeg, "image.jpg", "new:screen");
+      const album = (await a("collections")).items[0];
+      await page.request.post(s.base + "/api/sessions", {
+        headers: { "x-yochacha": "1" },
+        data: login,
+      });
+      await page.goto(s.base + "/collections/" + album.id);
+      const img = page.locator(".read-image img");
+      await expect(img).toHaveJSProperty("naturalWidth", 960);
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await expect(img).toHaveJSProperty("naturalWidth", 1600);
+      await page.setViewportSize({ width: 400, height: 800 });
+      await expect(img).toHaveJSProperty("naturalWidth", 960);
+      await img.click();
+      await expect(page.locator(".frame img")).toHaveJSProperty(
+        "naturalWidth",
+        1600,
+      );
+    } finally {
+      await s.close();
+    }
+  });
 });

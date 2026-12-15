@@ -38,22 +38,27 @@ struct Task<'a> {
 mod cleanup;
 mod image;
 mod previews;
+mod reading;
+pub(crate) use reading::fill_reading;
 mod publish;
 pub(super) use previews::repair;
 mod video;
 struct Outcome {
+    reading: Option<Vec<u8>>,
     candidate: Option<Object>,
     notice: Option<&'static str>,
 }
 impl Outcome {
     fn source(notice: Option<&'static str>) -> Self {
         Self {
+            reading: None,
             candidate: None,
             notice,
         }
     }
     fn converted(candidate: Object) -> Self {
         Self {
+            reading: None,
             candidate: Some(candidate),
             notice: None,
         }
@@ -75,7 +80,10 @@ pub async fn run(app: &App, a: &str, g: &Grant) -> Result<()> {
     let settings = crate::imports::settings::Processing::decode(row.get("processing"))?;
     let mime: &str = row.get("mime");
     // Interrupted encodes never become a second published file.
-    if let Some(stale) = t.existing("candidate").await? {
+    for purpose in ["candidate", "reader960"] {
+        let Some(stale) = t.existing(purpose).await? else {
+            continue;
+        };
         let mut tx = app.transaction().await?;
         g.check()?;
         retire(&mut tx, a, &stale.v).await?;
@@ -116,12 +124,18 @@ pub async fn run(app: &App, a: &str, g: &Grant) -> Result<()> {
         },
         None => source_digest,
     };
+    // Only persist a preview for the outcome that passed final verification.
+    // A failed candidate can still fall back to a different main file.
+    if let Some(bytes) = outcome.reading.take() {
+        let _ = t.save("reader960", "image/webp", &bytes, None).await;
+        g.check()?;
+    }
     let selected = outcome.candidate.as_ref().unwrap_or(&t.orig);
     let gate = app.gate.lock().await;
     g.check()?;
     let mut tx = app.transaction().await?;
     let obsolete = sqlx::query_scalar::<_, String>(
-        "SELECT id FROM variants WHERE asset=? AND id!=? AND purpose!='thumb'",
+        "SELECT id FROM variants WHERE asset=? AND id!=? AND purpose NOT IN ('thumb','reader960')",
     )
     .bind(a)
     .bind(&selected.v)
@@ -153,6 +167,7 @@ pub async fn run(app: &App, a: &str, g: &Grant) -> Result<()> {
     g.check()?;
     tx.commit().await?;
     drop(gate);
+    app.media_activity.record(1);
     // A short job can start and finish between consecutive SSE samples.
     {
         let mut events = app.cover_events.lock().unwrap();

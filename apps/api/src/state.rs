@@ -2,7 +2,7 @@ use crate::auth::User;
 use crate::http::error::Result;
 use crate::{backup, jobs};
 use sqlx::SqlitePool;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex;
@@ -35,9 +35,12 @@ pub(crate) struct Inner {
     pub(crate) gate: Mutex<()>,
     pub(crate) resources: jobs::Resources,
     pub(crate) zip_backfill: crate::media::Backfill,
+    // try_lock limits lazy encodes to one. Only rejected immutable versions are kept.
+    pub(crate) reading_skips: Arc<Mutex<VecDeque<String>>>,
     pub(crate) kdf: Semaphore,
     pub(crate) attempts: Mutex<HashMap<String, Vec<i64>>>,
     pub(crate) cover_events: std::sync::Mutex<HashMap<String, u64>>,
+    pub(crate) media_activity: crate::media::Activity,
     pub(crate) readers: Arc<std::sync::Mutex<HashMap<String, usize>>>,
 }
 

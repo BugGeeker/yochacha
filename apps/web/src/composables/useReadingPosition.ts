@@ -52,23 +52,45 @@ export function useReadingPosition(page: () => string, count: () => number) {
   const inputs = ["wheel", "touchstart", "pointerdown", "keydown"];
   for (const event of inputs)
     window.addEventListener(event, interrupt, { passive: true });
+  // Prefer a stable item and fractional offset over a document coordinate.
+  // A collection may discard the entire page above this item on the next render.
+  function snapshot(force = false): Position {
+    const pos: Position = { page: page(), y: window.scrollY, count: count() };
+    if (!force && !pos.y) return pos;
+    const reader = document.querySelector(".reader");
+    const mark = innerHeight / 2;
+    const bounds = reader?.getBoundingClientRect();
+    const x = bounds ? bounds.left + bounds.width / 2 : innerWidth / 2;
+    let item = document
+      .elementFromPoint(x, mark)
+      ?.closest<HTMLElement>("[data-reading]");
+    // The center can fall in a gutter or be covered by a dialog.
+    if (!item) {
+      let best = Infinity;
+      for (const node of document.querySelectorAll<HTMLElement>(
+        "[data-reading]",
+      )) {
+        const r = node.getBoundingClientRect();
+        if (r.bottom < 0 || r.top > innerHeight) continue;
+        const distance = Math.abs((r.top + r.bottom) / 2 - mark);
+        if (distance < best) {
+          item = node;
+          best = distance;
+        }
+      }
+    }
+    if (item && item.offsetHeight) {
+      pos.anchor = item.dataset.reading;
+      pos.offset =
+        (mark - item.getBoundingClientRect().top) / item.offsetHeight;
+    }
+    return pos;
+  }
   function capture(updateLink = false) {
     if (returning) return;
     if (active !== page() || history.state?.current !== route.fullPath) return;
-    const pos: Position = { page: active, y: window.scrollY, count: count() };
+    const pos = snapshot();
     const content = document.querySelector(".reader");
-    if (content && pos.y > 0) {
-      const bounds = content.getBoundingClientRect();
-      const mark = innerHeight / 2;
-      const item = document
-        .elementFromPoint(bounds.left + bounds.width / 2, mark)
-        ?.closest<HTMLElement>("[data-reading]");
-      if (item) {
-        pos.anchor = item.dataset.reading;
-        pos.offset =
-          (mark - item.getBoundingClientRect().top) / item.offsetHeight;
-      }
-    }
     history.replaceState({ ...history.state, reading: pos }, "");
     if (updateLink && content && !route.query.media && !route.query.panel) {
       const hash = pos.anchor ? "#at-" + pos.anchor : "";
@@ -107,6 +129,7 @@ export function useReadingPosition(page: () => string, count: () => number) {
     finish();
     moving.value = true;
     active = "";
+    restoring.value = undefined;
     const prev: Position | undefined = history.state?.reading;
     if (prev?.page === page()) return prev;
     window.scrollTo(0, 0);
@@ -115,9 +138,13 @@ export function useReadingPosition(page: () => string, count: () => number) {
       ? { page: page(), count: 0, y: 0, anchor: match[1], offset: 0.5 }
       : undefined;
   }
+  // The masonry view normally mounts visible tiles only. Pin the target
+  // for one layout pass so a deep link can measure an offscreen tile.
+  const restoring = ref<string>();
   async function restore(pos: Position | undefined, valid: () => boolean) {
     // Reader and Wall now mount synchronously. Restore in the same rendering
     // turn so a delayed scrollTo cannot undo the first user scroll.
+    restoring.value = pos?.anchor;
     await nextTick();
     if (!valid()) return;
     let y = pos?.y ?? 0;
@@ -131,9 +158,10 @@ export function useReadingPosition(page: () => string, count: () => number) {
           innerHeight / 2;
     }
     if (pos) window.scrollTo(0, y);
+    restoring.value = undefined;
     active = page();
     moving.value = false;
     capture();
   }
-  return { begin, restore, top, moving };
+  return { begin, restore, top, moving, snapshot, restoring };
 }

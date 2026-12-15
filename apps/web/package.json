@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@noble/hashes": "2.0.1",
     "@yochacha/api-client": "workspace:*",
     "@yochacha/hooks": "workspace:*",
     "@yochacha/ui": "workspace:*",

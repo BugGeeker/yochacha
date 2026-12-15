@@ -138,8 +138,8 @@ try {
   assert.equal((await b("shared")).items[0].cover, id);
   assert.equal((await c("shared")).items.length, 0);
   assert.equal((await b("gallery?query=第一张")).items.length, 0);
-  assert.deepEqual((await b(cp + grant)).items[0].tags, []);
-  await c(cp + grant, undefined, "GET", 404);
+  assert.deepEqual((await b(cp + "/items" + grant)).items[0].tags, []);
+  await c(cp + "/items" + grant, undefined, "GET", 404);
   await b(path, { title: "改名" }, "PATCH", 404);
   const original = await b(path + "/playback" + grant);
   const file = path + "/variants/" + original.id;

@@ -192,7 +192,7 @@ async function run(encrypted) {
       ])
         assert.deepEqual((await req(url)).items, [], url);
       assert.deepEqual((await req("gallery")).tags, []);
-      for (const url of [cp, ap + "/playback", file, thumb])
+      for (const url of [cp, cp + "/items", ap + "/playback", file, thumb])
         await req(url, undefined, "GET", 404);
       await req(file, undefined, "HEAD", 404);
       await req(file, undefined, "GET", 404, { range: "bytes=0-8" });
@@ -215,11 +215,13 @@ async function run(encrypted) {
       const items = [{ asset, version: main, grant, start: 0 }];
       await a("media/tickets", { account: bob.id, items }, "POST", 403);
     }
-    const view = await a(cp + query);
-    assert.equal(view.items[0].title, "public");
-    assert(!JSON.stringify(view).includes("private"));
-    assert.equal(view.creatorId, null);
-    assert.equal(view.author, null);
+    await a(cp + query, undefined, "GET", 404);
+    const page = await a(cp + "/items" + query);
+    assert(!JSON.stringify(page).includes("private"));
+    await admin(cp + "/items" + query, undefined, "GET", 404);
+    assert.equal(page.items[0].title, "public");
+    assert(!("creatorId" in page.album));
+    assert.equal(page.album.author, null);
     assert.deepEqual(await a(file + query), image);
     await a(file, undefined, "GET", 404);
     await admin(file + query, undefined, "GET", 404);
@@ -265,7 +267,7 @@ async function run(encrypted) {
     );
     assert.equal((await b(cp + "/shares")).items[0].id, grant);
     await b(cp + "/shares/" + grant, undefined, "DELETE");
-    for (const path of [cp, ap + "/playback", file, thumb])
+    for (const path of [cp, cp + "/items", ap + "/playback", file, thumb])
       await a(path + query, undefined, "GET", 404);
     assert.deepEqual((await a("shared")).items, []);
     const second = client(s.base);

@@ -167,7 +167,9 @@ test("首次登录缩略图自动重试并保留无障碍名称", async ({ page 
     await s.close();
   }
 });
-test("作品集首屏预加载，浏览器缓存命中仍须通过权限检查", async ({ page }) => {
+test("作品集首屏直接加载一次缩略图，浏览器缓存命中仍须通过权限检查", async ({
+  page,
+}) => {
   const s = await server(4530);
   const a = client(s.base);
   const login = { username: "owner", password: password() };
@@ -203,30 +205,40 @@ test("作品集首屏预加载，浏览器缓存命中仍须通过权限检查",
     const partial = await request.get(url, { headers: { range: "bytes=0-5" } });
     expect(partial.status()).toBe(206);
     expect(partial.headers()["cache-control"]).toBe("no-store");
+    // A fresh Chrome profile may report an estimated mobile downlink even
+    // on loopback. Exercise both policies independently of host estimates.
     await page.addInitScript(() => {
-      const original = window.fetch;
-      window.preloads = [];
-      window.fetch = (url, options) => {
-        if (options?.priority)
-          window.preloads.push([
-            String(url),
-            options.priority,
-            !!document.querySelector(".tile"),
-          ]);
-        return original(url, options);
-      };
+      Object.defineProperty(navigator, "connection", {
+        value: {
+          effectiveType: "4g",
+          downlink: 10,
+          rtt: 20,
+          saveData: sessionStorage.getItem("saveData") === "1",
+        },
+      });
+    });
+    const requests = [];
+    page.on("request", (r) => {
+      if (r.url() === url) requests.push(r.resourceType());
     });
     await page.goto(s.base + "/" + collection + "?view=grid");
-    await expect(page.locator(".preview img")).toBeVisible();
-    expect(await page.evaluate(() => window.preloads)).toEqual([
-      [new URL(url).pathname, "high", false],
-    ]);
+    const tile = page.locator(".preview img");
+    await expect(tile).toBeVisible();
+    await expect(tile).toHaveAttribute("src", new URL(url).pathname);
+    await tile.evaluate((img) => img.decode());
+    expect(requests).toEqual(["image"]);
     const cache = await page.evaluate(async (url) => {
       const response = await fetch(url);
       await response.blob();
       return performance.getEntriesByName(url).at(-1).transferSize;
     }, url);
     expect(cache).toBeLessThanOrEqual(300);
+    await page.evaluate(() => sessionStorage.setItem("saveData", "1"));
+    requests.length = 0;
+    await page.reload();
+    await expect(tile).toHaveAttribute("src", /^blob:/);
+    await tile.evaluate((img) => img.decode());
+    expect(requests).toEqual(["fetch"]);
     await a("vault/lock", {});
     const denied = await request.get(url, { headers });
     expect(denied.status()).toBe(401);

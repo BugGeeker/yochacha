@@ -172,12 +172,12 @@ for (const encrypted of [false, true]) {
         assert.equal(main.size, v.size);
         assert((await b(url(v) + "?grant=" + share.id)).equals(data[i]));
       }
-      const page = await b(path + "?grant=" + share.id);
+      const page = await b(path + "/items?grant=" + share.id);
       assert.deepEqual(
         page.items.map((i) => i.id),
         before.items.map((i) => i.id),
       );
-      assert.deepEqual(page.tags, []);
+      assert.deepEqual(page.album.tags, []);
       // v6 has no ZIP checksums. Exercise their backfill using the restored grant.
       const downloads = path + "/downloads";
       const selection = { all: true, items: [], grant: share.id };

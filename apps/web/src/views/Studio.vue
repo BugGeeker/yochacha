@@ -26,8 +26,8 @@ import {
 import { type Account, type Status, type Card } from "@yochacha/api-client";
 import { useBackToTop } from "../composables/useBackToTop";
 import { useGallery } from "../features/gallery/useGallery";
-import { mediaUrl } from "../features/media/variants";
-import { listImageId } from "../features/media/listImages";
+import { directOrigin } from "../features/media/variants";
+import { listImageId, listImageUrl } from "../features/media/listImages";
 import { ReadingImages, readingImages } from "../features/media/readingImages";
 import GalleryHeading from "../features/gallery/GalleryHeading.vue";
 // The wall must mount in the same render as its cards before scroll restoration.
@@ -78,6 +78,9 @@ const {
   album,
   tags,
   cursor,
+  previous,
+  start,
+  restoring,
   viewing,
   error,
   loading,
@@ -92,7 +95,9 @@ const {
 } = useGallery(props.user.id, preloadAlbum);
 function preloadAlbum(cards: Card[], anchor?: string) {
   const pool = pictures.value;
-  if (!pool || document.hidden) return;
+  // The wall owns both native lazy loads and grouped weak-link requests.
+  // Speculative single downloads would compete with both.
+  if (!pool || document.hidden || (!reading.value && directOrigin())) return;
   const start = anchor
     ? Math.max(
         0,
@@ -115,7 +120,7 @@ function preloadAlbum(cards: Card[], anchor?: string) {
       // component shares this lookup and controls large original transfers.
       void pool.variants.load(c, new AbortController().signal).catch(() => {});
     }
-    return id ? [mediaUrl(c, id)] : [];
+    return id ? [listImageUrl(c, !reading.value)] : [];
   });
   pool.preload(keys);
 }
@@ -270,7 +275,7 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
         :cid="cid"
         :pid="pid"
         :reading="reading"
-        :count="displayed.length"
+        :count="album?.count ?? displayed.length"
         :mode="mode"
         :directory="directory"
         :progress="progress"
@@ -374,21 +379,28 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
         <Reader
           v-else-if="reading && displayed.length"
           :items="displayed"
-          :more="!!cursor && !loading"
+          :more="!!cursor && !loading && viewing == null"
+          :previous="!!previous && !loading && viewing == null"
+          :start="start"
+          @previous="load('previous')"
           :album="album"
           :covered="downloading || viewing != null || !!panel || !!manage"
           @top="top"
           @progress="updateProgress"
           @select="select"
-          @load="load(true)"
+          @load="load('next')"
         />
         <Wall
           v-else-if="displayed.length"
           :items="displayed"
-          :more="!loading && !album && !!cursor"
+          :more="!loading && viewing == null && !!cursor"
+          :collection="!!album"
+          :restoring="restoring"
+          :previous="!!previous && !loading && viewing == null"
+          @previous="load('previous')"
           @select="select"
           @edit="edit"
-          @load="load(true)"
+          @load="load('next')"
         />
         <div class="empty stack" v-else-if="!loading && !error">
           <div class="sheets">
@@ -484,6 +496,8 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
       v-if="viewing != null"
       :items="displayed"
       :index="viewing"
+      :start="start"
+      :total="album?.count"
       @go="go"
       @close="close"
     />

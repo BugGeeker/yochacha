@@ -1,4 +1,5 @@
 import type { InjectionKey, ShallowRef } from "vue";
+import { ThumbnailQueue, type ThumbnailGroup } from "./thumbnailQueue";
 import { VariantPool } from "./variantPool";
 
 interface Entry {
@@ -12,6 +13,9 @@ interface Entry {
 // 一次阅读独占。最后一个节点卸载后释放图片 URL，只保留限量的编码数据。
 export class ReadingImages {
   private entries = new Map<string, Entry>();
+  private readonly thumbnails = new ThumbnailQueue((url, init) =>
+    fetch(url, init),
+  );
   private retained = 0;
   readonly variants = new VariantPool();
   constructor(
@@ -56,22 +60,35 @@ export class ReadingImages {
     }
   }
 
-  acquire(key: string, priority: RequestPriority = "auto", reload = false) {
+  acquire(
+    key: string,
+    priority: RequestPriority = "auto",
+    reload = false,
+    group?: ThumbnailGroup,
+  ) {
     let entry = this.entries.get(key);
     if (entry) {
       if (!entry.users) this.retained -= entry.bytes;
       this.entries.delete(key);
     } else {
       const controller = new AbortController();
-      const pending = fetch(key, {
-        signal: controller.signal,
-        priority,
-        cache: reload ? "reload" : "default",
-      }).then((r) => {
-        if (!r.ok || !r.headers.get("content-type")?.startsWith("image/"))
-          throw Error("图片暂不可用");
-        return r.blob();
-      });
+      const single = () =>
+        fetch(key, {
+          signal: controller.signal,
+          priority,
+          cache: reload ? "reload" : "default",
+        }).then((r) => {
+          if (!r.ok || !r.headers.get("content-type")?.startsWith("image/"))
+            throw Error("图片暂不可用");
+          return r.blob();
+        });
+      const fallback = () =>
+        this.thumbnails.schedule(controller.signal, single);
+      const pending = !group
+        ? single()
+        : reload
+          ? fallback()
+          : this.thumbnails.get(group, controller.signal).catch(fallback);
       entry = { users: 0, controller, pending, bytes: 0 };
     }
     this.entries.set(key, entry);

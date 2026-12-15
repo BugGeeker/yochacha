@@ -97,6 +97,17 @@ impl Task<'_> {
         let _gate = self.app.gate.lock().await;
         self.g.check()?;
         let mut tx = self.app.transaction().await?;
+        if purpose == "reader960" {
+            // During import this is the source. Backfill must still refer
+            // to the same published main after a concurrent edit or delete.
+            sqlx::query(
+                "SELECT 1 FROM variants WHERE id=? AND asset=? AND purpose IN ('source','main')",
+            )
+            .bind(&self.orig.v)
+            .bind(self.a)
+            .fetch_one(&mut *tx)
+            .await?;
+        }
         if let Some(previous) = old {
             sqlx::query(
                 "SELECT 1 FROM variants WHERE id=? AND asset=? AND purpose='main' AND verified=1",
@@ -105,8 +116,8 @@ impl Task<'_> {
             .bind(self.a)
             .fetch_one(&mut *tx)
             .await?;
-            sqlx::query("DELETE FROM variants WHERE id=? AND asset=? AND purpose='thumb' AND verified=1 RETURNING id")
-              .bind(previous).bind(self.a).fetch_one(&mut *tx).await?;
+            sqlx::query("DELETE FROM variants WHERE id=? AND asset=? AND purpose=? AND purpose IN ('thumb','reader960') AND verified=1 RETURNING id")
+              .bind(previous).bind(self.a).bind(purpose).fetch_one(&mut *tx).await?;
             sqlx::query("INSERT INTO staging VALUES(?)")
                 .bind(previous)
                 .execute(&mut *tx)

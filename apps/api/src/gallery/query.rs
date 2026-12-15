@@ -18,24 +18,65 @@ pub(super) struct Filter {
     include_collection_tags: bool,
     cursor: String,
 }
-const CARDS:&str="WITH cards AS (
- SELECT a.id,a.title,a.kind,a.author,a.created,1 n,a.id cover,NULL creator,0 issue FROM assets a
- WHERE a.owner=?1 AND a.visible=1 AND ?9='' AND (?2 OR NOT EXISTS(SELECT 1 FROM collection_items WHERE asset=a.id))
- UNION ALL
- SELECT c.id,c.title,'collection',p.name,c.created,(SELECT count(*) FROM collection_items ci JOIN assets ready ON ready.id=ci.asset AND ready.visible=1 WHERE ci.collection=c.id),
- c.effective,c.creator,c.issue
- FROM collection_cards c LEFT JOIN creators p ON p.id=c.creator AND p.owner=c.owner
- WHERE c.owner=?1 AND NOT ?2 AND (?9='' OR c.creator=?9)
-)
-SELECT d.*,CASE WHEN d.kind!='collection' THEN m.name END filename,m.width,m.height,m.duration,CASE WHEN ?9='' THEN 0 ELSE d.issue END sort_issue,
- v.id thumbnail,f.x fx,f.y fy,
- (SELECT id FROM variants WHERE asset=d.cover AND purpose='main' AND verified=1 AND mime LIKE 'image/%') main_image,
- COALESCE((SELECT group_concat(name) FROM tags WHERE owner=?1 AND target=d.id),'') tags
- FROM cards d LEFT JOIN assets m ON d.cover=m.id LEFT JOIN variants v ON v.asset=d.cover AND v.purpose='thumb' AND EXISTS(SELECT 1 FROM assets ready WHERE ready.id=v.asset AND ready.visible=1) LEFT JOIN cover_analysis f ON f.thumb=v.id
- WHERE (instr(lower(d.title),lower(?3))>0 OR instr(lower(d.author),lower(?3))>0)
- AND (?4='' OR EXISTS (SELECT 1 FROM tags t WHERE t.owner=?1 AND t.name IN(SELECT value FROM json_each(?5))
- AND (t.target=d.id OR (?6 AND t.kind='collection' AND EXISTS(SELECT 1 FROM collection_items ci WHERE ci.collection=t.target AND ci.asset=d.id)))))
- AND (sort_issue,d.created,d.id)<(?10,?7,?8) ORDER BY sort_issue DESC,d.created DESC,d.id DESC LIMIT 49";
+// Keep the cursor and filters in each branch. Only the 49 selected rows
+// need effective covers, item counts, media metadata and the full tag list.
+const ASSETS: &str = "
+ SELECT a.id,a.title,a.kind,a.author,a.created,NULL creator,0 issue,0 sort_issue
+ FROM assets a
+ WHERE a.owner=?1 AND a.visible=1 AND (a.created,a.id)<(?4,?5) AND ?6=''
+ AND (?2='' OR instr(lower(a.title),lower(?2))>0 OR instr(lower(a.author),lower(?2))>0)
+ AND (?3 IS NULL OR EXISTS (
+    SELECT 1 FROM tags t WHERE t.owner=?1 AND t.target=a.id AND t.kind='asset'
+      AND t.name IN (SELECT value FROM json_each(?3)))
+ OR (?7 AND EXISTS (
+    SELECT 1 FROM collection_items ci CROSS JOIN tags t
+    WHERE ci.asset=a.id AND t.owner=?1 AND t.target=ci.collection AND t.kind='collection'
+      AND t.name IN (SELECT value FROM json_each(?3)))))";
+
+const COLLECTIONS: &str = "
+ FROM collections c LEFT JOIN creators p ON p.id=c.creator AND p.owner=c.owner
+ WHERE c.owner=?1
+ AND (?2='' OR instr(lower(c.title),lower(?2))>0 OR instr(lower(p.name),lower(?2))>0)
+ AND (?3 IS NULL OR EXISTS (
+    SELECT 1 FROM tags t WHERE t.owner=?1 AND t.target=c.id AND t.kind='collection'
+      AND t.name IN (SELECT value FROM json_each(?3))))";
+
+fn cards_sql(assets: bool, creator: bool) -> String {
+    // SQL fragments are constant. All user input is bound as parameters.
+    let pick = if assets {
+        format!("{ASSETS} ORDER BY a.created DESC,a.id DESC")
+    } else if creator {
+        format!("SELECT c.id,c.title,'collection' kind,p.name author,c.created,c.creator,c.issue,c.issue sort_issue
+            {COLLECTIONS} AND c.creator=?6 AND (c.issue,c.created,c.id)<(?7,?4,?5)
+            ORDER BY c.issue DESC,c.created DESC,c.id DESC")
+    } else {
+        format!(
+            "{ASSETS} AND NOT EXISTS(SELECT 1 FROM collection_items WHERE asset=a.id)
+            UNION ALL
+            SELECT c.id,c.title,'collection',p.name,c.created,c.creator,c.issue,0
+            {COLLECTIONS} AND (c.created,c.id)<(?4,?5)
+            ORDER BY created DESC,id DESC"
+        )
+    };
+    format!("WITH page AS MATERIALIZED ({pick} LIMIT 49),
+    cards AS MATERIALIZED (
+      SELECT page.*,CASE WHEN kind='collection' THEN
+        (SELECT effective FROM collection_cards WHERE id=page.id) ELSE id END cover
+      FROM page
+    )
+    SELECT d.*,CASE WHEN d.kind!='collection' THEN m.name END filename,m.width,m.height,m.duration,
+      CASE WHEN d.kind='collection' THEN (
+        SELECT count(*) FROM collection_items ci JOIN assets ready ON ready.id=ci.asset AND ready.visible=1
+        WHERE ci.collection=d.id) ELSE 1 END n,
+      v.id thumbnail,f.x fx,f.y fy,
+      (SELECT id FROM variants WHERE asset=d.cover AND purpose='main' AND verified=1 AND mime LIKE 'image/%') main_image,
+      coalesce((SELECT group_concat(name) FROM tags WHERE owner=?1 AND target=d.id),'') tags
+    FROM cards d LEFT JOIN assets m ON d.cover=m.id AND m.visible=1
+    LEFT JOIN variants v ON v.asset=m.id AND v.purpose='thumb'
+    LEFT JOIN cover_analysis f ON f.thumb=v.id
+    ORDER BY d.sort_issue DESC,d.created DESC,d.id DESC")
+}
+
 #[utoipa::path(
     get,
     path = "/gallery",
@@ -55,6 +96,12 @@ pub(super) async fn gallery(
     u: User,
     Query(q): Query<Filter>,
 ) -> Result<Json<Page>> {
+    let page = read_page(&app.db, &u.id, &q).await?;
+    u.check()?;
+    Ok(Json(page))
+}
+
+async fn read_page(db: &sqlx::SqlitePool, owner: &str, q: &Filter) -> Result<Page> {
     let (issue, time, last) = if q.cursor.is_empty() {
         (i64::MAX, i64::MAX, "")
     } else {
@@ -70,19 +117,23 @@ pub(super) async fn gallery(
             last,
         )
     };
-    let rows = sqlx::query(CARDS)
-        .bind(&u.id)
-        .bind(q.view == "assets")
+    let tags = (!q.tag_ids.is_empty()).then(|| json!(tag_list(&q.tag_ids)).to_string());
+    let assets = q.view == "assets";
+    let creator = !assets && !q.creator_id.is_empty();
+    let sql = cards_sql(assets, creator);
+    let query = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(owner)
         .bind(q.query.trim())
-        .bind(&q.tag_ids)
-        .bind(json!(tag_list(&q.tag_ids)).to_string())
-        .bind(q.include_collection_tags)
+        .bind(tags)
         .bind(time)
         .bind(last)
-        .bind(&q.creator_id)
-        .bind(issue)
-        .fetch_all(&app.db)
-        .await?;
+        .bind(&q.creator_id);
+    let query = if creator {
+        query.bind(issue)
+    } else {
+        query.bind(q.include_collection_tags)
+    };
+    let rows = query.fetch_all(db).await?;
     let next = (rows.len() > 48).then(|| {
         format!(
             "{}:{}/{}",
@@ -94,15 +145,14 @@ pub(super) async fn gallery(
     let tags = sqlx::query_scalar::<_, String>(
         "SELECT DISTINCT name FROM tags WHERE owner=? ORDER BY name",
     )
-    .bind(&u.id)
-    .fetch_all(&app.db)
+    .bind(owner)
+    .fetch_all(db)
     .await?;
-    u.check()?;
-    Ok(Json(Page {
+    Ok(Page {
         items: rows.iter().take(48).map(|r| item(r, None)).collect(),
         next_cursor: next,
         tags,
-    }))
+    })
 }
 
 #[utoipa::path(
@@ -149,4 +199,85 @@ pub(super) struct Summary {
 #[derive(serde::Serialize, utoipa::ToSchema)]
 pub(super) struct Collections {
     items: Vec<Summary>,
+}
+
+#[tokio::test]
+async fn cursor_pages_preserve_ties_filters_and_collection_tags() {
+    let db = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+    let mut tx = db.begin().await.unwrap();
+    crate::db::migrations::migrate(&mut tx).await.unwrap();
+    sqlx::raw_sql(
+        "
+        INSERT INTO users(id,username,hash,admin,first_login) VALUES('u','owner','',1,0);
+        INSERT INTO imports(id,owner,request,created) VALUES('b','u','r',1);
+        INSERT INTO creators VALUES('p','u','Author');
+        WITH RECURSIVE seq(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM seq WHERE i<100)
+        INSERT INTO assets(id,owner,batch,name,title,kind,grouping,position,created,visible)
+        SELECT printf('a%03d',i),'u','b','file','photo','image','',i,42,1 FROM seq;
+        INSERT INTO collections(id,owner,title,created,creator,issue)
+        SELECT printf('c%03d',position),'u','album',42,'p',position%2 FROM assets WHERE position<60;
+        INSERT INTO collection_items(collection,asset,position)
+        SELECT printf('c%03d',position),id,0 FROM assets WHERE position<60;
+        INSERT INTO tags VALUES('u','c000','collection','Travel'),('u','a100','asset','Travel');
+    ",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    for (view, creator, expected) in [
+        ("assets", "", "SELECT id FROM assets ORDER BY id DESC"),
+        (
+            "",
+            "",
+            "SELECT id FROM collections UNION ALL SELECT id FROM assets WHERE position>=60 ORDER BY id DESC",
+        ),
+        (
+            "",
+            "p",
+            "SELECT id FROM collections ORDER BY issue DESC,id DESC",
+        ),
+    ] {
+        let mut q = Filter {
+            view: view.into(),
+            creator_id: creator.into(),
+            ..Default::default()
+        };
+        let mut ids = Vec::new();
+        loop {
+            let page = read_page(&db, "u", &q).await.unwrap();
+            ids.extend(page.items.into_iter().map(|item| item.id));
+            assert!(ids.len() <= 101);
+            let Some(cursor) = page.next_cursor else {
+                break;
+            };
+            q.cursor = cursor;
+        }
+        assert_eq!(
+            ids,
+            sqlx::query_scalar::<_, String>(expected)
+                .fetch_all(&db)
+                .await
+                .unwrap()
+        );
+    }
+    let mut q = Filter {
+        view: "assets".into(),
+        tag_ids: "travel".into(),
+        include_collection_tags: true,
+        ..Default::default()
+    };
+    let page = read_page(&db, "u", &q).await.unwrap();
+    assert_eq!(
+        page.items.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+        ["a100", "a000"]
+    );
+    q.view.clear();
+    q.query = "author".into();
+    let page = read_page(&db, "u", &q).await.unwrap();
+    assert_eq!(page.items.len(), 1);
+    assert_eq!(page.items[0].id, "c000");
+    assert_eq!(page.items[0].count, 1);
+    assert_eq!(page.items[0].cover.as_deref(), Some("a000"));
 }

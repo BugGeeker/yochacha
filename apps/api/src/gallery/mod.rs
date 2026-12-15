@@ -4,6 +4,7 @@ use serde::Deserialize;
 mod cards;
 mod detail;
 mod filters;
+mod pages;
 mod query;
 mod shared;
 pub(crate) use cards::Collection;
@@ -18,6 +19,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 pub fn routes() -> OpenApiRouter<App> {
     OpenApiRouter::new()
         .routes(routes!(detail::detail))
+        .routes(routes!(pages::read))
         .routes(routes!(query::gallery))
         .routes(routes!(filters::save_filter))
         .routes(routes!(filters::read_filter))

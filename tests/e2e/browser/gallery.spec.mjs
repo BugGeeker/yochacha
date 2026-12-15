@@ -246,9 +246,11 @@ test("共享视频播放、下载入口与撤权", async ({ page, browserName })
     await expect(sharedLink).toBeVisible();
     await page.getByRole("button", { name: "作品集", exact: true }).click();
     await page.setViewportSize({ width: 1280, height: 800 });
-    expect(await b("collections/" + c.id + "?grant=" + grant.id)).toMatchObject(
-      { author: null, issue: null, creatorId: null },
-    );
+    const shared = (await b("collections/" + c.id + "/items?grant=" + grant.id))
+      .album;
+    expect(shared.author).toBeNull();
+    expect(shared.creatorId).toBeUndefined();
+    expect(shared.issue).toBeUndefined();
     expect((await b("shared")).items[0].author).toBeNull();
     await expect
       .poll(

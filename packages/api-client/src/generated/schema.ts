@@ -351,6 +351,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/thumbnails": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["thumbnailBatch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/collections": {
         parameters: {
             query?: never;
@@ -438,7 +454,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["getCollectionPage"];
         put: operations["setMembership"];
         post?: never;
         delete?: never;
@@ -1171,6 +1187,18 @@ export interface components {
             revision: number;
             tags: string[];
             title: string;
+        };
+        CollectionPage: {
+            album?: components["schemas"]["Card"] | null;
+            items: components["schemas"]["Card"][];
+            nextCursor: string | null;
+            previousCursor: string | null;
+            /** Format: int64 */
+            revision: number;
+            /** Format: int64 */
+            start: number;
+            /** Format: int64 */
+            total: number;
         };
         Collections: {
             items: components["schemas"]["Summary"][];
@@ -2487,6 +2515,8 @@ export interface operations {
         parameters: {
             query?: {
                 grant?: string;
+                /** @description Use 960 for an optional reading preview on full GET requests. Falls back to the main file. */
+                reading?: number;
             };
             header?: {
                 Range?: string | null;
@@ -2535,6 +2565,43 @@ export interface operations {
                 };
                 content?: never;
             };
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    thumbnailBatch: {
+        parameters: {
+            query: {
+                /** @description Two to four comma-separated owner thumbnail UUIDs, in response order. */
+                versions: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description WebP frames prefixed with four-byte big-endian lengths. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description All thumbnails remain accessible and unchanged. */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             500: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
@@ -2599,9 +2666,7 @@ export interface operations {
     };
     getCollection: {
         parameters: {
-            query?: {
-                grant?: string;
-            };
+            query?: never;
             header?: never;
             path: {
                 id: string;
@@ -2804,6 +2869,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DownloadPreview"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getCollectionPage: {
+        parameters: {
+            query?: {
+                after?: string;
+                around?: string;
+                before?: string;
+                grant?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionPage"];
                 };
             };
             400: components["responses"]["Error"];

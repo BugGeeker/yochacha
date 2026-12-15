@@ -22,7 +22,12 @@ function preview(item: Card, position: number) {
     return item.mainImage;
   return item.thumbnail;
 }
-const props = defineProps<{ items: Card[]; index: number }>();
+const props = defineProps<{
+  items: Card[];
+  index: number;
+  start?: number;
+  total?: number;
+}>();
 const emit = defineEmits<{ close: []; go: [number] }>();
 const { loadVariants, forget, hasImage } = useMediaVariants();
 const card = computed(() => props.items[props.index]);
@@ -193,7 +198,8 @@ onBeforeUnmount(() => {
         ><RefreshCw />{{ $t("重试") }}</Button
       >
       <span class="truncate">{{ card?.title }}</span><small
-        >{{ index + 1 }} / {{ items.length }}</small
+        >{{ (props.start ?? 0) + index + 1 }} /
+        {{ total ?? items.length }}</small
       >
       <button
         autofocus

@@ -28,6 +28,12 @@ pub struct User {
 }
 
 impl User {
+    pub(crate) fn page_key(&self) -> ring::hmac::Key {
+        ring::hmac::Key::new(
+            ring::hmac::HMAC_SHA256,
+            digest(&format!("pages/{}", self.token)).as_bytes(),
+        )
+    }
     pub(crate) fn reset_scope(&self) -> String {
         digest(&format!("reset/{}", self.token))
     }

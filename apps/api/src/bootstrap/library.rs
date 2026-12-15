@@ -20,6 +20,8 @@ pub(crate) async fn open_library(
         .foreign_keys(true)
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(sqlx::sqlite::SqliteSynchronous::Full)
+        // Six connections otherwise keep duplicate copies of gallery pages.
+        .pragma("cache_size", "-768")
         .create_if_missing(backup.generation == "base")
         .busy_timeout(std::time::Duration::from_secs(10));
     let db = SqlitePoolOptions::new()
@@ -56,9 +58,11 @@ pub(crate) async fn open_library(
         gate: Mutex::new(()),
         resources,
         zip_backfill: Default::default(),
+        reading_skips: Default::default(),
         kdf: Semaphore::new(2),
         attempts: Default::default(),
         cover_events: Default::default(),
+        media_activity: Default::default(),
         readers: Default::default(),
     }));
     objects::recover_staging(&app).await.map_err(|e| e.1)?;

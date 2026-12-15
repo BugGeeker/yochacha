@@ -101,11 +101,13 @@ pub(in crate::jobs) async fn migrate_one(
     app: &App,
     u: &User,
     retired: &mut Vec<String>,
+    backlogged: bool,
 ) -> Result<bool> {
-    let row = sqlx::query(
+    let join = crate::jobs::queue_join(backlogged);
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT l.asset,l.selected,l.previous,a.wrapped FROM legacy_media l
-        JOIN assets a ON a.id=l.asset WHERE a.owner=? AND l.failed=0 LIMIT 1",
-    )
+        {join} assets a ON a.id=l.asset WHERE a.owner=? AND l.failed=0 LIMIT 1"
+    )))
     .bind(&u.id)
     .fetch_optional(&app.db)
     .await?;

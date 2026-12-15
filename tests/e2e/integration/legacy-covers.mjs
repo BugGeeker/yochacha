@@ -67,7 +67,7 @@ for (const encrypted of [false, true]) {
     const expected = versions();
     assert.equal(expected.split("\n").length, 2);
     await s.restart();
-    assert.equal(sql("pragma user_version"), "11");
+    assert.equal(sql("pragma user_version"), "13");
     await sleep(600);
     assert.equal(
       sql("select count(*) from cover_analysis where phase='scan'"),
@@ -168,8 +168,8 @@ for (const encrypted of [false, true]) {
       );
       assert.deepEqual(d.tags, ["夜色"]);
       await guest("sessions", recipient);
-      const shared = await guest(path + "?grant=" + grant.id);
-      assert.equal(shared.effectiveCover, d.effectiveCover);
+      const shared = (await guest(path + "/items?grant=" + grant.id)).album;
+      assert.equal(shared.cover, d.effectiveCover);
       assert.deepEqual(shared.coverFocus, d.coverFocus);
       assert.deepEqual(shared.tags, []);
       assert.equal((await guest("shared")).items[0].cover, d.effectiveCover);

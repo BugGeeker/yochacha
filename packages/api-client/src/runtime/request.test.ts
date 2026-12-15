@@ -1,5 +1,5 @@
 import { vi, afterEach, expect, it } from "vitest";
-import { getCollection, editCollection, health, onExpired } from "../index";
+import { getCollectionPage, editCollection, health, onExpired } from "../index";
 afterEach(() => vi.unstubAllGlobals());
 it("区分封面省略、自动和手选，保留授权范围与取消信号", async () => {
   const send = vi.fn(async (_path: string, _init: RequestInit) =>
@@ -7,9 +7,9 @@ it("区分封面省略、自动和手选，保留授权范围与取消信号", a
   );
   vi.stubGlobal("fetch", send);
   const { signal } = new AbortController();
-  await getCollection({ id: "a/b", query: { grant: "g+" } }, signal);
+  await getCollectionPage({ id: "a/b", query: { grant: "g+" } }, signal);
   expect(send.mock.calls[0]).toEqual([
-    "/api/collections/a%2Fb?grant=g%2B",
+    "/api/collections/a%2Fb/items?grant=g%2B",
     expect.objectContaining({
       signal,
       cache: "no-store",

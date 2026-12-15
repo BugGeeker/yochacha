@@ -205,24 +205,53 @@ impl Reader {
         let idx = start / (BLOCK as u64);
         let base = idx * BLOCK as u64;
         let size = (self.length - base).min(BLOCK as u64) as usize;
-        let extra = if self.key.is_some() { OVERHEAD } else { 0 };
-        self.file
-            .seek(SeekFrom::Start(idx * (BLOCK + extra) as u64))
-            .await?;
-        let mut raw = vec![0; size + extra];
-        self.file.read_exact(&mut raw).await?;
         let a = (start - base) as usize;
-        let b = ((end - base + 1) as usize).min(size);
+        let b = (end - base + 1).min(size as u64) as usize;
         if let Some(k) = self.key.as_ref() {
+            // 即使只返回一个字节，也必须先认证整个密文块。
+            self.file
+                .seek(SeekFrom::Start(idx * (BLOCK + OVERHEAD) as u64))
+                .await?;
+            let mut raw = vec![0; size + OVERHEAD];
+            self.file.read_exact(&mut raw).await?;
             Ok(open(k, &format!("v1/{}/{}", self.id, idx), &raw)?[a..b].to_vec())
         } else {
-            Ok(raw[a..b].to_vec())
+            self.file.seek(SeekFrom::Start(start)).await?;
+            let mut data = vec![0; b - a];
+            self.file.read_exact(&mut data).await?;
+            Ok(data)
         }
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn plain_ranges_read_only_requested_bytes_and_stop_at_block_boundaries() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::init(tmp.path()).await.unwrap();
+        let id = Uuid::new_v4().to_string();
+        let bytes: Vec<u8> = (0..BLOCK * 2 + 17).map(|i| (i % 251) as u8).collect();
+        let mut writer = store.write(&id, None).await.unwrap();
+        writer.push(&bytes).await.unwrap();
+        let length = writer.finish().await.unwrap();
+        let mut reader = store.read(&id, None, length).await.unwrap();
+        for (start, end, stop) in [
+            (BLOCK + 37, BLOCK + 4132, BLOCK + 4133),
+            (0, 0, 1),
+            (BLOCK - 3, BLOCK + 9, BLOCK),
+            (BLOCK, BLOCK + 9, BLOCK + 10),
+            (BLOCK * 2 + 16, BLOCK * 2 + 16, BLOCK * 2 + 17),
+        ] {
+            let part = reader.part(start as u64, end as u64).await.unwrap();
+            assert_eq!(part, bytes[start..stop]);
+            // 返回内容正确也可能多读了整块，检查实际读到的文件位置。
+            assert_eq!(reader.file.stream_position().await.unwrap(), stop as u64);
+        }
+        assert!(reader.part(1, 0).await.is_err());
+        assert!(reader.part(0, length).await.is_err());
+    }
+
     #[tokio::test]
     async fn cross_chunk_and_tamper() {
         let tmp = tempfile::tempdir().unwrap();

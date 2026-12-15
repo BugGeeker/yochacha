@@ -104,6 +104,7 @@ async fn check_ownership<'a>(db: impl sqlx::SqliteExecutor<'a>) -> Result<()> {
         ) OR EXISTS(
             SELECT 1 FROM collection_items i JOIN assets a ON a.id=i.asset
             JOIN collections c ON c.id=i.collection WHERE c.owner<>a.owner
+               OR i.media_class<>CASE WHEN a.visible=1 THEN a.kind='video' ELSE -1 END
         ) OR EXISTS(
             SELECT 1 FROM collections c JOIN assets a ON a.id=c.cover WHERE c.owner<>a.owner
         ) OR EXISTS(

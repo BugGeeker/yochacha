@@ -9,8 +9,15 @@ import {
 import type { Card } from "@yochacha/api-client";
 import { skinTone } from "../../skinTone";
 export function useViewport(
-  props: Readonly<{ items: Card[]; album?: Card; more: boolean }>,
+  props: Readonly<{
+    items: Card[];
+    album?: Card;
+    more: boolean;
+    previous: boolean;
+    start: number;
+  }>,
   load: () => void,
+  previous: () => void,
   report: (index: number, fraction: number) => void,
 ) {
   const times = new Map<string, number>();
@@ -54,6 +61,18 @@ export function useViewport(
     },
     { rootMargin: "1000px 0px" },
   );
+  const head = new IntersectionObserver(
+    (entries) => {
+      if (
+        props.previous &&
+        entries.some(
+          (e) => e.isIntersecting && e.target === root.value?.firstElementChild,
+        )
+      )
+        previous();
+    },
+    { rootMargin: "1200px 0px" },
+  );
   function progress() {
     const nodes = root.value?.children;
     if (!props.album || !nodes?.length) return;
@@ -68,7 +87,24 @@ export function useViewport(
     const page = document.documentElement;
     const range = page.scrollHeight - page.clientHeight;
     const fraction = range > 0 ? Math.min(1, Math.max(0, scrollY / range)) : 0;
-    report(lo + 1, fraction);
+    const index = props.start + lo;
+    // A sliding window has no document-wide scroll range. Keep progress
+    // relative to the entire collection, including the current item.
+    if (props.album.count > nodes.length) {
+      const r = nodes[lo]!.getBoundingClientRect();
+      const part = Math.max(
+        0,
+        Math.min(1, (innerHeight / 2 - r.top) / Math.max(1, r.height)),
+      );
+      const atTop = props.start === 0 && scrollY <= 0;
+      const atEnd =
+        props.start + nodes.length === props.album.count &&
+        scrollY >= range - 1;
+      report(
+        index + 1,
+        atTop ? 0 : atEnd ? 1 : (index + part) / props.album.count,
+      );
+    } else report(index + 1, fraction);
   }
   const layout = new ResizeObserver(progress);
   const tracked = new Map<string, Element>();
@@ -113,6 +149,15 @@ export function useViewport(
     { immediate: true },
   );
   watch(
+    [() => props.previous, () => props.items],
+    () => {
+      head.disconnect();
+      const first = root.value?.firstElementChild;
+      if (first && props.previous) head.observe(first);
+    },
+    { flush: "post" },
+  );
+  watch(
     () => props.more,
     () => {
       if (tail.value) {
@@ -124,6 +169,8 @@ export function useViewport(
   );
   onMounted(() => {
     if (tail.value) more.observe(tail.value);
+    if (props.previous && root.value?.firstElementChild)
+      head.observe(root.value.firstElementChild);
     if (props.album) layout.observe(document.body);
     window.addEventListener("scroll", progress, { passive: true });
     window.addEventListener("resize", progress);
@@ -133,6 +180,7 @@ export function useViewport(
     preload.disconnect();
     viewport.disconnect();
     more.disconnect();
+    head.disconnect();
     window.removeEventListener("scroll", progress);
     window.removeEventListener("resize", progress);
   });

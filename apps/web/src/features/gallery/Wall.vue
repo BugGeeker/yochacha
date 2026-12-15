@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { directOrigin } from "../media/variants";
+import { useThumbnailLoading, thumbnailGroup } from "./thumbnailLoading";
 import { issueLabel } from "../../shared/format";
 import { useRetainedImages } from "../media/useRetainedImages";
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from "vue";
@@ -8,12 +10,20 @@ import { listImageId, listImageUrl } from "../media/listImages";
 import { Images, Image, Film, Play, ActionMenu } from "@yochacha/ui";
 import { videoDuration } from "../media/videoCaption";
 import { coverPosition } from "../media/coverPosition";
-const props = defineProps<{ items: Card[]; more: boolean }>();
+const props = defineProps<{
+  items: Card[];
+  more: boolean;
+  previous: boolean;
+  collection: boolean;
+  restoring?: string;
+}>();
 const emit = defineEmits<{
   select: [number];
   edit: [Card, boolean];
   load: [];
+  previous: [];
 }>();
+const directThumbnail = useThumbnailLoading();
 const broken = ref(new Map<string, string>());
 const area = ref<HTMLDivElement>(),
   width = ref(0),
@@ -60,6 +70,12 @@ const layout = computed(() => {
       y,
       h,
       aspect: w / h,
+      // Resolve only mounted tiles. Keep the prop stable while scrolling.
+      group: computed(() =>
+        !directThumbnail(c) && directOrigin()
+          ? thumbnailGroup(props.items, i)
+          : undefined,
+      ),
       style: {
         width: w + "px",
         transform: "translate(" + col * (w + gap) + "px," + y + "px)",
@@ -84,17 +100,30 @@ const { idle, remember } = useRetainedImages(
   () => nearby.value,
   true,
 );
+watch(
+  () => props.items,
+  (items) => {
+    if (!broken.value.size) return;
+    const live = new Set(items.map((c) => c.id));
+    for (const id of broken.value.keys())
+      if (!live.has(id)) broken.value.delete(id);
+  },
+);
 const visible = computed(() =>
   layout.value.cards.filter(
-    (p) => nearby.value.has(p.c.id) || idle.has(p.c.id),
+    (p) =>
+      nearby.value.has(p.c.id) ||
+      idle.has(p.c.id) ||
+      p.c.id === props.restoring,
   ),
 );
 watch(
-  [layout, scroll, height, () => props.more],
+  [layout, scroll, height, () => props.more, () => props.previous],
   async () => {
     await nextTick();
     measure();
-    if (props.more && layout.value.end < scroll.value + height.value + 600)
+    if (props.previous && scroll.value < 600) emit("previous");
+    else if (props.more && layout.value.end < scroll.value + height.value + 600)
       emit("load");
   },
   { immediate: true },
@@ -103,9 +132,11 @@ watch(
 <template>
   <div class="wall" ref="area" :style="{ height: layout.end + 'px' }">
     <article
-      v-for="{ c, i, style, h, aspect } in visible"
+      v-for="{ c, i, style, h, aspect, group } in visible"
       :key="c.id"
       :style="style"
+      :id="collection ? 'read-' + c.id : undefined"
+      :data-reading="collection ? c.id : undefined"
       class="tile"
     >
       <button
@@ -119,6 +150,8 @@ watch(
           @load="remember(c, $event)"
           @error="broken.set(c.id, listImageId(c)!)"
           :src="listImageUrl(c)"
+          :direct="directThumbnail(c)"
+          :group="group.value"
           :style="
             c.kind === 'collection'
               ? { objectPosition: coverPosition(c, aspect) }

@@ -130,3 +130,104 @@ it("首图优先，预加载和挂载共用请求，重复预加载不会重复�
   expect(requests).toHaveBeenCalledTimes(2);
   pool.clear();
 });
+
+it("弱网合并同组请求，单张离开不影响其他缩略图", async () => {
+  const request = vi.fn(
+    async (_url: string, _options: RequestInit) =>
+      new Response(new Uint8Array([0, 0, 0, 1, 65, 0, 0, 0, 2, 66, 67]), {
+        headers: { "content-type": "application/octet-stream" },
+      }),
+  );
+  vi.stubGlobal("fetch", request);
+  const pool = new ReadingImages();
+  const a = pool.acquire("a", "auto", false, { versions: "a,b", index: 0 });
+  const b = pool.acquire("b", "auto", false, { versions: "a,b", index: 1 });
+  a.release();
+  await expect(a.ready).rejects.toMatchObject({ name: "AbortError" });
+  expect(await b.ready).toMatch(/^blob:/);
+  expect(await (await b.blob).text()).toBe("BC");
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls[0]![1].signal?.aborted).toBe(false);
+  b.release();
+  pool.clear();
+});
+
+it("滚出视口时取消在途和排队请求，不触发回退", async () => {
+  const request = vi.fn(
+    (_url: string, options: RequestInit) =>
+      new Promise<Response>((_, reject) => {
+        options.signal!.addEventListener("abort", () =>
+          reject(options.signal!.reason),
+        );
+      }),
+  );
+  vi.stubGlobal("fetch", request);
+  const pool = new ReadingImages();
+  const leases = Array.from({ length: 7 }, (_, i) =>
+    pool.acquire(String(i), "auto", false, { versions: i + ",x", index: 0 }),
+  );
+  const ended = Promise.allSettled(leases.map((l) => l.ready));
+  expect(request).toHaveBeenCalledTimes(4);
+  leases[6]!.release();
+  leases[0]!.release();
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(5));
+  pool.clear();
+  expect((await ended).every((r) => r.status === "rejected")).toBe(true);
+  expect(request).toHaveBeenCalledTimes(5);
+  expect(request.mock.calls.every(([, o]) => o.signal?.aborted)).toBe(true);
+});
+
+it("批量响应损坏时单图回退，重新加载绕过批次", async () => {
+  const request = respond();
+  request.mockResolvedValueOnce(
+    new Response(new Uint8Array([0, 0, 0, 1, 1]), {
+      headers: { "content-type": "application/octet-stream" },
+    }),
+  );
+  const pool = new ReadingImages();
+  const group = { versions: "a,b", index: 0 };
+  for (const reload of [false, true]) {
+    const a = pool.acquire("a", "auto", reload, group);
+    expect(await (await a.blob).text()).toBe("a");
+    await a.ready;
+    a.release(true);
+  }
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+it("批次不可用时单图回退和解码重试仍受四个并发槽限制", async () => {
+  const pending: Array<() => void> = [];
+  let peak = 0,
+    batches = 0;
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.includes("/assets/thumbnails?")) {
+      batches++;
+      return new Response(null, { status: 404 });
+    }
+    await new Promise<void>((resolve) => {
+      pending.push(resolve);
+      peak = Math.max(peak, pending.length);
+    });
+    return new Response(url, { headers: { "content-type": "image/webp" } });
+  });
+  const pool = new ReadingImages();
+  const leases = Array.from({ length: 16 }, (_, i) =>
+    pool.acquire(String(i), "auto", false, {
+      versions: [0, 1, 2, 3].map((n) => String(i - (i % 4) + n)).join(","),
+      index: i % 4,
+    }),
+  );
+  await vi.waitFor(() => expect(pending).toHaveLength(4));
+  const retry = pool.acquire("retry", "auto", true, {
+    versions: "retry,b",
+    index: 0,
+  });
+  expect(batches).toBe(4);
+  for (let left = 17; left > 0; left -= 4) {
+    await vi.waitFor(() => expect(pending).toHaveLength(Math.min(left, 4)));
+    pending.splice(0).forEach((done) => done());
+  }
+  await Promise.all([...leases, retry].map((l) => l.ready));
+  expect(peak).toBe(4);
+  pool.clear();
+});

@@ -1,5 +1,5 @@
 import {
-  getCollection,
+  ApiError,
   listCreators,
   getGallery,
   type Creator,
@@ -11,6 +11,7 @@ import { useReadingPosition } from "../../composables/useReadingPosition";
 import { useGalleryRoute, type Mode } from "./useGalleryRoute";
 import { useFilters } from "./useFilters";
 import { useShared } from "./useShared";
+import { collectionWindow, type Direction } from "./collectionWindow";
 import { loadThrough } from "./pagination";
 export function useGallery(
   user: string,
@@ -58,61 +59,129 @@ export function useGallery(
     () => displayed.value.length,
   );
   let seq = 0;
-  async function detail() {
-    let grant: string | null = null;
-    if (mode.value === "shared") {
-      grant = await sharedAccess(cid.value);
-      if (!grant) throw Error("此共享已不可用");
-    }
-    const d = await getCollection({
-      id: cid.value,
-      query: { grant: grant ?? undefined },
-    });
-    const { items, ...summary } = d;
-    const card: Card = {
-      ...summary,
-      kind: "collection",
-      grant,
-      count: d.items.length,
-      width: null,
-      height: null,
-      thumbnail: null,
-      duration: null,
-    };
-    return { card, items };
+  const windowed = collectionWindow();
+  const start = ref(0),
+    previous = ref<string | null>(null);
+  function clearAlbum() {
+    windowed.clear();
+    previous.value = null;
+    start.value = 0;
+    album.value = undefined;
+    displayed.value = [];
+    cursor.value = null;
   }
-  async function load(append = false, keep = false) {
-    if ((append && (!cursor.value || loading.value)) || (keep && loading.value))
+  async function load(
+    action: Direction | "open" | "first" | "refresh" = "open",
+  ) {
+    const keep = action === "refresh";
+    const first = action === "first";
+    const append = action === "previous" || action === "next";
+    if ((append || keep) && loading.value) return;
+    if (
+      append &&
+      (error.value || !(action === "previous" ? previous.value : cursor.value))
+    )
       return;
     const ticket = ++seq;
     const reset = !keep && !append;
     const prev = reset ? position.begin() : undefined;
     if (reset) {
       cancelSearch();
-      album.value = undefined;
-      displayed.value = [];
-      cursor.value = null;
+      clearAlbum();
       tags.value = [];
       creators.value = [];
     }
-    if (!keep) loading.value = true;
+    if (!keep || cid.value) loading.value = true;
     error.value = "";
     try {
       if (reset) await readSearch(() => ticket === seq);
       if (ticket !== seq) return;
       if (cid.value) {
-        const result = await detail();
+        let direction: Direction | undefined = append ? action : undefined;
+        const shared = mode.value === "shared";
+        let grant = album.value?.grant ?? null;
+        if (shared && !append) grant = await sharedAccess(cid.value);
         if (ticket !== seq) return;
-        if (reset && !result.card.grant && (!prev?.y || prev.anchor)) {
-          preload(
-            result.items,
-            typeof route.query.media === "string"
-              ? route.query.media
-              : prev?.anchor,
-          );
+        if (shared && !grant) throw Error("此共享已不可用");
+        const media =
+          typeof route.query.media === "string" ? route.query.media : undefined;
+        let saved = keep ? position.snapshot(start.value > 0) : prev;
+        let target = first ? undefined : (media ?? saved?.anchor);
+        let result;
+        try {
+          result = await windowed.read(cid.value, grant, direction, target);
+        } catch (e) {
+          if (
+            ticket !== seq ||
+            !direction ||
+            !(e instanceof ApiError) ||
+            e.status !== 409
+          )
+            throw e;
+          // Membership or sort changed. Never mix pages from different revisions.
+          direction = undefined;
+          saved = position.snapshot(true);
+          target = media ?? saved.anchor;
+          result = await windowed.read(cid.value, grant, undefined, target);
         }
-        album.value = result.card;
+        if (ticket !== seq) return;
+        // The shared refresh timer or a 409 recovery can finish several
+        // screens behind a reader. Re-seek once around the live position.
+        if (!direction && (keep || append) && !media && !route.query.media) {
+          const current = position.snapshot(start.value > 0);
+          if (
+            current.anchor &&
+            current.anchor !== target &&
+            !result.items.some((c) => c.id === current.anchor)
+          ) {
+            target = current.anchor;
+            result = await windowed.read(cid.value, grant, undefined, target);
+            if (ticket !== seq) return;
+          }
+          saved = position.snapshot(start.value > 0);
+          if (
+            saved.anchor &&
+            saved.anchor !== target &&
+            !result.items.some((c) => c.id === saved?.anchor)
+          )
+            return;
+        }
+        const shifted = result.start !== start.value;
+        if (direction && shifted) saved = position.snapshot(true);
+        // A slow prefetch can finish after a change of direction or a swipe.
+        // Do not evict the item the user is currently looking at.
+        if (direction) {
+          const current =
+            viewing.value != null
+              ? displayed.value[viewing.value]?.id
+              : (saved?.anchor ?? position.snapshot(true).anchor);
+          if (current && !result.items.some((c) => c.id === current)) return;
+        }
+        result.apply();
+        if (!direction && !grant && (!saved?.y || target))
+          preload(result.items, target);
+        if (result.album) album.value = result.album;
+        start.value = result.start;
         displayed.value = result.items;
+        previous.value = result.previous;
+        cursor.value = result.next;
+        if (!direction || shifted) {
+          if (
+            saved?.anchor &&
+            !result.items.some((c) => c.id === saved?.anchor)
+          )
+            saved = undefined;
+          if (!saved && target && result.items.some((c) => c.id === target))
+            saved = {
+              page: page.value,
+              y: 0,
+              count: 0,
+              anchor: target,
+              offset: 0.5,
+            };
+          if (first || (!saved && !direction)) window.scrollTo(0, 0);
+          await position.restore(saved, () => ticket === seq);
+        }
       } else {
         if (mode.value === "creators" && !append) {
           const result = await listCreators();
@@ -154,22 +223,36 @@ export function useGallery(
           tags.value = data.tags;
         }
       }
-      if (reset) await position.restore(prev, () => ticket === seq);
+      if (reset && !cid.value)
+        await position.restore(prev, () => ticket === seq);
     } catch (e) {
       if (ticket === seq) {
         error.value = message(e);
+        // Preserve the reading position across a transient network error.
+        if (
+          (append || keep) &&
+          cid.value &&
+          e instanceof TypeError &&
+          mode.value !== "shared"
+        )
+          return;
         cursor.value = null;
         if (mode.value === "shared" || cid.value) {
-          album.value = undefined;
-          displayed.value = [];
+          clearAlbum();
         }
       }
     } finally {
       if (ticket === seq) loading.value = false;
     }
   }
+  function top() {
+    if (cid.value && start.value) {
+      position.top();
+      void load("first");
+    } else position.top();
+  }
   function refresh() {
-    void load(false, true);
+    void load("refresh");
   }
   function navigate(next: Mode) {
     const path = {
@@ -225,14 +308,28 @@ export function useGallery(
   }
   // 通过链接直接进入分页末尾时，也要提前准备下一页。
   watch([viewing, loading], ([index, pending]) => {
-    if (
-      index != null &&
-      !pending &&
-      cursor.value &&
-      index >= displayed.value.length - 3
-    )
-      void load(true);
+    if (pending || index == null) return;
+    if (previous.value && index < 3) void load("previous");
+    else if (cursor.value && index >= displayed.value.length - 3)
+      void load("next");
   });
+  watch(
+    () => route.query.media,
+    (id, prior) => {
+      if (!cid.value || loading.value) return;
+      if (typeof id === "string" && viewing.value == null) refresh();
+      // The viewer may have advanced far enough to evict the originating page.
+      const saved = history.state?.reading;
+      if (
+        prior &&
+        !id &&
+        saved?.page === page.value &&
+        saved.anchor &&
+        !displayed.value.some((c) => c.id === saved.anchor)
+      )
+        void load();
+    },
+  );
   watch(page, () => void load(), { immediate: true });
   watch(mode, checkShared, { immediate: true });
   window.addEventListener("focus", checkShared);
@@ -242,6 +339,7 @@ export function useGallery(
   onBeforeUnmount(() => {
     window.removeEventListener("focus", checkShared);
     seq++;
+    windowed.clear();
     cancelSearch();
     clearInterval(timer);
   });
@@ -249,7 +347,10 @@ export function useGallery(
     mode,
     hasShared,
     checkShared,
-    top: position.top,
+    top,
+    start,
+    previous,
+    restoring: position.restoring,
     moving: position.moving,
     creator,
     matches,

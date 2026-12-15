@@ -2,7 +2,7 @@ use crate::state::Tx;
 #[cfg(test)]
 use sqlx::{Row, SqlitePool};
 
-pub(crate) const SCHEMA: i64 = 11;
+pub(crate) const SCHEMA: i64 = 13;
 pub(crate) async fn migrate(
     tx: &mut Tx<'_>,
 ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -28,6 +28,8 @@ pub(crate) async fn migrate_to(
         include_str!("../../migrations/009_processing.sql"),
         include_str!("../../migrations/010_downloads.sql"),
         include_str!("../../migrations/011_skin_tone.sql"),
+        include_str!("../../migrations/012_gallery_indexes.sql"),
+        include_str!("../../migrations/013_collection_pages.sql"),
     ];
     if !(0..=SCHEMA).contains(&target) || !(0..=target).contains(&version) {
         return Err("数据库版本较新".into());
@@ -168,5 +170,147 @@ async fn single_file_precedence_and_pending_sources() {
             .await
             .unwrap(),
         12
+    );
+}
+
+#[tokio::test]
+async fn native_startup_migrates_v8_once_and_rolls_back_on_failure() {
+    use crate::{backup::Control, bootstrap::open_library};
+    use sqlx::sqlite::SqliteConnectOptions;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().to_path_buf();
+    let control = Control::init(root.clone(), root.join("objects"), Default::default())
+        .await
+        .unwrap();
+    let pool = SqlitePool::connect_with(
+        SqliteConnectOptions::new()
+            .filename(root.join("library.sqlite"))
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    migrate_to(&mut tx, 8).await.unwrap();
+    sqlx::raw_sql(
+        "
+        INSERT INTO settings(id,encrypted) VALUES(1,0);
+        INSERT INTO users(id,username,hash,admin,first_login) VALUES('u','owner','',1,0);
+        INSERT INTO collections(id,owner,title,created) VALUES('c','u','before upgrade',42);
+        CREATE INDEX tags_by_name ON tags(name);
+    ",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    // A conflicting index simulates a failure after v9 through v11 have run.
+    assert!(open_library(control.clone(), false).await.is_err());
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("PRAGMA user_version")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        8
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM sqlite_schema WHERE name IN ('zip_downloads','collection_manual')"
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        0
+    );
+    sqlx::query("DROP INDEX tags_by_name")
+        .execute(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+    for _ in 0..2 {
+        let app = open_library(control.clone(), false).await.unwrap();
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("PRAGMA user_version")
+                .fetch_one(&app.db)
+                .await
+                .unwrap(),
+            SCHEMA
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, String>(
+                "SELECT title FROM collections INDEXED BY owner_collections WHERE owner='u'"
+            )
+            .fetch_one(&app.db)
+            .await
+            .unwrap(),
+            "before upgrade"
+        );
+        app.db.close().await;
+    }
+}
+
+#[tokio::test]
+async fn collection_pages_upgrade_classifies_members_and_seeks_fallback_cover() {
+    let db = SqlitePool::connect("sqlite::memory:").await.unwrap();
+    let mut tx = db.begin().await.unwrap();
+    migrate_to(&mut tx, 12).await.unwrap();
+    sqlx::raw_sql("
+        INSERT INTO users(id,username,hash,admin,first_login) VALUES('u','owner','',1,0);
+        INSERT INTO imports(id,owner,request,created) VALUES('b','u','r',0);
+        INSERT INTO collections(id,owner,title,created) VALUES('c','u','album',1);
+        INSERT INTO assets(id,owner,batch,name,title,kind,grouping,position,created,visible)
+        SELECT value,'u','b',value,value,CASE WHEN key=2 THEN 'video' ELSE 'image' END,'',key,1,key>0
+        FROM json_each('[\"pending\",\"picture\",\"clip\"]');
+        INSERT INTO collection_items(collection,asset,position,original_position)
+          SELECT 'c',id,position,position FROM assets;
+        INSERT INTO variants(id,asset,purpose,mime,size,verified)
+          VALUES('v','clip','thumb','image/webp',100,1);
+    ").execute(&mut *tx).await.unwrap();
+    migrate(&mut tx).await.unwrap();
+    let classes = "SELECT media_class FROM collection_items ORDER BY original_position";
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(classes)
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap(),
+        [-1, 0, 1]
+    );
+    let cover = "SELECT effective FROM collection_cards WHERE id='c'";
+    assert_eq!(
+        sqlx::query_scalar::<_, String>(cover)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap(),
+        "clip"
+    );
+    sqlx::raw_sql(
+        "UPDATE assets SET visible=1 WHERE id='pending';
+                   UPDATE assets SET visible=0 WHERE id='clip';",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(classes)
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap(),
+        [0, 0, -1]
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, String>(cover)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap(),
+        "pending"
+    );
+    let plan =
+        sqlx::query("EXPLAIN QUERY PLAN SELECT effective FROM collection_cards WHERE id='c'")
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+    assert!(
+        plan.iter()
+            .all(|r| !r.get::<&str, _>("detail").contains("TEMP B-TREE"))
     );
 }

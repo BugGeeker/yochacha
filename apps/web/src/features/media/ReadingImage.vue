@@ -2,11 +2,13 @@
 import { watch, ref } from "vue";
 import { animated, vToneImage } from "./toneImage";
 import type { SkinTone } from "../../skinTone";
+import type { ThumbnailGroup } from "./thumbnailQueue";
 import { useReadingImage } from "./useReadingImage";
 const props = defineProps<{
   src: string;
   retries?: number;
   direct?: boolean;
+  group?: ThumbnailGroup;
   tone?: SkinTone;
   // Direct streams have no cached bytes to inspect for an animation header.
   originalFormat?: string | null;
@@ -17,6 +19,7 @@ const { url, failed, blob } = useReadingImage(
   () => props.direct,
   () => emit("error"),
   props.retries,
+  () => props.group,
 );
 const staticImage = ref(false);
 watch(

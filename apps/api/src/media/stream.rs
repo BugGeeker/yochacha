@@ -1,6 +1,5 @@
 use super::access::{access, allowed};
 use crate::auth::User;
-use crate::gallery::Scope;
 use crate::http::error::Result;
 use crate::http::range as range_headers;
 use crate::objects::file_key;
@@ -19,6 +18,12 @@ use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
 };
+#[derive(serde::Deserialize)]
+pub(super) struct VariantQuery {
+    grant: Option<String>,
+    reading: Option<u32>,
+}
+
 type Readers = Arc<Mutex<HashMap<String, usize>>>;
 pub(super) struct Lease(Readers, String);
 impl Lease {
@@ -48,6 +53,7 @@ impl Drop for Lease {
         ("id" = String, Path),
         ("version" = String, Path),
         ("grant" = Option<String>, Query),
+        ("reading" = Option<u32>, Query, description = "Use 960 for an optional reading preview on full GET requests. Falls back to the main file."),
         ("Range" = Option<String>, Header)
     ),
     responses(
@@ -68,7 +74,7 @@ pub(super) async fn download(
     State(app): State<App>,
     u: User,
     Path((a, v)): Path<(String, String)>,
-    Query(q): Query<Scope>,
+    Query(q): Query<VariantQuery>,
     method: Method,
     h: HeaderMap,
 ) -> Result<Response> {
@@ -76,7 +82,54 @@ pub(super) async fn download(
     let k = access(&app, &u, &a, q.grant.as_deref()).await?;
     let lease = Lease::acquire(&app.readers, &v);
     let r=sqlx::query("SELECT mime,size,wrapped,purpose,(SELECT digest FROM integrity WHERE id=variants.id) digest FROM variants WHERE id=? AND asset=? AND verified=1 AND purpose IN ('main','thumb')").bind(&v).bind(&a).fetch_one(&app.db).await?;
+    // Only whole-image reads opt in. Playback, ZIP and range downloads
+    // keep their original length, version, MIME type and byte offsets.
+    let reading = q.reading == Some(960)
+        && method == Method::GET
+        && !h.contains_key(header::RANGE)
+        && r.get::<&str, _>("purpose") == "main"
+        && r.get::<&str, _>("mime").starts_with("image/");
+    let cached = if reading {
+        sqlx::query(
+            "SELECT v.id,v.size,v.wrapped,i.digest FROM variants v
+            LEFT JOIN integrity i ON i.id=v.id
+            WHERE v.asset=? AND v.purpose='reader960' AND v.verified=1 AND v.mime='image/webp'",
+        )
+        .bind(&a)
+        .fetch_optional(&app.db)
+        .await?
+    } else {
+        None
+    };
+    let cached_lease = cached
+        .as_ref()
+        .map(|entry| Lease::acquire(&app.readers, entry.get("id")));
     drop(gate);
+    app.media_activity.record(1);
+    if let Some(entry) = &cached {
+        let id: &str = entry.get("id");
+        let size = entry.get::<i64, _>("size") as u64;
+        if let Some(digest) = entry.get::<Option<&[u8]>, _>("digest")
+            && let Ok(key) = file_key(&a, id, k.as_ref(), entry.get("wrapped"))
+            && let Ok(data) =
+                crate::objects::read_preview(&app, &u, id, key, size, Some(digest)).await
+        {
+            allowed(&app, &u, &a, q.grant.as_deref()).await?;
+            if app.backup.paused() {
+                return Err(crate::http::error::missing());
+            }
+            return Ok(Response::builder()
+                .header(header::CONTENT_TYPE, "image/webp")
+                .header(header::CONTENT_LENGTH, data.len())
+                .body(Body::from(data))
+                .unwrap());
+        }
+        u.check()?;
+    }
+    drop(cached_lease);
+    if reading && q.grant.is_none() && r.get::<&str, _>("mime") == "image/jpeg" {
+        crate::jobs::fill_reading(&app, &u, &a, &v, k.clone(), cached.map(|row| row.get("id")));
+    }
     let length = r.get::<i64, _>("size") as u64;
     let fk = file_key(&a, &v, k.as_ref(), r.get("wrapped"))?;
     // Only immutable, owner-only previews may be revalidated. Never bypass

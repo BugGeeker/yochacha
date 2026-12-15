@@ -40,11 +40,13 @@ function group(id, path) {
       "getFilter",
       "getGallery",
       "getCollection",
+      "getCollectionPage",
       "listCreators",
     ].includes(id)
   )
     return "gallery";
-  if (["variant", "playback", "mediaTickets"].includes(id)) return "media";
+  if (["variant", "playback", "mediaTickets", "thumbnailBatch"].includes(id))
+    return "media";
   if (
     path.startsWith("/api/admin/backup") ||
     path.startsWith("/api/admin/restores") ||
