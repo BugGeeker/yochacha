@@ -1092,7 +1092,7 @@ export interface components {
         };
         Begin: {
             items: components["schemas"]["Item"][];
-            processing?: null | components["schemas"]["Processing"];
+            processing?: components["schemas"]["Processing"] | null;
             request: string;
         };
         Card: {
@@ -1182,7 +1182,7 @@ export interface components {
             /** Format: int64 */
             hours: number;
             locale?: string | null;
-            performance?: null | components["schemas"]["Performance"];
+            performance?: components["schemas"]["Performance"] | null;
             videoPosition?: string | null;
             /** Format: int64 */
             workers?: number | null;
@@ -1334,7 +1334,7 @@ export interface components {
             total: number;
         };
         Jobs: {
-            activity?: null | components["schemas"]["Activity"];
+            activity?: components["schemas"]["Activity"] | null;
             covers: components["schemas"]["CoverStatus"];
             groups: components["schemas"]["BatchSummary"][];
             /** Format: int64 */
@@ -1470,8 +1470,8 @@ export interface components {
             source: string;
         };
         Processing: {
-            image?: null | components["schemas"]["ImageSettings"];
-            video?: null | components["schemas"]["VideoSettings"];
+            image?: components["schemas"]["ImageSettings"] | null;
+            video?: components["schemas"]["VideoSettings"] | null;
         };
         /** @enum {string} */
         Provider: "hmac" | "cloudflare" | "cloudfront" | "aliyun" | "tencent";
@@ -1556,13 +1556,13 @@ export interface components {
             maintenance?: boolean;
             missingTools?: string[] | null;
             parallelism?: number | null;
-            performance?: null | components["schemas"]["Performance"];
-            processing?: null | components["schemas"]["Processing"];
+            performance?: components["schemas"]["Performance"] | null;
+            processing?: components["schemas"]["Processing"] | null;
             resetFailed?: boolean | null;
-            restore?: null | components["schemas"]["Task"];
+            restore?: components["schemas"]["Task"] | null;
             setup: boolean;
             siteLocale?: string | null;
-            user: null | components["schemas"]["Account"];
+            user: components["schemas"]["Account"] | null;
             version?: string;
             videoPosition?: components["schemas"]["VideoPosition"];
             /** Format: int64 */
@@ -1610,7 +1610,7 @@ export interface components {
         };
         TicketResult: {
             direct: boolean;
-            ticket?: null | components["schemas"]["MediaTicket"];
+            ticket?: components["schemas"]["MediaTicket"] | null;
         };
         Tickets: {
             items: components["schemas"]["TicketResult"][];
@@ -1658,7 +1658,7 @@ export interface components {
         VideoPosition: "first" | "last";
         VideoSettings: {
             format: components["schemas"]["VideoFormat"];
-            quality?: null | components["schemas"]["Quality"];
+            quality?: components["schemas"]["Quality"] | null;
             /** Format: int32 */
             resolution?: number | null;
         };
@@ -3232,7 +3232,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": null | components["schemas"]["Search"];
+                    "application/json": components["schemas"]["Search"] | null;
                 };
             };
             400: components["responses"]["Error"];

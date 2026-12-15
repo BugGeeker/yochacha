@@ -18,7 +18,7 @@ zeroize.workspace=true
 tracing.workspace=true
 tracing-subscriber={version="0.3",features=["env-filter"]}
 axum={version="0.8",features=["macros"]}
-sqlx={version="0.8",default-features=false,features=["derive","sqlite","runtime-tokio"]}
+sqlx={version="0.9.1",default-features=false,features=["derive","sqlite-bundled","sqlite-unlock-notify","runtime-tokio"]}
 sha2="0.10"
 crc32fast="1"
 percent-encoding="2"
@@ -26,10 +26,10 @@ tower-http={version="0.6", features=["fs","set-header","limit"]}
 futures-util="0.3"
 async-stream="0.3"
 tower={version="0.5",features=["util"]}
-rustix={version="1",features=["fs"]}
+rustix={version="1",features=["fs","process"]}
 tempfile="3"
-utoipa = "=5.5.0"
-utoipa-axum = "=0.2.0"
+utoipa = "=6.0.0"
+utoipa-axum = "=0.3.0"
 hmac="0.12"
 subtle="2"
 md-5="0.10"

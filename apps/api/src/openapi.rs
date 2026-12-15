@@ -66,6 +66,10 @@ pub(crate) fn document() -> Value {
                 describe_bytes(body);
             }
             for response in op["responses"].as_object_mut().unwrap().values_mut() {
+                // OpenAPI 3.1 要求内联响应包含 description，utoipa 6 会省略空值。
+                if response.get("$ref").is_none() && response.get("description").is_none() {
+                    response["description"] = json!("");
+                }
                 describe_bytes(response);
             }
             let id = op["operationId"].as_str().unwrap().to_owned();

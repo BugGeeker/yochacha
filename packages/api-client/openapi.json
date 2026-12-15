@@ -201,10 +201,10 @@
           "processing": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/Processing"
               },
               {
-                "$ref": "#/components/schemas/Processing"
+                "type": "null"
               }
             ]
           },
@@ -607,10 +607,10 @@
           "performance": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/Performance"
               },
               {
-                "$ref": "#/components/schemas/Performance"
+                "type": "null"
               }
             ]
           },
@@ -1198,10 +1198,10 @@
           "activity": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/Activity"
               },
               {
-                "$ref": "#/components/schemas/Activity"
+                "type": "null"
               }
             ]
           },
@@ -1696,20 +1696,20 @@
           "image": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/ImageSettings"
               },
               {
-                "$ref": "#/components/schemas/ImageSettings"
+                "type": "null"
               }
             ]
           },
           "video": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/VideoSettings"
               },
               {
-                "$ref": "#/components/schemas/VideoSettings"
+                "type": "null"
               }
             ]
           }
@@ -2069,20 +2069,20 @@
           "performance": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/Performance"
               },
               {
-                "$ref": "#/components/schemas/Performance"
+                "type": "null"
               }
             ]
           },
           "processing": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/Processing"
               },
               {
-                "$ref": "#/components/schemas/Processing"
+                "type": "null"
               }
             ]
           },
@@ -2095,10 +2095,10 @@
           "restore": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/Task"
               },
               {
-                "$ref": "#/components/schemas/Task"
+                "type": "null"
               }
             ]
           },
@@ -2114,10 +2114,10 @@
           "user": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/Account"
               },
               {
-                "$ref": "#/components/schemas/Account"
+                "type": "null"
               }
             ]
           },
@@ -2311,10 +2311,10 @@
           "ticket": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/MediaTicket"
               },
               {
-                "$ref": "#/components/schemas/MediaTicket"
+                "type": "null"
               }
             ]
           }
@@ -2507,10 +2507,10 @@
           "quality": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/Quality"
               },
               {
-                "$ref": "#/components/schemas/Quality"
+                "type": "null"
               }
             ]
           },
@@ -5762,10 +5762,10 @@
                 "schema": {
                   "oneOf": [
                     {
-                      "type": "null"
+                      "$ref": "#/components/schemas/Search"
                     },
                     {
-                      "$ref": "#/components/schemas/Search"
+                      "type": "null"
                     }
                   ]
                 }

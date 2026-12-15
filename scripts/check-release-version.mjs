@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 const read = (path) => readFileSync(path, "utf8");
@@ -13,9 +14,19 @@ if (api !== version) {
   );
   process.exitCode = 1;
 }
+// 本地补丁也没有 source，只有工作区成员跟随产品版本。
+const { packages } = JSON.parse(
+  execFileSync(
+    "cargo",
+    ["metadata", "--format-version", "1", "--no-deps", "--offline", "--locked"],
+    { encoding: "utf8" },
+  ),
+);
+const workspace = new Set(packages.map((pkg) => pkg.name));
 for (const block of read("Cargo.lock").split("[[package]]").slice(1)) {
   if (/^source = /m.test(block)) continue;
   const name = block.match(/^name = "([^"]+)"/m)?.[1];
+  if (!workspace.delete(name)) continue;
   const locked = block.match(/^version = "([^"]+)"/m)?.[1];
   if (locked !== version) {
     console.error(
@@ -23,4 +34,9 @@ for (const block of read("Cargo.lock").split("[[package]]").slice(1)) {
     );
     process.exitCode = 1;
   }
+}
+if (workspace.size) {
+  throw Error(
+    "Missing workspace packages in Cargo.lock: " + [...workspace].join(", "),
+  );
 }

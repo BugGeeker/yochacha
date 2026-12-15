@@ -2,6 +2,10 @@
 members = ["apps/api","crates/*"]
 resolver = "3"
 
+# ravif 要求 rav1e >= 0.8.1，上游迁移到 pastey 的提交仍标记为 0.8.0。
+[patch.crates-io]
+rav1e = { path = "crates/media/compat/rav1e" }
+
 [workspace.package]
 version = "0.1.7"
 edition = "2024"

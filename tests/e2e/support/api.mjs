@@ -103,7 +103,8 @@ export function client(base) {
       throw Error(
         method + " " + path + " expected " + expect + " got " + r.status,
       );
-    if (r.headers.get("content-type")?.includes("json")) return r.json();
+    if (method !== "HEAD" && r.headers.get("content-type")?.includes("json"))
+      return r.json();
     return Buffer.from(await r.arrayBuffer());
   };
 }

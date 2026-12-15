@@ -178,7 +178,11 @@ try {
     (await a("jobs")).items.find((x) => x.id === waiting).state,
     "waiting",
   );
-  await a("job-batches/" + unfinished.batch + "/reauthorize", {});
+  const reauthorize = "job-batches/" + unfinished.batch + "/reauthorize";
+  assert.equal((await b("jobs?batch=" + unfinished.batch)).total, 0);
+  await b(reauthorize, {}, "POST", 409);
+  await b("jobs/" + waiting + "/retry", {}, "POST", 404);
+  await a(reauthorize, {});
   await s.restart();
   await b("sessions", loginB);
   await b(path + "/playback" + grant2);

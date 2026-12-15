@@ -31,7 +31,7 @@ pub(crate) async fn migrate_to(
     if !(0..=SCHEMA).contains(&target) || !(0..=target).contains(&version) {
         return Err("数据库版本较新".into());
     }
-    for sql in &migrations[version as usize..target as usize] {
+    for &sql in &migrations[version as usize..target as usize] {
         sqlx::raw_sql(sql).execute(&mut **tx).await?;
     }
     Ok(())

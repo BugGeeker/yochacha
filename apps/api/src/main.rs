@@ -19,6 +19,15 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
         println!("{}", serde_json::to_string_pretty(&openapi::document())?);
         return Ok(());
     }
+    // Protect new databases, WAL files and restored libraries even when the
+    // binary is started directly. Keep stricter caller settings, before Tokio.
+    #[cfg(unix)]
+    {
+        use rustix::{fs::Mode, process::umask};
+        let private = Mode::RWXG | Mode::RWXO;
+        let inherited = umask(private);
+        umask(inherited | private);
+    }
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     tune_allocator();
     tokio::runtime::Runtime::new()?.block_on(bootstrap::run())

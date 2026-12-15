@@ -1,0 +1,13 @@
+[package]
+name = "rav1e"
+version = "0.8.1+pastey"
+edition = "2024"
+publish = false
+
+[dependencies]
+upstream = { package = "rav1e", git = "https://github.com/xiph/rav1e.git", rev = "c247d53ae43dd1312dbd90117c45e4c0ee6b06ce", default-features = false }
+
+[features]
+asm = ["upstream/asm"]
+threading = ["upstream/threading"]
+wasm = ["upstream/wasm"]

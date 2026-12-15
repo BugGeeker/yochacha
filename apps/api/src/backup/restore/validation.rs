@@ -90,8 +90,69 @@ async fn check_database(
         tx.commit().await?;
         check_schema(db, SCHEMA).await?;
     }
+    check_ownership(db).await?;
     sqlx::raw_sql("DELETE FROM zip_downloads; DELETE FROM staging; UPDATE imports SET expires=0 WHERE state='committed'; UPDATE jobs SET state='waiting' WHERE state IN ('pending','running');").execute(db).await?;
     Ok(())
+}
+
+// Foreign keys ensure both records exist. Import and gallery queries also rely
+// on their owners matching. Only explicit shares may cross account boundaries.
+async fn check_ownership<'a>(db: impl sqlx::SqliteExecutor<'a>) -> Result<()> {
+    let inconsistent: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM assets a JOIN imports i ON i.id=a.batch WHERE i.owner<>a.owner
+        ) OR EXISTS(
+            SELECT 1 FROM collection_items i JOIN assets a ON a.id=i.asset
+            JOIN collections c ON c.id=i.collection WHERE c.owner<>a.owner
+        ) OR EXISTS(
+            SELECT 1 FROM collections c JOIN assets a ON a.id=c.cover WHERE c.owner<>a.owner
+        ) OR EXISTS(
+            SELECT 1 FROM collections c JOIN creators p ON p.id=c.creator WHERE c.owner<>p.owner
+        )",
+    )
+    .fetch_one(db)
+    .await?;
+    if inconsistent {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn restore_allows_shares_but_rejects_cross_account_ownership() {
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    migrate(&mut tx).await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO users(id,username,hash,admin,first_login) VALUES('a','a','',1,0),('b','b','',0,0);
+         INSERT INTO imports(id,owner,request,created) VALUES('batch','a','r',0);
+         INSERT INTO assets(id,owner,batch,name,title,kind,grouping,position,created)
+            VALUES('pic','a','batch','x','x','image','',0,0);
+         INSERT INTO creators(id,owner,name) VALUES('author','b','x');
+         INSERT INTO collections(id,owner,title,created) VALUES('album','b','x',0);
+         INSERT INTO shares(id,collection,recipient) VALUES('grant','album','a');",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    check_ownership(&pool).await.unwrap();
+    for statement in [
+        "UPDATE imports SET owner='b'",
+        "INSERT INTO collection_items(collection,asset,position) VALUES('album','pic',0)",
+        "UPDATE collections SET cover='pic'",
+        "UPDATE creators SET owner='a'; UPDATE collections SET creator='author'",
+    ] {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::raw_sql(statement).execute(&mut *tx).await.unwrap();
+        let err = check_ownership(&mut *tx).await.unwrap_err();
+        assert_eq!(err.0, invalid().0, "{statement}");
+        tx.rollback().await.unwrap();
+    }
 }
 
 async fn check_schema(db: &SqlitePool, version: i64) -> Result<()> {

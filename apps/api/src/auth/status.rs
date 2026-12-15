@@ -124,13 +124,13 @@ pub(super) async fn status(State(app): State<App>, h: HeaderMap) -> Result<Json<
     } else {
         None
     };
-    let processing = match &current {
-        Some(u) if u.step == Step::Ready => Some(Processing::profile(&app.db, &u.id).await?),
+    let ready = current.as_ref().filter(|u| u.step == Step::Ready);
+    let processing = match ready {
+        Some(u) => Some(Processing::profile(&app.db, &u.id).await?),
         _ => None,
     };
-    let admin = current
-        .as_ref()
-        .is_some_and(|u| u.admin && u.step == Step::Ready);
+    let admin = ready.is_some_and(|u| u.admin);
+    let member = ready.is_some();
     Ok(Json(Status {
         performance: admin.then(|| row.get("performance")),
         workers: admin.then(|| row.get("workers")),
@@ -139,14 +139,15 @@ pub(super) async fn status(State(app): State<App>, h: HeaderMap) -> Result<Json<
         processing,
         locale,
         site_locale: Some(row.get("locale")),
-        cdn_revision: app.cdn.worker_revision(),
-        cdn: (app.cdn.enabled() && row.get::<bool, _>("encrypted")).then(|| app.cdn.fallback()),
+        cdn_revision: ready.and_then(|_| app.cdn.worker_revision()),
+        cdn: (member && app.cdn.enabled() && row.get::<bool, _>("encrypted"))
+            .then(|| app.cdn.fallback()),
         user: current.map(|u| u.describe()),
         encrypted: Some(row.get("encrypted")),
-        fixed: Some(row.get("fixed")),
-        hours: Some(row.get("hours")),
-        video_position: Some(row.get("video_position")),
-        backup_retention_days: Some(row.get("backup_retention_days")),
+        fixed: admin.then(|| row.get("fixed")),
+        hours: member.then(|| row.get("hours")),
+        video_position: member.then(|| row.get("video_position")),
+        backup_retention_days: admin.then(|| row.get("backup_retention_days")),
         ..Default::default()
     }))
 }

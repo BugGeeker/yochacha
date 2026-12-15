@@ -148,8 +148,8 @@ pub(super) async fn list(
     } else {
         "?2 IS NULL"
     };
-    let (total, notices): (i64, i64) = sqlx::query_as(&format!(
-        "SELECT count(*),count(j.notice) FROM jobs j JOIN assets a ON j.asset=a.id WHERE a.owner=?1 AND {scope}"))
+    let (total, notices): (i64, i64) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT count(*),count(j.notice) FROM jobs j JOIN assets a ON j.asset=a.id WHERE a.owner=?1 AND {scope}")))
         .bind(&u.id).bind(&filter.batch).fetch_one(&mut *tx).await?;
     let priority = if filter.batch.is_some() {
         "CASE WHEN j.state IN ('failed','waiting') THEN 0 WHEN j.state='running' THEN 1 ELSE 2 END"
@@ -161,7 +161,7 @@ pub(super) async fn list(
     } else {
         "priority,j.updated DESC,j.rowid DESC"
     };
-    let rows=sqlx::query(&format!("WITH page AS (
+    let rows=sqlx::query(sqlx::AssertSqlSafe(format!("WITH page AS (
         SELECT a.id,a.title,a.batch,i.expires,j.state,j.progress,j.error,j.attempt,a.original_size,
                j.notice,j.updated,j.rowid seq,{priority} priority
         FROM jobs j JOIN assets a ON j.asset=a.id JOIN imports i ON a.batch=i.id
@@ -171,7 +171,7 @@ pub(super) async fn list(
     SELECT page.*,
         (SELECT coalesce(sum(size),0) FROM variants WHERE asset=page.id AND purpose IN ('main','thumb','source')) total,
         (SELECT mime FROM variants WHERE asset=page.id AND purpose='main' AND verified=1) mime
-    FROM page ORDER BY priority,updated DESC,seq DESC"))
+    FROM page ORDER BY priority,updated DESC,seq DESC")))
         .bind(&u.id).bind(&filter.batch).bind(filter.notices).bind(limit).bind(filter.offset).fetch_all(&mut *tx).await?;
     tx.commit().await?;
 
