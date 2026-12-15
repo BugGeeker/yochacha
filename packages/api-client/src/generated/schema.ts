@@ -1010,7 +1010,9 @@ export interface components {
             cloudfront_id?: string | null;
             config: components["schemas"]["Distribution"];
             configured: boolean;
+            editable: boolean;
             invalid: boolean;
+            managed: boolean;
             origin_key?: string | null;
             revision: string;
             signing_key?: string | null;
@@ -1338,6 +1340,7 @@ export interface components {
             /** Format: int64 */
             backupRetentionDays?: number;
             cdn?: boolean | null;
+            cdnRevision?: string | null;
             encrypted?: boolean;
             fixed?: boolean;
             /** Format: int64 */

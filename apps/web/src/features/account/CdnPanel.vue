@@ -22,6 +22,13 @@ const flags = [
   ["fallback", "网络故障时允许主站直连"],
 ] as const;
 const gallery = location.origin;
+const insecure = !window.isSecureContext;
+function address(value: string) {
+  const normalized = value.trim().toLowerCase().replace(/\/$/, "");
+  return normalized && !normalized.includes("://")
+    ? "https://" + normalized
+    : normalized;
+}
 const browserIssue = workerIssue();
 let hideTimer: number | undefined;
 function hideSecrets() {
@@ -45,6 +52,17 @@ onMounted(() => run(async () => show(await cdnSettings())));
 function save(action: "save" | "toggle" | "origin" | "signing") {
   void run(async () => {
     const d = config.value!;
+    if (state.value?.editable) {
+      d.edge = address(d.edge);
+      d.origin = address(d.origin);
+      if (
+        [d.edge, d.origin].includes(gallery) ||
+        d.edge === d.origin ||
+        !d.edge ||
+        !d.origin
+      )
+        throw Error("请为主站、加速和回源使用三个不同的域名。");
+    }
     const body = {
       config: { ...d, enabled: action === "toggle" ? !d.enabled : d.enabled },
       password: password.value,
@@ -64,7 +82,9 @@ function test() {
   void run(async () => {
     results.value = [];
     proof.value = undefined;
-    const worker = await readyWorker();
+    const worker = await readyWorker(
+      state.value?.editable ? state.value.revision : "",
+    );
     const channel = new MessageChannel();
     try {
       const reply = await new Promise<{ results: string[]; proof?: number[] }>(
@@ -108,7 +128,21 @@ const sample = computed(
       "server_name " + config.value.origin.split("//")[1] + ";",
       "location ^~ /media/v1/ {",
       "    access_log off;",
-      "    proxy_pass http://127.0.0.1:4381;",
+      "    limit_except GET { deny all; }",
+      "    proxy_cache off;",
+      "    proxy_buffering off;",
+      "    gzip off;",
+      '    proxy_set_header Referer "";',
+      '    proxy_set_header Accept-Encoding "";',
+      "    proxy_set_header Host $host;",
+      '    proxy_set_header Cookie "";',
+      '    proxy_set_header Authorization "";',
+      "    proxy_pass http://127.0.0.1:" +
+        (state.value?.managed ? "4380" : "4381") +
+        ";",
+      "}",
+      "location / {",
+      "    return 404;",
       "}",
     ].join("\n"),
 );
@@ -130,7 +164,10 @@ const sample = computed(
     <p v-if="error" class="error" role="alert">{{ $t(error) }}</p>
     <p v-if="!encrypted">{{ $t("仅加密媒体库可以开启 CDN。") }}</p>
     <template v-else-if="state && config">
-      <p v-if="state.invalid" role="alert">
+      <p
+        v-if="state.invalid && (!state.managed || state.available)"
+        role="alert"
+      >
         {{
           $t(
             "请检查部署密钥、域名许可清单和签名配置。修复后重启，或重新保存有效配置。",
@@ -138,19 +175,34 @@ const sample = computed(
         }}
       </p>
       <p v-if="browserIssue" role="status">{{ $t(browserIssue) }}</p>
-      <p v-if="!state.available">
+      <p v-if="!state.available && !state.invalid && !state.managed">
         {{
           $t(
             "服务器尚未启用 CDN 回源。请按部署指南配置密钥、套接字和回源服务。",
           )
         }}
       </p>
-      <template v-else>
-        <p v-if="new Set(state.sites).size < 2">
+      <p v-if="!state.available && state.managed" role="alert">
+        {{
+          $t(
+            "请检查数据目录中的 distribution.key 和 distribution.sealed，恢复配套文件后重启。",
+          )
+        }}
+      </p>
+      <template v-if="state.available">
+        <p v-if="!state.editable && new Set(state.sites).size < 2">
           {{ $t("请在 YOCHACHA_CDN_SITES 中分别配置加速地址和回源地址。") }}
         </p>
         <h3>{{ $t("1 · 选择服务与域名") }}</h3>
-        <small>{{
+        <small v-if="state.managed">{{
+          $t("已内置回源服务，首次保存时自动生成密钥。")
+        }}</small>
+        <small v-if="state.editable">{{
+          $t(
+            "填写两个独立的 HTTPS 域名，不含路径。主站需单独提供 HTTPS。媒体服务商能看到访问时间、IP 和文件大小。",
+          )
+        }}</small>
+        <small v-else>{{
           $t(
             "仅可选择部署时允许的地址。媒体服务商能看到访问时间、IP 和文件大小。主站必须独立提供 HTTPS。",
           )
@@ -172,7 +224,29 @@ const sample = computed(
         <small v-if="config.provider === 'cloudflare'">{{
           $t("请先确认套餐允许视频与大文件分发，使用随附的 Worker 脚本。")
         }}</small>
-        <div class="inline">
+        <div v-if="state.editable" class="domains">
+          <label class="field"
+            >{{ $t("加速地址")
+            }}<input
+              v-model.trim="config.edge"
+              :disabled="config.enabled"
+              inputmode="url"
+              autocapitalize="none"
+              :spellcheck="false"
+              placeholder="cdn.example.com"
+          /></label>
+          <label class="field"
+            >{{ $t("回源地址")
+            }}<input
+              v-model.trim="config.origin"
+              :disabled="config.enabled"
+              inputmode="url"
+              autocapitalize="none"
+              :spellcheck="false"
+              placeholder="origin.example.com"
+          /></label>
+        </div>
+        <div v-else class="inline">
           <label class="field"
             >{{ $t("加速地址")
             }}<select v-model="config.edge" :disabled="config.enabled">
@@ -187,7 +261,7 @@ const sample = computed(
           >
         </div>
         <label v-for="[key, label] in flags" :key="key" class="choice"
-          ><input type="checkbox" v-model="config[key]" />{{ label }}</label
+          ><input type="checkbox" v-model="config[key]" />{{ $t(label) }}</label
         >
         <details>
           <summary>{{ $t("高级设置") }}</summary>
@@ -260,8 +334,16 @@ const sample = computed(
             "首次保存时生成回源密钥和独立签名密钥（CloudFront 使用部署密钥），仅显示一次，两分钟后隐藏。每次保存、轮换或切换状态前需输入管理员密码。",
           )
         }}</small>
+        <p v-if="insecure">
+          {{
+            $t(
+              "当前连接只能预览配置。请在服务器本机通过 127.0.0.1 或使用受信任的 HTTPS 保存密钥并测试。",
+            )
+          }}
+        </p>
         <TextField
           type="password"
+          :disabled="insecure"
           autocomplete="current-password"
           v-model="password"
           :label="$t('管理员密码')"
@@ -320,39 +402,47 @@ const sample = computed(
               "旧回源密钥保留 10 分钟。签名轮换后请在边缘保留旧密钥直到旧凭证到期。",
             )
           }}</small>
-          <h3>{{ $t("3 · 在边缘控制台配置") }}</h3>
-          <p>
-            {{ $t("为") }} {{ config.edge }}
-            {{ $t("配置证书与 DNS。源站和 Host 使用") }} {{ config.origin }}
-            {{ $t("的主机名，HTTPS 443 转至本机 4381。覆盖回源头") }}
-            {{ config.header }}。
-          </p>
-          <Button v-if="sample" variant="ghost" @click="copy(sample)">{{
-            $t("复制 Nginx 回源片段")
-          }}</Button>
-          <p v-if="['aliyun', 'tencent'].includes(config.provider)">
-            {{ $t("所有 .bin 启用方式 A，参数") }}
-            {{ config.provider === "aliyun" ? "auth_key" : "sign"
-            }}{{ $t("，十进制秒，时长") }} {{ config.ttl }} {{ $t("秒。") }}
-          </p>
-          <p v-else-if="config.provider === 'cloudfront'">
-            {{ $t("使用受信密钥组，公钥 ID 为") }}
-            {{ state.cloudfront_id
-            }}{{ $t("。限制查看器访问，启用自定义策略签名 URL。") }}
-          </p>
-          <p v-else>
-            {{
-              $t(
-                "使用 deploy/cdn/edge.mjs 校验完整路径、过期时间和随机值。设置 SIGNING_KEY、ORIGIN_KEY、ORIGIN、ORIGIN_HEADER 与 GALLERY。",
-              )
-            }}
-          </p>
-          <small
-            >{{ $t("先验签，再按 /media/v1/ 完整路径共享缓存") }}
-            {{ config.days }} {{ $t("天。关闭压缩、转码和改写。允许") }}
-            {{ gallery }}
-            {{ $t("跨域读取及查看 X-Cache，包括错误响应。") }}</small
-          >
+          <template v-if="!dirty">
+            <h3>{{ $t("3 · 在边缘控制台配置") }}</h3>
+            <p>
+              {{ $t("为") }} {{ config.edge }}
+              {{ $t("配置证书与 DNS。源站和 Host 使用") }} {{ config.origin }}
+              {{
+                state.managed
+                  ? $t(
+                      "的主机名，HTTPS 443 转至主服务端口（默认 4380）。覆盖回源头",
+                    )
+                  : $t("的主机名，HTTPS 443 转至本机 4381。覆盖回源头")
+              }}
+              {{ config.header }}。
+            </p>
+            <Button v-if="sample" variant="ghost" @click="copy(sample)">{{
+              $t("复制 Nginx 回源片段")
+            }}</Button>
+            <p v-if="['aliyun', 'tencent'].includes(config.provider)">
+              {{ $t("所有 .bin 启用方式 A，参数") }}
+              {{ config.provider === "aliyun" ? "auth_key" : "sign"
+              }}{{ $t("，十进制秒，时长") }} {{ config.ttl }} {{ $t("秒。") }}
+            </p>
+            <p v-else-if="config.provider === 'cloudfront'">
+              {{ $t("使用受信密钥组，公钥 ID 为") }}
+              {{ state.cloudfront_id
+              }}{{ $t("。限制查看器访问，启用自定义策略签名 URL。") }}
+            </p>
+            <p v-else>
+              {{
+                $t(
+                  "使用 deploy/cdn/edge.mjs 校验完整路径、过期时间和随机值。设置 SIGNING_KEY、ORIGIN_KEY、ORIGIN、ORIGIN_HEADER 与 GALLERY。",
+                )
+              }}
+            </p>
+            <small
+              >{{ $t("先验签，再按 /media/v1/ 完整路径共享缓存") }}
+              {{ config.days }} {{ $t("天。关闭压缩、转码和改写。允许") }}
+              {{ gallery }}
+              {{ $t("跨域读取及查看 X-Cache，包括错误响应。") }}</small
+            >
+          </template>
           <h3>{{ $t("4 · 测试并启用") }}</h3>
           <div class="inline">
             <Button :disabled="busy || dirty || !!browserIssue" @click="test">{{
@@ -382,6 +472,16 @@ const sample = computed(
   </section>
 </template>
 <style scoped>
+.domains {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+}
+.domains label,
+.domains input {
+  min-width: 0;
+  width: 100%;
+}
 code,
 p,
 small {

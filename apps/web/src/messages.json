@@ -1,4 +1,34 @@
 {
+  "已内置回源服务，首次保存时自动生成密钥。": [
+    "已內建回源服務，首次儲存時自動產生金鑰。",
+    "The origin is built in. Keys are generated on first save.",
+    "オリジンは内蔵されています。初回保存時に鍵が自動生成されます。",
+    "원본 서비스가 내장되어 있습니다. 처음 저장할 때 키가 자동 생성됩니다."
+  ],
+  "请为主站、加速和回源使用三个不同的域名。": [
+    "請為主站、加速和回源使用三個不同的網域。",
+    "Use separate domains for the gallery, edge and origin.",
+    "メインサイト、エッジ、オリジンには異なるドメインを使用してください。",
+    "메인 사이트, 엣지, 원본에 각각 다른 도메인을 사용하세요."
+  ],
+  "请检查数据目录中的 distribution.key 和 distribution.sealed，恢复配套文件后重启。": [
+    "請檢查資料目錄中的 distribution.key 和 distribution.sealed，還原配對的檔案後重新啟動。",
+    "Restore the matching distribution.key and distribution.sealed files in the data directory and restart.",
+    "データディレクトリの distribution.key と distribution.sealed をペアで復元し、再起動してください。",
+    "데이터 폴더에서 일치하는 distribution.key 및 distribution.sealed 파일을 복원한 후 재시작하세요."
+  ],
+  "填写两个独立的 HTTPS 域名，不含路径。主站需单独提供 HTTPS。媒体服务商能看到访问时间、IP 和文件大小。": [
+    "填寫兩個獨立的 HTTPS 網域，不含路徑。主站需單獨提供 HTTPS。媒體服務商能看到存取時間、IP 和檔案大小。",
+    "Enter two distinct HTTPS domains without paths. Serve the gallery separately over HTTPS. The provider can see access times, IP addresses and file sizes.",
+    "パスを含まない異なる HTTPS ドメインを 2 つ入力してください。メインサイトは別途 HTTPS で提供してください。配信事業者はアクセス時刻、IP、ファイルサイズを確認できます。",
+    "경로 없이 서로 다른 HTTPS 도메인 두 개를 입력하세요. 메인 사이트는 별도의 HTTPS로 제공하세요. 제공업체는 접속 시간, IP 주소 및 파일 크기를 볼 수 있습니다."
+  ],
+  "的主机名，HTTPS 443 转至主服务端口（默认 4380）。覆盖回源头": [
+    "的主機名稱，HTTPS 443 轉至主服務連接埠（預設 4380）。覆寫回源標頭",
+    "as the hostname. Forward HTTPS 443 to the main service (default port 4380). Override the origin header",
+    "のホスト名を使用し、HTTPS 443 をメインサービス（既定 4380）に転送します。オリジンヘッダーを上書きしてください",
+    "호스트 이름을 사용하고 HTTPS 443을 메인 서비스 포트(기본 4380)로 전달하세요. 원본 헤더를 덮어쓰세요"
+  ],
   "当前连接无法启动 CDN 解密。局域网访问请使用受信任的 HTTPS，本机调试可用 http://127.0.0.1。": [
     "目前連線無法啟動 CDN 解密。區域網路存取請使用受信任的 HTTPS，本機偵錯可用 http://127.0.0.1。",
     "CDN decryption is unavailable on this connection. Use trusted HTTPS over the LAN or http://127.0.0.1 on the server itself.",
@@ -2833,5 +2863,11 @@
     "Lists use this quality. Open a photo to see the original.",
     "一覧は選択した画質で表示し、開くと原寸画像を表示します。",
     "목록에는 선택한 화질이 적용되며 사진을 열면 원본이 표시됩니다."
+  ],
+  "当前连接只能预览配置。请在服务器本机通过 127.0.0.1 或使用受信任的 HTTPS 保存密钥并测试。": [
+    "目前連線只能預覽設定。請在伺服器本機透過 127.0.0.1 或使用受信任的 HTTPS 儲存金鑰並測試。",
+    "This connection is preview-only. To save keys and run tests, use 127.0.0.1 on the server or trusted HTTPS.",
+    "この接続では設定のプレビューのみ可能です。鍵の保存とテストにはサーバー上の 127.0.0.1 または信頼できる HTTPS を使用してください。",
+    "현재 연결에서는 설정을 미리 볼 수만 있습니다. 키 저장과 테스트는 서버의 127.0.0.1 또는 신뢰할 수 있는 HTTPS에서 진행하세요."
   ]
 }

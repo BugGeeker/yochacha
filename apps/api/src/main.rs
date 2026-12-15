@@ -11,6 +11,7 @@ mod jobs;
 mod media;
 mod objects;
 mod openapi;
+mod origin;
 mod state;
 
 #[tokio::main]

@@ -286,12 +286,16 @@ test("移动端个人菜单控件等高，五种语言的设置导航保持单�
   }
 });
 
-test("加密库分别说明回源未部署和浏览器连接不安全", async ({ page }) => {
+test("加密库内置回源，区分安全与非安全连接", async ({ page }) => {
   const s = await server(4532);
   const login = { username: "owner", password: password() };
   const headers = { "x-yochacha": "1" };
   try {
-    await client(s.base)("setup", { ...login, token: s.token, encrypted: true });
+    await client(s.base)("setup", {
+      ...login,
+      token: s.token,
+      encrypted: true,
+    });
     const post = (path, data) =>
       page.request.post(s.base + "/api/" + path, { headers, data });
     await post("sessions", login);
@@ -300,15 +304,34 @@ test("加密库分别说明回源未部署和浏览器连接不安全", async ({
     const open = async () => {
       await page.goto(s.base + "/settings");
       await page.locator(".settings-tabs button").last().click();
-      await expect(page.getByText(/服务器尚未启用 CDN 回源/)).toBeVisible();
+      await expect(page.getByText(/已内置回源服务/)).toBeVisible();
+      await expect(page.getByPlaceholder("cdn.example.com")).toBeEditable();
+      await expect(page.getByPlaceholder("origin.example.com")).toBeEditable();
     };
     await open();
     await expect(page.getByText(/当前连接无法启动 CDN 解密/)).toHaveCount(0);
+    await page.getByPlaceholder("cdn.example.com").fill("CDN.example.com/");
+    await page
+      .getByPlaceholder("origin.example.com")
+      .fill("origin.example.com");
+    await page.locator("input[type=password]").fill(login.password);
+    await page.getByRole("button", { name: "保存配置" }).click();
+    await expect(page.getByPlaceholder("cdn.example.com")).toHaveValue(
+      "https://cdn.example.com",
+    );
+    await expect(page.getByRole("button", { name: "测试连接" })).toBeEnabled();
     await page.addInitScript(() =>
       Object.defineProperty(window, "isSecureContext", { value: false }),
     );
     await open();
     await expect(page.getByText(/当前连接无法启动 CDN 解密/)).toBeVisible();
+    await expect(page.locator("input[type=password]")).toBeDisabled();
+    await page.setViewportSize({ width: 320, height: 740 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBeTruthy();
   } finally {
     await s.close();
   }

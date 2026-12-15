@@ -366,7 +366,13 @@
           "configured": {
             "type": "boolean"
           },
+          "editable": {
+            "type": "boolean"
+          },
           "invalid": {
+            "type": "boolean"
+          },
+          "managed": {
             "type": "boolean"
           },
           "origin_key": {
@@ -396,6 +402,8 @@
           "config",
           "configured",
           "available",
+          "managed",
+          "editable",
           "invalid",
           "sites"
         ],
@@ -1638,6 +1646,12 @@
           "cdn": {
             "type": [
               "boolean",
+              "null"
+            ]
+          },
+          "cdnRevision": {
+            "type": [
+              "string",
               "null"
             ]
           },

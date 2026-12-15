@@ -2,7 +2,11 @@ use crate::http::error::denied;
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
 
-pub(super) async fn guard(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+pub(super) async fn guard(
+    axum::extract::State(app): axum::extract::State<crate::state::App>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
     if !matches!(
         *req.method(),
         axum::http::Method::GET | axum::http::Method::HEAD
@@ -63,7 +67,7 @@ pub(super) async fn guard(req: axum::extract::Request, next: axum::middleware::N
     h.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
     h.insert(header::CONTENT_SECURITY_POLICY, "default-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; style-src 'self' 'unsafe-inline'; form-action 'self'".parse().unwrap());
     if worker {
-        let sources = crate::media::cdn::sites().join(" ");
+        let sources = app.cdn.sources();
         if let Ok(csp) = format!(
             "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' {sources}"
         )

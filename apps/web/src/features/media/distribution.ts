@@ -25,28 +25,42 @@ export function workerIssue() {
     return "请使用 HTTPS 和支持 Service Worker、WebAssembly 与请求取消的浏览器";
   return "";
 }
-export async function worker() {
+let activeRevision = "";
+export async function worker(revision = activeRevision, signal?: AbortSignal) {
   const issue = workerIssue();
   if (issue) throw Error(issue);
-  await navigator.serviceWorker.register("/media-worker.js", {
-    updateViaCache: "none",
+  const sw = navigator.serviceWorker;
+  const script = new URL("/media-worker.js", location.origin);
+  if (revision) script.searchParams.set("v", revision);
+  await sw.register(script.href, { updateViaCache: "none" });
+  await sw.ready;
+  signal?.throwIfAborted();
+  return new Promise<ServiceWorker>((resolve, reject) => {
+    function cleanup() {
+      sw.removeEventListener("controllerchange", check);
+      signal?.removeEventListener("abort", abort);
+    }
+    function abort() {
+      cleanup();
+      reject(signal?.reason);
+    }
+    function check() {
+      if (sw.controller?.scriptURL === script.href) {
+        cleanup();
+        resolve(sw.controller);
+      }
+    }
+    sw.addEventListener("controllerchange", check);
+    signal?.addEventListener("abort", abort);
+    check();
   });
-  await navigator.serviceWorker.ready;
-  if (!navigator.serviceWorker.controller)
-    await new Promise<void>((resolve) =>
-      navigator.serviceWorker.addEventListener(
-        "controllerchange",
-        () => resolve(),
-        { once: true },
-      ),
-    );
-  return navigator.serviceWorker.controller!;
 }
-export async function readyWorker() {
+export async function readyWorker(revision = activeRevision) {
+  const controller = new AbortController();
   let timer: number | undefined;
   try {
     return await Promise.race([
-      worker(),
+      worker(revision, controller.signal),
       new Promise<never>((_, reject) => {
         timer = window.setTimeout(
           () => reject(Error("媒体服务启动超时，请刷新页面")),
@@ -55,10 +69,12 @@ export async function readyWorker() {
       }),
     ]);
   } finally {
+    controller.abort();
     clearTimeout(timer);
   }
 }
 export async function prepare(status: Status) {
+  activeRevision = status.cdnRevision ?? "";
   if (status.user?.step !== "ready" || status.cdn == null) {
     distributionNotice.value = "";
     return "";

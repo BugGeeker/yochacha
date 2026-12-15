@@ -53,7 +53,7 @@ pub(crate) fn listen() {
         }
     });
 }
-async fn lookup(data: &[u8]) -> Result<Vec<u8>> {
+pub(super) async fn lookup(data: &[u8]) -> Result<Vec<u8>> {
     let (path, headers): (String, Vec<(String, [u8; 32])>) =
         serde_json::from_slice(data).map_err(|_| denied())?;
     let app = App(ACTIVE.read().unwrap().upgrade().ok_or_else(denied)?);

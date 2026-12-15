@@ -18,7 +18,7 @@ use zeroize::Zeroizing;
 pub struct Control {
     pub host: Weak<std::sync::RwLock<Router>>,
     pub(super) root: PathBuf,
-    pub(super) objects: PathBuf,
+    pub(crate) objects: PathBuf,
     pub(super) temp: PathBuf,
     pub(super) formal: PathBuf,
     pub generation: String,

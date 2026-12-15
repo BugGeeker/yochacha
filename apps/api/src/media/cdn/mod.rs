@@ -1,4 +1,7 @@
 mod broker;
+mod managed;
+pub(crate) use managed::with_origin;
+use managed::{editable, managed};
 mod signing;
 mod tickets;
 use crate::{
@@ -131,8 +134,13 @@ impl Distribution {
     fn valid(&self) -> bool {
         let allowed = sites();
         (self.provider != Provider::Cloudfront || signing::cloudfront().is_some())
-            && allowed.contains(&self.edge)
-            && allowed.contains(&self.origin)
+            && [&self.edge, &self.origin].iter().all(|url| {
+                if editable() {
+                    trusted_site(url) && !url.ends_with(".localhost") && !url.ends_with(".local")
+                } else {
+                    allowed.contains(url)
+                }
+            })
             && self.edge != self.origin
             && matches!(self.blocks, 1 | 2 | 4 | 8 | 16)
             && (60..=3600).contains(&self.ttl)
@@ -179,6 +187,8 @@ struct CdnSettings {
     config: Distribution,
     configured: bool,
     available: bool,
+    managed: bool,
+    editable: bool,
     invalid: bool,
     sites: Vec<String>,
     cloudfront_id: Option<String>,
@@ -212,19 +222,23 @@ pub(crate) struct Service {
 impl Service {
     pub(crate) fn load(data: &Path, secure: bool) -> Self {
         let file = data.join("distribution.sealed");
-        let key = match env::var_os("YOCHACHA_CDN_KEY_FILE") {
-            Some(path) => std::fs::read_to_string(path).ok(),
-            None => env::var("YOCHACHA_CDN_KEY").ok(),
-        }
-        .and_then(|s| crypto::decode(&s).ok())
-        .filter(|_| env::var_os("YOCHACHA_CDN_SOCKET").is_some())
-        .filter(|_| {
-            secure
-                || (env::var("YOCHACHA_CDN_LOCAL").as_deref() == Ok("1")
-                    && env::var("YOCHACHA_BIND").is_ok_and(|v| v.starts_with("127.0.0.1:")))
-        });
+        let key = if managed() {
+            managed::load(&file)
+        } else {
+            match env::var_os("YOCHACHA_CDN_KEY_FILE") {
+                Some(path) => std::fs::read_to_string(path).ok(),
+                None => env::var("YOCHACHA_CDN_KEY").ok(),
+            }
+            .and_then(|s| crypto::decode(&s).ok())
+            .filter(|_| env::var_os("YOCHACHA_CDN_SOCKET").is_some())
+            .filter(|_| {
+                secure
+                    || (env::var("YOCHACHA_CDN_LOCAL").as_deref() == Ok("1")
+                        && env::var("YOCHACHA_BIND").is_ok_and(|v| v.starts_with("127.0.0.1:")))
+            })
+        };
         let mut cfg = Config::default();
-        if file.try_exists().unwrap_or(true) && env::var_os("YOCHACHA_CDN_SOCKET").is_some() {
+        if file.try_exists().unwrap_or(true) {
             let loaded = key
                 .as_ref()
                 .and_then(|k| crypto::open(k, "distribution/v1", &std::fs::read(&file).ok()?).ok())
@@ -285,6 +299,22 @@ impl Service {
     pub fn fallback(&self) -> bool {
         !self.blocked() && self.current().public.fallback
     }
+    pub(crate) fn sources(&self) -> String {
+        if !editable() {
+            return sites().join(" ");
+        }
+        let c = self.current();
+        let d = &c.public;
+        if d.valid() {
+            format!("{} {}", d.edge, d.origin)
+        } else {
+            String::new()
+        }
+    }
+    pub(crate) fn worker_revision(&self) -> Option<String> {
+        let c = self.current();
+        (editable() && c.public.enabled).then(|| c.revision.clone())
+    }
     fn view(&self) -> CdnSettings {
         let c = self.current();
         CdnSettings {
@@ -292,6 +322,8 @@ impl Service {
             revision: c.revision.clone(),
             configured: !c.auth.is_empty(),
             available: self.key.is_some(),
+            managed: managed(),
+            editable: editable(),
             invalid: self.blocked(),
             sites: sites(),
             cloudfront_id: signing::cloudfront().map(|(id, _)| id.clone()),
@@ -326,7 +358,11 @@ async fn save(
         return Err(conflict("设置已由其他页面修改，请重新打开设置"));
     }
     let d = change.config;
-    if !u.encrypted || !d.valid() {
+    if !u.encrypted
+        || !d.valid()
+        || managed::gallery_site(&h, &d.edge)
+        || managed::gallery_site(&h, &d.origin)
+    {
         return Err(bad(
             "需要加密库、两个不同的许可地址和有效的分片、期限及回源头",
         ));
@@ -380,6 +416,9 @@ async fn save(
     }
     cfg.public = d;
     let bytes = zeroize::Zeroizing::new(serde_json::to_vec(&cfg).map_err(|_| denied())?);
+    if managed() {
+        managed::persist(&service.file, key)?;
+    }
     let mut tmp = tempfile::NamedTempFile::new_in(service.file.parent().unwrap())?;
     use std::io::Write;
     tmp.write_all(&crypto::seal(key, "distribution/v1", &bytes)?)?;

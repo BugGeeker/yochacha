@@ -45,6 +45,8 @@ enum VideoPosition {
 pub(crate) struct Status {
     #[serde(skip_serializing_if = "Option::is_none")]
     cdn: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cdn_revision: Option<String>,
     setup: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     site_locale: Option<String>,
@@ -112,6 +114,7 @@ pub(super) async fn status(State(app): State<App>, h: HeaderMap) -> Result<Json<
     Ok(Json(Status {
         locale,
         site_locale: Some(row.get("locale")),
+        cdn_revision: app.cdn.worker_revision(),
         cdn: (app.cdn.enabled() && row.get::<bool, _>("encrypted")).then(|| app.cdn.fallback()),
         user: current.map(|u| u.describe()),
         encrypted: Some(row.get("encrypted")),

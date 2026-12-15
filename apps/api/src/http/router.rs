@@ -41,7 +41,7 @@ pub(crate) fn api() -> OpenApiRouter<App> {
 pub(crate) fn build(app: &App) -> Router {
     let web = env::var("YOCHACHA_WEB").unwrap_or_else(|_| "../web/dist".into());
     let (routes, _) = api().split_for_parts();
-    routes
+    let gallery = routes
         .route("/_media/{*path}", axum::routing::any(async || missing()))
         .fallback_service(
             ServeDir::new(&web)
@@ -53,6 +53,7 @@ pub(crate) fn build(app: &App) -> Router {
             app.clone(),
             backup::maintenance,
         ))
-        .layer(axum::middleware::from_fn(guard))
-        .with_state(app.clone())
+        .layer(axum::middleware::from_fn_with_state(app.clone(), guard))
+        .with_state(app.clone());
+    media::cdn::with_origin(app, gallery)
 }

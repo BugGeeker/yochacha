@@ -59,7 +59,7 @@ try {
   await a("setup", { ...owner, token, encrypted: true });
   await a("sessions", owner);
   await a("vault/verify-recovery", await a("vault/setup", owner));
-  assert(!(await a("admin/cdn")).available);
+  assert((await a("admin/cdn")).managed);
   const image = fixture(),
     asset = await importFile(a, image, "legacy.png", "");
   compose(true, "up", "-d", "--wait", "--no-build");
