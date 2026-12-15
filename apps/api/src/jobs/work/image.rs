@@ -1,5 +1,5 @@
 use crate::http::error::Result;
-use crate::jobs::work::{Failure, Object, Task};
+use crate::jobs::work::{Failure, Task};
 use crate::objects::file_key;
 
 impl Task<'_> {
@@ -22,46 +22,105 @@ impl Task<'_> {
         let mut data = Vec::with_capacity(self.orig.size as usize);
         while (data.len() as u64) < self.orig.size {
             self.g.check()?;
-            data.extend(reader.part(data.len() as u64, self.orig.size - 1).await?);
+            let bytes = reader.part(data.len() as u64, self.orig.size - 1).await?;
+            if bytes.is_empty() {
+                return Err(Failure::Verify.into());
+            }
+            data.extend(bytes);
         }
         Ok(data)
     }
-    pub(super) async fn image(&self, mime: &str) -> Result<Option<Object>> {
-        let data = if mime == "image/avif" {
-            let f = self.input(&self.orig, "mov").await?;
-            let info = f.probe().await?;
-            self.meta(info.width, info.height, 0.).await?;
-            f.still().await?
+    pub(super) async fn image(
+        &self,
+        mime: &str,
+        settings: crate::imports::settings::ImageSettings,
+    ) -> Result<super::Outcome> {
+        use crate::imports::settings::ImageFormat;
+        use yo_media::Output;
+        let avif = mime == "image/avif";
+        let mut output = match settings.format {
+            ImageFormat::Original => Output::Original,
+            ImageFormat::Avif => Output::Avif,
+            ImageFormat::Webp => Output::Webp,
+        };
+        if matches!(
+            (mime, output),
+            ("image/avif", Output::Avif) | ("image/webp", Output::Webp)
+        ) {
+            // The normal original path still handles explicit quality or downsizing.
+            output = Output::Original;
+        }
+        let mut notice = None;
+        let mut width = settings.max_width;
+        let mut quality = settings.quality;
+        let mut source_size = None;
+        let data = if avif {
+            let src = self.input(&self.orig, "mov").await?;
+            let info = src.probe().await?;
+            if info.codec != "av1" || info.audio != 0 {
+                return Err(Failure::Probe.into());
+            }
+            source_size = Some((info.width, info.height));
+            let convert = output != Output::Original
+                || quality.is_some()
+                || width.is_some_and(|w| i64::from(w) < info.width);
+            let full = if convert {
+                let bytes = self.image_bytes().await?;
+                let protected = !info.still_sdr || !yo_media::simple_avif(&bytes);
+                drop(bytes);
+                if protected {
+                    None
+                } else {
+                    src.full_frame(&info).await.ok()
+                }
+            } else {
+                None
+            };
+            if let Some(frame) = full {
+                frame
+            } else {
+                if convert {
+                    notice = Some("无法安全转换 AVIF，已保留原文件")
+                }
+                output = Output::Original;
+                quality = None;
+                width = None;
+                src.still().await?
+            }
         } else {
             self.image_bytes().await?
         };
         self.progress(15).await?;
-        let out = tokio::task::spawn_blocking(move || yo_media::picture(data, true)).await??;
-        self.progress(55).await?;
-        if mime != "image/avif" {
-            self.meta(out.width, out.height, 0.).await?;
-        }
+        let out = tokio::task::spawn_blocking(move || {
+            yo_media::picture(data, output, width, quality, avif)
+        })
+        .await??;
+        self.progress(60).await?;
         if self.existing("thumb").await?.is_none() {
             self.save("thumb", "image/webp", &out.thumb, None).await?;
         }
-        if let Some(reading) = out.reading
-            && self.existing("reading").await?.is_none()
-        {
-            self.save("reading", "image/webp", &reading, None).await?;
-        }
-        self.progress(75).await?;
-        if mime == "image/avif" || !out.simple {
-            return Ok(None);
-        }
-        if let Some((data, mime)) = out.display {
-            if data.len() as u64 >= self.orig.size {
-                return Ok(None);
+        let original_size = source_size.unwrap_or((out.width, out.height));
+        let Some((data, mime)) = out.output else {
+            self.meta(original_size.0, original_size.1, 0.).await?;
+            return Ok(super::Outcome::source(out.fallback.or(notice)));
+        };
+        self.meta(out.width, out.height, 0.).await?;
+        match self.save("candidate", mime, &data, None).await {
+            Ok(obj) => Ok(super::Outcome::converted(obj)),
+            Err(err) if err.0 == axum::http::StatusCode::UNPROCESSABLE_ENTITY => {
+                if let Some((w, h)) = source_size {
+                    self.meta(w, h, 0.).await?
+                } else {
+                    let bytes = self.image_bytes().await?;
+                    let (w, h, _) =
+                        tokio::task::spawn_blocking(move || yo_media::thumbnail(&bytes)).await??;
+                    self.meta(w, h, 0.).await?;
+                }
+                Ok(super::Outcome::source(Some(
+                    "转换结果无法验证，已保留原文件",
+                )))
             }
-            if let Some(obj) = self.existing("display").await? {
-                return Ok(Some(obj));
-            }
-            return Ok(Some(self.save("display", mime, &data, None).await?));
+            Err(e) => Err(e),
         }
-        Ok(None)
     }
 }

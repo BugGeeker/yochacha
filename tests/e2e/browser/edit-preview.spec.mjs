@@ -1,3 +1,4 @@
+import { published } from "../support/api.mjs";
 import { test, expect } from "@playwright/test";
 import { client, server, fixture, password } from "../support/api.mjs";
 test.use({ hasTouch: true, reducedMotion: "no-preference" });
@@ -35,6 +36,7 @@ test("编辑页关闭视频预览保留草稿、已选项目和路由", async ({
         "PUT",
       );
     await a("imports/" + batch.id + "/commit", {});
+    await published(a, batch.items.at(-1));
     const path = "collections/" + (await a("collections")).items[0].id;
     const url = s.base + "/" + path + "/edit";
     const media = url + "?media=" + batch.items[0];
@@ -46,7 +48,7 @@ test("编辑页关闭视频预览保留草稿、已选项目和路由", async ({
           ),
         { timeout: 45000 },
       )
-      .toContain("av1");
+      .toContain("main");
     await page.goto(url);
     await page.getByLabel("用户名", { exact: true }).fill(login.username);
     await page.getByLabel("密码", { exact: true }).fill(login.password);
@@ -85,13 +87,9 @@ test("编辑页关闭视频预览保留草稿、已选项目和路由", async ({
       v.pause();
       v.currentTime = 0.4;
     });
-    await viewer
-      .getByRole("button", { name: /^(AV1|H\.264|ORIGINAL)$/ })
-      .click();
-    await expect
-      .poll(() => video.evaluate((v) => v.readyState))
-      .toBeGreaterThanOrEqual(2);
-    expect(await firstCodec.evaluate((v) => !v.hasAttribute("src"))).toBe(true);
+    await expect(
+      viewer.getByRole("button", { name: "下载视频" }),
+    ).toBeVisible();
     await expect(video).toHaveJSProperty("paused", true);
     await expect
       .poll(() => video.evaluate((v) => v.currentTime))

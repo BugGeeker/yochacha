@@ -1,7 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import { client, password, fixture, importFile } from "../support/api.mjs";
+import {
+  client,
+  password,
+  fixture,
+  published,
+  submitFile,
+} from "../support/api.mjs";
 import assert from "node:assert/strict";
 const src = fixture();
 const capacity = Math.ceil((src.length + 96) / 4096) * 4;
@@ -43,7 +49,7 @@ try {
   await a("sessions", owner);
   await a("vault/verify-recovery", await a("vault/setup", owner));
 
-  const asset = await importFile(a, src, "临时.png", "");
+  const asset = await submitFile(a, src, "临时.png", "");
   let job;
   for (let n = 0; n < 75; n++) {
     await sleep(200);
@@ -52,10 +58,7 @@ try {
   }
   assert.equal(job.state, "failed");
   const p = "assets/" + asset;
-  const all = (await a(p + "/playback")).items;
-  assert.equal(all.length, 1);
-  assert.equal(all[0].purpose, "original");
-  assert((await a(p + "/variants/" + all[0].id)).equals(src));
+  await a(p + "/playback", undefined, "GET", 404);
   const key = password(),
     task = await a("admin/backups", {
       mode: "server",
@@ -87,9 +90,8 @@ try {
     "POST",
     400,
   );
-  assert((await a(p + "/variants/" + all[0].id)).equals(src));
-  const target = name + "-split",
-    origin = "http://127.0.0.1:4494";
+  await a(p + "/playback", undefined, "GET", 404);
+  const target = name + "-split";
   docker(
     "run",
     "--name",
@@ -97,7 +99,7 @@ try {
     "--rm",
     "-d",
     "-p",
-    "127.0.0.1:4494:4380",
+    "127.0.0.1::4380",
     "--tmpfs",
     "/data:size=32m,uid=10001,gid=10001",
     "--tmpfs",
@@ -109,6 +111,7 @@ try {
     "yochacha-check-gallery:latest",
   );
   try {
+    const origin = "http://" + docker("port", target, "4380/tcp").trim();
     for (let i = 0; i < 100; i++) {
       await sleep(100);
       if (
@@ -155,6 +158,13 @@ try {
       if (!(await b("status")).maintenance) break;
     }
     await b("sessions", owner);
+    await b("job-batches/" + job.batch + "/reauthorize", {});
+    await published(b, asset);
+    const all = (await b(p + "/playback")).items;
+    assert.deepEqual(
+      all.map((x) => x.purpose),
+      ["main"],
+    );
     assert((await b(p + "/variants/" + all[0].id)).equals(src));
     console.log(
       "PASS separate data and media mounts, low space refusal and encrypted restore",

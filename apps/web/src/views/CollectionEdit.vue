@@ -34,7 +34,7 @@ import {
   X,
   BackToTop,
 } from "@yochacha/ui";
-import { listImageUrl } from "../features/media/useReadingQuality";
+import { listImageUrl } from "../features/media/listImages";
 import { type Account, type Card } from "@yochacha/api-client";
 import { useCollectionEditor } from "../features/collections/useCollectionEditor";
 import { useBackToTop } from "../composables/useBackToTop";

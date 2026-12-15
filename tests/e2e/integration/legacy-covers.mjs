@@ -67,7 +67,7 @@ for (const encrypted of [false, true]) {
     const expected = versions();
     assert.equal(expected.split("\n").length, 2);
     await s.restart();
-    assert.equal(sql("pragma user_version"), "6");
+    assert.equal(sql("pragma user_version"), "7");
     await sleep(600);
     assert.equal(
       sql("select count(*) from cover_analysis where phase='scan'"),
@@ -76,7 +76,7 @@ for (const encrypted of [false, true]) {
     if (encrypted) {
       // 仅在本用例创建的临时对象卷内短暂移走视频版本，验证旧图和重试。
       const files = sql(
-        "select id from variants where purpose in ('h264','av1','original')",
+        "select id from variants where purpose='main' AND mime LIKE 'video/%'",
       )
         .split("\n")
         .map((id) => join(s.data, "objects", id.replaceAll("-", "")));
@@ -149,7 +149,7 @@ for (const encrypted of [false, true]) {
         );
       }
       for (const v of (await a("assets/" + video + "/playback")).items.filter(
-        (x) => ["av1", "h264"].includes(x.purpose),
+        (x) => x.purpose === "main",
       )) {
         const hash = createHash("sha256")
           .update(await a("assets/" + video + "/variants/" + v.id))
@@ -158,7 +158,7 @@ for (const encrypted of [false, true]) {
         assert(expected.includes(v.id + "|" + hash));
         hashes.set(v.id, hash);
       }
-      assert.equal(hashes.size, 2);
+      assert.equal(hashes.size, 1);
       for (let i = 0; i < 150; i++) {
         if (!(await a("jobs")).covers.pending) break;
         await sleep(100);

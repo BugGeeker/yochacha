@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { client, password, fixture, importFile } from "../support/api.mjs";
@@ -46,7 +46,7 @@ try {
   const r = client(base);
   assert.equal((await r("health")).status, "ok");
   browser = await chromium.launch({ channel: "chrome" });
-  const page = await browser.newPage({locale:"zh-CN"});
+  const page = await browser.newPage({ locale: "zh-CN" });
   const legacy = await page.request.get(base + "/swagger/", {
     maxRedirects: 0,
   });
@@ -66,7 +66,21 @@ try {
     spec.paths["/api/media/tickets"].post.operationId,
     "mediaTickets",
   );
-  assert.equal(Object.values(spec.paths).flatMap(Object.values).length, 69);
+  const operations = JSON.parse(
+    await readFile(
+      new URL(
+        "../../../packages/api-client/scripts/operations.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  assert.equal(
+    Object.values(spec.paths).flatMap(Object.values).length,
+    operations.length,
+  );
+  for (const [method, path, id] of operations)
+    assert.equal(spec.paths[path]?.[method.toLowerCase()]?.operationId, id);
   await page.goto(base);
   await page.getByLabel("用户名").waitFor({ timeout: 10000 });
   const login = { username: "dev", password: password() };
@@ -76,7 +90,7 @@ try {
   const id = await importFile(r, dataIn, "临时.png", "");
   const path = "assets/" + id;
   const v = (await r(path + "/playback")).items.find(
-    (v) => v.purpose === "original",
+    (v) => v.purpose === "main",
   );
   assert((await r(path + "/variants/" + v.id)).equals(dataIn));
   console.log(

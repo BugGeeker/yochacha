@@ -11,12 +11,7 @@ use sqlx::Row;
 #[serde(rename_all = "lowercase")]
 #[sqlx(type_name = "TEXT", rename_all = "lowercase")]
 enum Purpose {
-    Original,
-    Reading,
-    Display,
-    Thumb,
-    Av1,
-    H264,
+    Main,
 }
 
 #[derive(serde::Serialize, utoipa::ToSchema)]
@@ -46,7 +41,12 @@ pub(super) async fn playback(
     Query(q): Query<Scope>,
 ) -> Result<Json<Variants>> {
     access(&app, &u, &a, q.grant.as_deref()).await?;
-    let variants=sqlx::query("SELECT id,mime,purpose,size FROM variants WHERE asset=? AND purpose!='thumb' AND (verified=1 OR purpose='original')").bind(&a).fetch_all(&app.db).await?;
+    let variants = sqlx::query(
+        "SELECT id,mime,purpose,size FROM variants WHERE asset=? AND purpose='main' AND verified=1",
+    )
+    .bind(&a)
+    .fetch_all(&app.db)
+    .await?;
     Ok(Json(Variants {
         items: variants
             .iter()

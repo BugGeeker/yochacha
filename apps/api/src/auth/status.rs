@@ -1,6 +1,7 @@
 use crate::auth::lookup;
 use crate::backup::Task;
 use crate::http::error::Result;
+use crate::imports::settings::Processing;
 use crate::state::App;
 use axum::Json;
 use axum::extract::State;
@@ -43,6 +44,7 @@ enum VideoPosition {
 #[serde(rename_all = "camelCase")]
 #[derive(Default)]
 pub(crate) struct Status {
+    processing: Option<Processing>,
     #[serde(skip_serializing_if = "Option::is_none")]
     cdn: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -111,7 +113,12 @@ pub(super) async fn status(State(app): State<App>, h: HeaderMap) -> Result<Json<
     } else {
         None
     };
+    let processing = match &current {
+        Some(u) if u.step == Step::Ready => Some(Processing::profile(&app.db, &u.id).await?),
+        _ => None,
+    };
     Ok(Json(Status {
+        processing,
         locale,
         site_locale: Some(row.get("locale")),
         cdn_revision: app.cdn.worker_revision(),

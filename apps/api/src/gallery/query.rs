@@ -22,16 +22,16 @@ const CARDS:&str="WITH cards AS (
  SELECT a.id,a.title,a.kind,a.author,a.created,1 n,a.id cover,NULL creator,0 issue FROM assets a
  WHERE a.owner=?1 AND a.visible=1 AND ?9='' AND (?2 OR NOT EXISTS(SELECT 1 FROM collection_items WHERE asset=a.id))
  UNION ALL
- SELECT c.id,c.title,'collection',p.name,c.created,(SELECT count(*) FROM collection_items WHERE collection=c.id),
+ SELECT c.id,c.title,'collection',p.name,c.created,(SELECT count(*) FROM collection_items ci JOIN assets ready ON ready.id=ci.asset AND ready.visible=1 WHERE ci.collection=c.id),
  c.effective,c.creator,c.issue
  FROM collection_cards c LEFT JOIN creators p ON p.id=c.creator AND p.owner=c.owner
  WHERE c.owner=?1 AND NOT ?2 AND (?9='' OR c.creator=?9)
 )
 SELECT d.*,CASE WHEN d.kind!='collection' THEN m.name END filename,m.width,m.height,m.duration,CASE WHEN ?9='' THEN 0 ELSE d.issue END sort_issue,
  v.id thumbnail,f.x fx,f.y fy,
- (SELECT id FROM variants WHERE asset=d.cover AND purpose='original' AND mime LIKE 'image/%' LIMIT 1) original_image, (SELECT id FROM variants WHERE asset=d.cover AND purpose IN ('display','reading') AND verified=1 ORDER BY purpose LIMIT 1) reading,
+ (SELECT id FROM variants WHERE asset=d.cover AND purpose='main' AND verified=1 AND mime LIKE 'image/%') main_image,
  COALESCE((SELECT group_concat(name) FROM tags WHERE owner=?1 AND target=d.id),'') tags
- FROM cards d LEFT JOIN assets m ON d.cover=m.id LEFT JOIN variants v ON v.asset=d.cover AND v.purpose='thumb' LEFT JOIN cover_analysis f ON f.thumb=v.id
+ FROM cards d LEFT JOIN assets m ON d.cover=m.id LEFT JOIN variants v ON v.asset=d.cover AND v.purpose='thumb' AND EXISTS(SELECT 1 FROM assets ready WHERE ready.id=v.asset AND ready.visible=1) LEFT JOIN cover_analysis f ON f.thumb=v.id
  WHERE (instr(lower(d.title),lower(?3))>0 OR instr(lower(d.author),lower(?3))>0)
  AND (?4='' OR EXISTS (SELECT 1 FROM tags t WHERE t.owner=?1 AND t.name IN(SELECT value FROM json_each(?5))
  AND (t.target=d.id OR (?6 AND t.kind='collection' AND EXISTS(SELECT 1 FROM collection_items ci WHERE ci.collection=t.target AND ci.asset=d.id)))))

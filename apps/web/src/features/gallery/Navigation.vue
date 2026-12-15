@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import CompactSelect from "../../shared/CompactSelect.vue";
 import { locale, languages, saveLocale } from "../../locale";
-import { useReadingQuality } from "../media/useReadingQuality";
-const { quality, choose, temporary } = useReadingQuality();
 const expanded = ref(false),
   failure = ref("");
 async function selectLanguage(event: Event) {
@@ -118,34 +116,6 @@ const visibleLinks = computed(() =>
           ></label
         >
         <small v-if="failure" role="alert">{{ $t(failure) }}</small>
-        <section class="field quality-field">
-          <div class="row">
-            <span>{{ $t("图片画质") }}</span>
-            <div
-              role="group"
-              :aria-label="$t('图片画质')"
-              class="switch inline"
-            >
-              <button
-                :aria-pressed="quality === 'optimized'"
-                @click="choose('optimized')"
-              >
-                {{ $t("优化版") }}
-              </button>
-              <button
-                :aria-pressed="quality === 'original'"
-                @click="choose('original')"
-              >
-                {{ $t("原图") }}
-              </button>
-            </div>
-          </div>
-          <small
-            >{{ $t("列表使用所选画质，点开图片查看原图。") }}
-            <template v-if="temporary">{{ $t("仅本次有效") }}</template></small
-          >
-        </section>
-
         <button
           @click="
             expanded = false;
@@ -224,40 +194,15 @@ const visibleLinks = computed(() =>
   border-bottom: 1px solid var(--line);
   margin-bottom: 4px;
 }
-.quality-field {
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--line);
-  gap: 3px;
-}
 .profile .row {
   flex-wrap: wrap;
   gap: 0 6px;
   min-height: 44px;
 }
-.profile .compact-select,
-.profile .switch {
+.profile .compact-select {
   width: var(--control);
   max-width: 100%;
   margin-left: auto;
-}
-.profile .switch {
-  display: grid;
-  grid-template-columns: auto auto;
-  gap: 2px;
-  padding: 2px;
-  background: #101114;
-}
-.profile .switch button {
-  min-width: 0;
-  min-height: 28px;
-  padding: 0 5px;
-  position: relative;
-  white-space: nowrap;
-}
-.profile .switch button::after {
-  content: "";
-  position: absolute;
-  inset: -8px 0;
 }
 .profile small {
   white-space: normal;

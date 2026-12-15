@@ -3,7 +3,7 @@ import { useRetainedImages } from "../media/useRetainedImages";
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from "vue";
 import { type Card } from "@yochacha/api-client";
 import ReadingImage from "../media/ReadingImage.vue";
-import { listImageId, listImageUrl } from "../media/useReadingQuality";
+import { listImageId, listImageUrl } from "../media/listImages";
 import { Images, Image, Film, Play, ActionMenu } from "@yochacha/ui";
 import { videoDuration } from "../media/videoCaption";
 import { coverPosition } from "../media/coverPosition";

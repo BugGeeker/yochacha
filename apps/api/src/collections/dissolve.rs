@@ -38,6 +38,18 @@ pub(super) async fn remove_collection(
         if expected != revision {
             return Err(conflict("作品集已变更，请刷新"));
         }
+        if sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM collection_items i
+            JOIN assets a ON a.id=i.asset WHERE i.collection=? AND a.visible=0)",
+        )
+        .bind(&cid)
+        .fetch_one(&mut *tx)
+        .await?
+        {
+            return Err(conflict(
+                "作品集还有未完成的导入，请先在处理任务中完成或放弃",
+            ));
+        }
         objects = remove_exclusive(&mut tx, &cid, &u.id).await?;
     }
     sqlx::query("DELETE FROM collections WHERE id=? AND owner=?")
@@ -85,14 +97,12 @@ async fn remove_exclusive(tx: &mut Tx<'_>, cid: &str, owner: &str) -> Result<Vec
     let objects = sqlx::query_scalar::<_, String>(
         "INSERT INTO staging(id)
          SELECT id FROM variants WHERE asset IN (SELECT value FROM json_each(?1))
-         UNION SELECT original FROM cleanup_tasks WHERE asset IN (SELECT value FROM json_each(?1))
          RETURNING id",
     )
     .bind(&ids)
     .fetch_all(&mut **tx)
     .await?;
     for sql in [
-        "DELETE FROM cleanup_tasks WHERE asset IN (SELECT value FROM json_each(?))",
         "DELETE FROM tags WHERE kind='asset' AND target IN (SELECT value FROM json_each(?))",
         "DELETE FROM assets WHERE id IN (SELECT value FROM json_each(?))",
     ] {

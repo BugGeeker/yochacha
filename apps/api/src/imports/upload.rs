@@ -18,14 +18,16 @@ fn detect(b: &[u8]) -> Option<(&'static str, &'static str)> {
     } else if b.starts_with(b"RIFF") && b.get(8..12) == Some(b"WEBP") {
         Some(("image", "image/webp"))
     } else if b.get(4..8) == Some(b"ftyp") {
-        match b.get(8..12)? {
-            b"avif" | b"avis" => Some(("image", "image/avif")),
-            b"qt  " => Some(("video", "video/quicktime")),
-            b"heic" | b"mif1" => None,
-            _ => Some(("video", "video/mp4")),
-        }
+        yo_media::iso_media(b)
     } else if b.starts_with(b"\x1a\x45\xdf\xa3") {
-        Some(("video", "video/webm"))
+        Some((
+            "video",
+            if b[..b.len().min(256)].windows(8).any(|w| w == b"matroska") {
+                "video/x-matroska"
+            } else {
+                "video/webm"
+            },
+        ))
     } else {
         None
     }
@@ -71,8 +73,8 @@ pub(super) async fn upload(
         if count > limit {
             return Err(Error(StatusCode::PAYLOAD_TOO_LARGE, "单个文件过大"));
         }
-        if head.len() < 32 {
-            head.extend_from_slice(&bytes[..bytes.len().min(32 - head.len())]);
+        if head.len() < 4096 {
+            head.extend_from_slice(&bytes[..bytes.len().min(4096 - head.len())]);
         }
         writer.push(&bytes).await?;
     }
@@ -84,7 +86,7 @@ pub(super) async fn upload(
     u.check()?;
     sqlx::query("UPDATE assets SET original_size=? WHERE id=? AND visible=0 AND original_size IS NULL RETURNING id").bind(count as i64).bind(&a).fetch_one(&mut *tx).await?;
     sqlx::query(
-        "INSERT INTO variants(id,asset,purpose,mime,size,wrapped) VALUES(?,?,'original',?,?,?)",
+        "INSERT INTO variants(id,asset,purpose,mime,size,wrapped) VALUES(?,?,'source',?,?,?)",
     )
     .bind(&v)
     .bind(&a)
@@ -93,7 +95,13 @@ pub(super) async fn upload(
     .bind(envelope)
     .execute(&mut *tx)
     .await?;
+    let digest = writer.checksum();
     writer.finish().await?;
+    sqlx::query("INSERT INTO integrity VALUES(?,?)")
+        .bind(&v)
+        .bind(digest)
+        .execute(&mut *tx)
+        .await?;
     u.check()?;
     published(&mut tx, &v).await?;
     tx.commit().await?;

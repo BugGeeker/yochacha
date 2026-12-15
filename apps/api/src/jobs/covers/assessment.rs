@@ -1,10 +1,9 @@
 use crate::auth::User;
-use crate::http::error::{Result, bad, expired};
+use crate::http::error::{Result, expired};
 use crate::jobs::covers::{Analysis, Candidate, VERSION, cover};
 use crate::jobs::{Grant, work};
 use crate::objects;
 use crate::state::{App, Tx};
-use sha2::{Digest, Sha256};
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 
@@ -26,24 +25,11 @@ pub(in crate::jobs) async fn record(
 async fn read(app: &App, u: &User, r: &SqliteRow) -> Result<Analysis> {
     u.check()?;
     let size = r.get::<i64, _>("size");
-    if !(1..=4 << 20).contains(&size) {
-        return Err(bad("预览尺寸异常"));
-    }
     let a = r.get::<&str, _>("asset");
     let v = r.get::<&str, _>("thumb");
     let key = objects::asset_key(u, a, r.get("wrapped"))?;
     let fk = objects::file_key(a, v, key.as_ref(), r.get("file_key"))?;
-    let mut reader = app.store.read(v, fk, size as u64).await?;
-    let mut bytes = Vec::with_capacity(size as usize);
-    while bytes.len() < size as usize {
-        u.check()?;
-        bytes.extend(reader.part(bytes.len() as u64, size as u64 - 1).await?);
-    }
-    if let Some(digest) = r.get::<Option<Vec<u8>>, _>("digest")
-        && digest[..] != Sha256::digest(&bytes)[..]
-    {
-        return Err(bad("预览校验失败"));
-    }
+    let bytes = objects::read_preview(app, u, v, fk, size as u64, r.get("digest")).await?;
     analyze(bytes).await
 }
 
@@ -85,7 +71,7 @@ pub(super) struct Selection {
 impl Selection {
     pub(super) async fn advance(&mut self, app: &App, u: &User) -> Result<bool> {
         let rows=sqlx::query("SELECT i.original_position,a.id asset,a.kind,a.name,a.wrapped,v.id thumb,v.size,v.wrapped file_key,(SELECT digest FROM integrity WHERE id=v.id) digest
-           FROM collection_items i JOIN assets a ON a.id=i.asset JOIN variants v ON v.asset=a.id AND v.purpose='thumb' AND v.verified=1
+           FROM collection_items i JOIN assets a ON a.id=i.asset AND a.visible=1 JOIN variants v ON v.asset=a.id AND v.purpose='thumb' AND v.verified=1
            WHERE i.collection=? AND a.owner=? AND (i.original_position,i.asset)>(?,?) ORDER BY i.original_position,i.asset LIMIT 16").bind(&self.collection).bind(&u.id).bind(self.position).bind(self.items.last().map_or("",|item|item.id.as_str())).fetch_all(&app.db).await?;
         for r in &rows {
             self.position = r.get("original_position");

@@ -18,7 +18,7 @@ pub(super) struct TicketBatch {
 #[derive(Serialize, ToSchema)]
 struct MediaTicket {
     #[serde(skip)]
-    original: bool,
+    primary: bool,
     version: String,
     mime: String,
     size: u64,
@@ -58,7 +58,7 @@ async fn one(app: &App, u: &User, c: &Config, r: &MediaRequest) -> Result<Ticket
     let k = access(app, u, a, r.grant.as_deref()).await?;
     let row = sqlx::query(
         "SELECT v.mime,v.purpose,v.size,v.wrapped FROM variants v JOIN assets a ON v.asset=a.id
-         WHERE v.id=? AND v.asset=? AND a.visible=1 AND (v.verified=1 OR v.purpose='original')",
+         WHERE v.id=? AND v.asset=? AND a.visible=1 AND v.verified=1 AND v.purpose IN ('main','thumb')",
     )
     .bind(v)
     .bind(a)
@@ -78,7 +78,15 @@ async fn one(app: &App, u: &User, c: &Config, r: &MediaRequest) -> Result<Ticket
         return Err(missing());
     }
     let key = file_key(a, v, k.as_ref(), row.get("wrapped"))?.ok_or_else(denied)?;
-    let footer = app.store.encrypted_footer(v, &key, size).await?;
+    let footer = match app.store.encrypted_footer(v, &key, size).await {
+        Ok(footer) => footer,
+        Err(e) => {
+            if row.get::<&str, _>("purpose") == "thumb" {
+                crate::objects::queue_repair(app, v).await?;
+            }
+            return Err(e.into());
+        }
+    };
     let time = now();
     let paths = (r.start..count.min(r.start + 32))
         .map(|i| c.path(v, i))
@@ -86,7 +94,7 @@ async fn one(app: &App, u: &User, c: &Config, r: &MediaRequest) -> Result<Ticket
     Ok(TicketResult {
         direct: false,
         ticket: Some(MediaTicket {
-            original: row.get::<&str, _>("purpose") == "original",
+            primary: row.get::<&str, _>("purpose") == "main",
             version: r.version.clone(),
             mime,
             size,
@@ -143,7 +151,7 @@ pub(super) async fn issue(
         let valid: bool = sqlx::query_scalar(
             "SELECT EXISTS(
             SELECT 1 FROM variants v JOIN assets a ON a.id=v.asset
-            WHERE v.id=? AND a.id=? AND a.visible=1 AND (v.verified=1 OR v.purpose='original')
+            WHERE v.id=? AND a.id=? AND a.visible=1 AND v.verified=1 AND v.purpose IN ('main','thumb')
             AND ((? IS NULL AND a.owner=?) OR EXISTS(
                 SELECT 1 FROM shares s JOIN collection_items i ON i.collection=s.collection
                 JOIN share_keys k ON k.grant_id=s.id AND k.asset=i.asset
@@ -159,7 +167,7 @@ pub(super) async fn issue(
         .await?;
         if !valid
             || out.ticket.as_ref().is_some_and(|t| {
-                t.original
+                t.primary
                     && t.size > t.blocks * yo_storage::BLOCK as u64
                     && !app.cdn.hold(&t.version)
             })

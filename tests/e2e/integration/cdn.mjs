@@ -4,6 +4,7 @@ import {
   server,
   fixture,
   importFile,
+  published,
   password,
 } from "../support/api.mjs";
 import { edge } from "../../../deploy/cdn/local.mjs";
@@ -239,10 +240,10 @@ try {
   const asset = await importFile(a, movie, "clip.mp4", "new:CDN", "video");
   const photo = await importFile(a, image, "image.png", "");
   const version = (await a("assets/" + asset + "/playback")).items.find(
-    (v) => v.purpose === "original",
+    (v) => v.purpose === "main",
   ).id;
   const photoVersion = (await a("assets/" + photo + "/playback")).items.find(
-    (v) => v.purpose === "original",
+    (v) => v.purpose === "main",
   ).id;
   config.enabled = true;
   const proof = Array.from(
@@ -337,6 +338,7 @@ try {
     )[0].ticket,
   );
   await a("imports/" + staged.id + "/commit", {});
+  await published(a, stagedAsset);
   assert.equal((await raw(stagedPath, keys.origin_key)).status, 200);
   const paths = process.env.YO_PERF ? await seedGallery(a, image) : [];
   const savedKey = process.env.YOCHACHA_CDN_KEY;
@@ -359,7 +361,9 @@ try {
       ? webkit.launchPersistentContext(temp + "/browser")
       : chromium.launch({ channel: "chrome" }));
   const ctx =
-    process.env.YO_BROWSER === "webkit" ? browser : await browser.newContext({locale:"zh-CN"});
+    process.env.YO_BROWSER === "webkit"
+      ? browser
+      : await browser.newContext({ locale: "zh-CN" });
   const page = await ctx.newPage();
   page.setDefaultTimeout(12000);
   page.on("pageerror", (e) => console.log(e.name));
@@ -536,7 +540,7 @@ try {
       const large = Buffer.concat([fixture(true), randomBytes(34 * 1048576)]);
       const largeId = await importFile(a, large, "large.mp4", "", "video");
       const v = (await a("assets/" + largeId + "/playback")).items.find(
-        (i) => i.purpose === "original",
+        (i) => i.purpose === "main",
       ).id;
       const uri =
         "/_media/" + account + "/api/assets/" + largeId + "/variants/" + v;
@@ -650,7 +654,7 @@ try {
     const exactId = await importFile(a, exact, "exact.png", "");
     const exactVersion = (
       await a("assets/" + exactId + "/playback")
-    ).items.find((v) => v.purpose === "original").id;
+    ).items.find((v) => v.purpose === "main").id;
     const exactUrl =
       "/_media/" +
       account +
@@ -694,7 +698,7 @@ try {
           : await readFile(path);
       const asset = await importFile(a, src, "sample." + ext, "");
       const v = (await a("assets/" + asset + "/playback")).items.find(
-        (i) => i.purpose === "original",
+        (i) => i.purpose === "main",
       ).id;
       const uri =
         "/_media/" + account + "/api/assets/" + asset + "/variants/" + v;
@@ -716,11 +720,12 @@ try {
       "fresh.mp4",
       "new:derived",
       "video",
+      { video: { format: "h264" } },
     );
     const id = (await a("assets/" + clip + "/playback")).items.find(
-      (v) => v.purpose === "original",
+      (v) => v.purpose === "main",
     ).id;
-    const originalPath = new URL(
+    const mainPath = new URL(
       (await get(a, account, [{ asset: clip, version: id, start: 0 }]))[0]
         .ticket.urls[0],
     ).pathname;
@@ -733,8 +738,8 @@ try {
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
     const tracks = (await a("assets/" + clip + "/playback")).items;
-    assert.deepEqual(tracks.map((t) => t.purpose).sort(), ["av1", "h264"]);
-    assert.equal((await raw(originalPath, env.ORIGIN_KEY)).status, 403);
+    assert.deepEqual(tracks.map((t) => t.purpose).sort(), ["main"]);
+    assert.equal((await raw(mainPath, env.ORIGIN_KEY)).status, 200);
     for (const track of tracks) {
       const uri =
         "/_media/" + account + "/api/assets/" + clip + "/variants/" + track.id;

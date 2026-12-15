@@ -19,8 +19,14 @@ pub(super) struct CoverStatus {
 }
 
 pub(super) async fn status(app: &App, u: &User) -> Result<CoverStatus> {
+    // Until a main verifies, only the migration itself is actionable. Its
+    // dependent preview work remains queued and resumes after a successful retry.
     let (pending,failed):(i64,i64)=sqlx::query_as("WITH tasks AS (
       SELECT phase='failed' failed FROM cover_analysis f JOIN variants v ON v.id=f.thumb JOIN assets a ON a.id=v.asset WHERE a.owner=?1 AND phase!='ready'
+        AND EXISTS(SELECT 1 FROM variants m WHERE m.asset=a.id AND m.purpose='main' AND m.verified=1)
+      UNION ALL SELECT r.failed FROM preview_repairs r JOIN assets a ON a.id=r.asset WHERE a.owner=?1 AND a.visible=1
+        AND EXISTS(SELECT 1 FROM variants m WHERE m.asset=a.id AND m.purpose='main' AND m.verified=1)
+      UNION ALL SELECT l.failed FROM legacy_media l JOIN assets a ON a.id=l.asset WHERE a.owner=?1
       UNION ALL SELECT q.failed FROM cover_queue q JOIN collections c ON c.id=q.collection WHERE c.owner=?1)
       SELECT count(*)-coalesce(sum(failed),0),coalesce(sum(failed),0) FROM tasks").bind(&u.id).fetch_one(&app.db).await?;
     Ok(CoverStatus { pending, failed })
@@ -38,6 +44,13 @@ pub(super) async fn retry(State(app): State<App>, u: User) -> Reply {
     let mut tx = app.transaction().await?;
     sqlx::query("UPDATE cover_analysis SET phase='scan' WHERE phase='failed' AND thumb IN(SELECT v.id FROM variants v JOIN assets a ON a.id=v.asset WHERE a.owner=?)").bind(&u.id).execute(&mut *tx).await?;
     sqlx::query("UPDATE cover_queue SET failed=0 WHERE failed=1 AND collection IN(SELECT id FROM collections WHERE owner=?)").bind(&u.id).execute(&mut *tx).await?;
+    sqlx::query(
+        "UPDATE preview_repairs SET failed=0 WHERE asset IN(SELECT id FROM assets WHERE owner=?)",
+    )
+    .bind(&u.id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("UPDATE legacy_media SET failed=0 WHERE selected IS NOT NULL AND asset IN (SELECT id FROM assets WHERE owner=?)").bind(&u.id).execute(&mut *tx).await?;
     tx.commit().await?;
     ok()
 }
@@ -46,7 +59,6 @@ pub(super) async fn retry(State(app): State<App>, u: User) -> Reply {
 pub(super) struct Worker {
     batch: Option<Selection>,
     retired: Vec<String>,
-    jpeg_cursor: std::collections::HashMap<String, i64>,
 }
 
 impl Worker {
@@ -58,7 +70,7 @@ impl Worker {
         if let Some(i) = self
             .retired
             .iter()
-            .position(|v| !app.readers.lock().unwrap().contains_key(v))
+            .position(|v| !app.cdn.reading(v) && !app.readers.lock().unwrap().contains_key(v))
         {
             let id = self.retired.swap_remove(i);
             if objects::discard(app, &id).await.is_err() {
@@ -80,15 +92,15 @@ impl Worker {
             }
             self.reset()
         }
-        self.jpeg_cursor
-            .retain(|owner, _| users.iter().any(|u| u.id == *owner));
         for u in users {
             // 按阶段走索引，避免每取一项都将整库待办重新排序。
             let mut row = None;
             for phase in ["urgent", "scan", "sample"] {
                 row=sqlx::query("SELECT f.phase,f.quality,f.thumb,a.id asset,a.kind,a.wrapped,v.size,v.wrapped file_key,(SELECT digest FROM integrity WHERE id=v.id) digest
                   FROM cover_analysis f JOIN variants v ON v.id=f.thumb JOIN assets a ON a.id=v.asset
-                  WHERE f.phase=? AND a.owner=? LIMIT 1").bind(phase).bind(&u.id).fetch_optional(&app.db).await?;
+                  WHERE f.phase=? AND a.owner=?
+                  AND EXISTS(SELECT 1 FROM variants m WHERE m.asset=a.id AND m.purpose='main' AND m.verified=1)
+                  LIMIT 1").bind(phase).bind(&u.id).fetch_optional(&app.db).await?;
                 if row.is_some() {
                     break;
                 }
@@ -122,31 +134,12 @@ impl Worker {
                 self.advance(app, &u).await?;
                 return Ok(true);
             }
-            // 每次解锁按行序扫描一次。只补已完成且缺少阅读副本的旧 JPEG。
-            let last = self.jpeg_cursor.get(&u.id).copied().unwrap_or(0);
-            if last == i64::MAX {
-                continue;
+            if work::migrate_one(app, &u, &mut self.retired).await?
+                || work::repair(app, &u, &mut self.retired).await?
+            {
+                pulse(app, &u);
+                return Ok(true);
             }
-            let next = sqlx::query("SELECT a.rowid cursor,a.id asset,a.wrapped,v.id,v.size,v.wrapped file_key,t.id thumb,t.size thumb_size
-                FROM assets a JOIN jobs j ON j.asset=a.id AND j.state='done'
-                JOIN variants v ON v.asset=a.id AND v.purpose='original'
-                JOIN variants t ON t.asset=a.id AND t.purpose='thumb' AND t.verified=1
-                WHERE a.owner=? AND a.rowid>? AND a.visible=1 AND v.mime='image/jpeg' AND v.size>=?
-                AND NOT EXISTS(SELECT 1 FROM variants WHERE asset=a.id AND purpose='reading')
-                ORDER BY a.rowid LIMIT 1").bind(&u.id).bind(last).bind(yo_media::LARGE_JPEG as i64).fetch_optional(&app.db).await?;
-            let Some(r) = next else {
-                self.jpeg_cursor.insert(u.id.clone(), i64::MAX);
-                continue;
-            };
-            match work::backfill_jpeg(app, &u, &r).await {
-                Ok(true) => self.retired.push(r.get("thumb")),
-                Ok(false) => (),
-                Err(_) if u.check().is_err() => return Ok(false),
-                Err(_) => tracing::warn!("阅读版补算失败，保留原件，下次解锁重试"),
-            }
-            self.jpeg_cursor.insert(u.id.clone(), r.get("cursor"));
-            pulse(app, &u);
-            return Ok(true);
         }
         Ok(false)
     }

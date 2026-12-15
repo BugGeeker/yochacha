@@ -1,29 +1,23 @@
 <script setup lang="ts">
 import { ref, computed, watch, onBeforeUnmount, onMounted } from "vue";
-import { downloadOriginal } from "../media/distribution";
+
 import { useMediaVariants } from "../media/useMediaVariants";
 import { useReadingImage } from "../media/useReadingImage";
-import { streamOriginal, mediaUrl } from "../media/variants";
+import { streamMain, mediaUrl, downloadMedia } from "../media/variants";
 import { message } from "../../shared/format";
 import { type Variant, type Card } from "@yochacha/api-client";
 import { ChevronLeft, ChevronRight, X, Button, RefreshCw } from "@yochacha/ui";
 import { useViewerSwipe } from "./useViewerSwipe";
 import ReadingImage from "../media/ReadingImage.vue";
-import { useReadingQuality } from "../media/useReadingQuality";
-const { quality: listQuality } = useReadingQuality();
 const downloadError = ref(false);
 function preview(item: Card, position: number) {
-  if (item.kind === "image" && listQuality.value === "original") {
-    const original = item.originalImage ?? item.reading;
-    return original && hasImage(mediaUrl(item, original)) ? original : null;
-  }
   if (
     position === 0 &&
     item.kind === "image" &&
-    item.reading &&
-    hasImage(mediaUrl(item, item.reading))
+    item.mainImage &&
+    hasImage(mediaUrl(item, item.mainImage))
   )
-    return item.reading;
+    return item.mainImage;
   return item.thumbnail;
 }
 const props = defineProps<{ items: Card[]; index: number }>();
@@ -34,43 +28,29 @@ const { url: poster } = useReadingImage(() => {
   const c = card.value;
   return c?.kind === "video" && c.thumbnail ? mediaUrl(c, c.thumbnail) : "";
 });
-const variants = ref<Variant[]>([]),
-  choice = ref(0),
+const current = ref<Variant>(),
   error = ref(""),
   video = ref<HTMLVideoElement>(),
   box = ref<HTMLDialogElement>(),
   zoom = ref(false);
-const current = computed(() => variants.value[choice.value]);
+
 const src = computed(() =>
   card.value && current.value ? mediaUrl(card.value, current.value.id) : "",
 );
-const original = computed(() =>
-  variants.value.find((v) => v.purpose === "original"),
-);
-async function saveOriginal() {
-  if (!card.value || !original.value) return;
+async function download() {
+  if (!card.value || !current.value) return;
   const token = generation;
   downloadError.value = false;
-  const ext =
-    original.value.mime.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || "bin";
-  const name = card.value.title.replace(/[\/]/g, "-").slice(0, 120);
   try {
-    await downloadOriginal(
-      mediaUrl(card.value, original.value.id),
-      name.toLowerCase().endsWith("." + ext) ? name : name + "." + ext,
-    );
+    await downloadMedia(card.value, current.value);
   } catch {
     if (token === generation) downloadError.value = true;
   }
 }
 let previousOverflow = "";
-let switched = false;
-let resume = 0;
-let autoplay = true;
 const loaded = ref(false),
   settled = ref(false),
-  revision = ref(0),
-  degraded = ref(false);
+  revision = ref(0);
 let generation = 0;
 async function ready(event: Event) {
   const img = event.target as HTMLImageElement;
@@ -109,7 +89,6 @@ type Slide = {
   item: Card;
   position: number;
   posterId: Card["thumbnail"];
-  quality: string;
 };
 const slides = computed<Slide[]>((prior) =>
   [previous.value, props.index, next.value].flatMap((index, position) => {
@@ -118,14 +97,11 @@ const slides = computed<Slide[]>((prior) =>
       ? [
           {
             item,
-            quality: listQuality.value,
+
             position: position - 1,
             posterId:
-              prior?.find(
-                (slide) =>
-                  slide.item.id === item.id &&
-                  slide.quality === listQuality.value,
-              )?.posterId ?? preview(item, position - 1),
+              prior?.find((slide) => slide.item.id === item.id)?.posterId ??
+              preview(item, position - 1),
           },
         ]
       : [];
@@ -147,37 +123,16 @@ function stop() {
     video.value.load();
   }
 }
-function switchVersion(automatic = false) {
-  const v = video.value;
-  if (v) {
-    if (v.readyState > 0) {
-      resume = v.currentTime;
-      if (!automatic) autoplay = !v.paused;
-    }
-    stop();
-  }
-  switched = automatic;
-  choice.value = 1 - choice.value;
-  error.value = "";
-}
 function fallback() {
   if (!src.value) return;
   if (card.value) forget(card.value);
-  if (
-    !switched &&
-    variants.value.length > 1 &&
-    (card.value?.kind !== "image" || listQuality.value !== "original")
-  ) {
-    if (card.value?.kind === "image") degraded.value = true;
-    switchVersion(true);
-  } else error.value = "暂时无法显示，访问权限或处理状态可能已变更。";
+  error.value =
+    video.value?.error && [3, 4].includes(video.value.error.code)
+      ? "当前设备无法播放，请下载视频后查看"
+      : "暂时无法显示，访问权限或处理状态可能已变更。";
 }
 function play() {
-  const v = video.value;
-  if (v) {
-    if (resume && resume < v.duration) v.currentTime = resume;
-    if (autoplay) void v.play().catch(() => {});
-  }
+  void video.value?.play().catch(() => {});
 }
 watch(
   [() => card.value?.id, revision],
@@ -186,26 +141,21 @@ watch(
     generation++;
     downloadError.value = false;
     settled.value = false;
-    degraded.value = false;
+
     loaded.value = false;
     stop();
     error.value = "";
-    choice.value = 0;
-    variants.value = [];
-    switched = false;
+    current.value = undefined;
     zoom.value = false;
-    resume = 0;
-    autoplay = true;
     const c = card.value;
     if (!c) return emit("close");
     const controller = new AbortController();
     cleanup(() => controller.abort());
     try {
-      const quality = c.kind === "video" ? "optimized" : "original";
-      const options = await loadVariants(c, quality, controller.signal);
+      const [main] = await loadVariants(c, controller.signal);
       if (controller.signal.aborted) return;
-      variants.value = options;
-      if (!variants.value.length) throw Error("暂无可用版本");
+      if (!main) throw Error("暂无可用文件");
+      current.value = main;
     } catch (e) {
       if (!controller.signal.aborted) error.value = message(e);
     }
@@ -233,25 +183,14 @@ onBeforeUnmount(() => {
     @keydown.right="move(1)"
   >
     <header class="row">
-      <Button v-if="original" variant="ghost" @click="saveOriginal">{{
-        $t("下载原件")
+      <Button v-if="current" variant="ghost" @click="download">{{
+        $t(card?.kind === "video" ? "下载视频" : "下载图片")
       }}</Button>
-      <Button
-        v-if="degraded || (error && card?.kind === 'image')"
-        variant="ghost"
-        @click="revision++"
-        ><RefreshCw />{{ $t("重试原图") }}</Button
+      <Button v-if="error" variant="ghost" @click="revision++"
+        ><RefreshCw />{{ $t("重试") }}</Button
       >
       <span class="truncate">{{ card?.title }}</span><small
         >{{ index + 1 }} / {{ items.length }}</small
-      >
-      <Button
-        v-if="current && card?.kind === 'video' && variants.length > 1"
-        variant="ghost"
-        @click="switchVersion()"
-        ><RefreshCw />{{
-          current.purpose === "h264" ? "H.264" : current.purpose.toUpperCase()
-        }}</Button
       >
       <button
         autofocus
@@ -280,7 +219,8 @@ onBeforeUnmount(() => {
           <ReadingImage
             v-if="posterId"
             :hidden="
-              position === 0 && (settled || (!!src && item.kind === 'video'))
+              position === 0 &&
+              (settled || (!!src && !error && item.kind === 'video'))
             "
             class="viewer-preview"
             :style="
@@ -297,7 +237,7 @@ onBeforeUnmount(() => {
         <!-- 邻页只显示海报。当前播放器独立于循环，始终对应单个视频元素。 -->
         <div class="frame" :class="{ zoom }">
           <p v-if="downloadError" class="viewer-error" role="alert">
-            {{ $t("原件下载失败，请刷新后重试") }}
+            {{ $t("下载失败，请刷新后重试") }}
           </p>
           <p v-if="error" class="viewer-error" role="alert">{{ $t(error) }}</p>
           <video
@@ -317,12 +257,12 @@ onBeforeUnmount(() => {
             v-else-if="src"
             :key="src"
             :src="src"
-            :direct="listQuality !== 'original' && streamOriginal(current)"
+            :direct="streamMain(current)"
             :alt="card?.title"
             draggable="false"
             :class="{ pending: !loaded }"
             @load="ready"
-            :retries="choice ? 0 : 3"
+            :retries="3"
             @click="toggleZoom"
             @error="fallback"
           />

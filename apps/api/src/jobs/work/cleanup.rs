@@ -1,105 +1,197 @@
+use super::{Failure, Grant, Object, Task, retire};
+use crate::auth::User;
 use crate::http::error::Result;
-use crate::jobs::Grant;
-use crate::jobs::work::Failure;
-use crate::objects::file_key;
+use crate::objects::{asset_key, file_key};
 use crate::state::App;
 use sha2::{Digest, Sha256};
 use sqlx::Row;
-use yo_crypto::Key;
 
-pub async fn cleanup(app: &App, a: &str, g: &Grant) -> Result<()> {
-    let r = sqlx::query("SELECT original,replacement FROM cleanup_tasks WHERE asset=?")
-        .bind(a)
-        .fetch_one(&app.db)
+pub(super) async fn verify(app: &App, g: &Grant, a: &str, obj: &Object) -> Result<Vec<u8>> {
+    let expected = sqlx::query_scalar::<_, Vec<u8>>("SELECT digest FROM integrity WHERE id=?")
+        .bind(&obj.v)
+        .fetch_optional(&app.db)
         .await?;
-    let original: String = r.get("original");
-    let replacement: String = r.get("replacement");
-    if app.cdn.reading(&original) || app.readers.lock().unwrap().contains_key(&original) {
-        return Ok(());
-    }
-    let rows=sqlx::query("SELECT id,purpose,wrapped,size,(SELECT digest FROM integrity i WHERE i.id=variants.id) digest FROM variants WHERE asset=? AND (id=? OR purpose='h264') AND verified=1").bind(a).bind(&replacement).fetch_all(&app.db).await?;
-    if !rows.iter().any(|r| r.get::<&str, _>("id") == replacement)
-        || rows.iter().any(|r| r.get::<&str, _>("purpose") == "av1") && rows.len() != 2
-    {
-        return Err(Failure::Verify.into());
-    }
-    for row in rows {
-        let v: &str = row.get("id");
-        let len = row.get::<i64, _>("size") as u64;
-        let fk = file_key(a, v, g.key.as_ref(), row.get("wrapped"))?;
-        let expected: Option<Vec<u8>> = row.get("digest");
-        if let Err(e) = check_version(app, g, v, fk, len, expected.as_deref()).await {
-            // 原件仍在时撤下复核失败的衍生版，保留对象以便诊断。下次重试使用新版本号。
-            let _gate = app.gate.lock().await;
-            g.check()?;
-            let mut tx = app.transaction().await?;
-            let changed=sqlx::query("UPDATE variants SET purpose='damaged:'||id,verified=0
-              WHERE id=?1 AND asset=?2 AND purpose IN ('display','av1','h264')
-              AND EXISTS(SELECT 1 FROM variants o WHERE o.id=?3 AND o.asset=?2 AND o.purpose='original')")
-              .bind(v).bind(a).bind(&original).execute(&mut *tx).await?;
-            if changed.rows_affected() == 1 {
-                sqlx::query("DELETE FROM cleanup_tasks WHERE original=? AND asset=?")
-                    .bind(&original)
-                    .bind(a)
-                    .execute(&mut *tx)
-                    .await?;
-            }
-            g.check()?;
-            tx.commit().await?;
-            return Err(e);
+    let key = file_key(a, &obj.v, g.key.as_ref(), obj.wrapped.clone())?;
+    let mut file = app.store.read(&obj.v, key, obj.size).await?;
+    let mut hash = Sha256::new();
+    let mut pos = 0;
+    while pos < obj.size {
+        g.check()?;
+        let part = file.part(pos, obj.size - 1).await?;
+        if part.is_empty() {
+            return Err(Failure::Verify.into());
         }
+        pos += part.len() as u64;
+        hash.update(part);
     }
-    let _gate = app.gate.lock().await;
-    g.check()?;
-    if app.cdn.reading(&original) || app.readers.lock().unwrap().contains_key(&original) {
-        return Ok(());
+    let digest = hash.finalize().to_vec();
+    if expected.as_ref().is_some_and(|d| d != &digest) {
+        return Err(yo_storage::Error::Invalid.into());
     }
-    let mut tx = app.transaction().await?;
-    // 提交逻辑退役后若进程中断，清理记录会保留到下次授权。
-    if sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM variants WHERE id=?)")
-        .bind(&original)
-        .fetch_one(&mut *tx)
-        .await?
-    {
-        sqlx::query("DELETE FROM variants WHERE id=? AND purpose='original' AND asset=? AND EXISTS(SELECT 1 FROM variants v WHERE v.asset=? AND v.id=? AND v.verified=1 AND v.size<variants.size) RETURNING id").bind(&original).bind(a).bind(a).bind(&replacement).fetch_one(&mut *tx).await?;
-    }
-    g.check()?;
-    tx.commit().await?;
-    g.check()?;
-    let _hold = app.backup.unlink.read().await;
-    app.store.delete(&original).await?;
-    let mut tx = app.transaction().await?;
-    sqlx::query("DELETE FROM cleanup_tasks WHERE original=?")
-        .bind(original)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("UPDATE jobs SET state='done',progress=100 WHERE asset=?")
-        .bind(a)
-        .execute(&mut *tx)
-        .await?;
-    tx.commit().await?;
-    Ok(())
+    Ok(digest)
 }
 
-async fn check_version(
+struct Checked {
+    digest: Vec<u8>,
+    width: i64,
+    height: i64,
+    duration: f64,
+}
+impl Task<'_> {
+    async fn check_legacy(&self, mime: &str) -> Result<Checked> {
+        let digest = verify(self.app, self.g, self.a, &self.orig).await?;
+        // Legacy originals have no stored digest. Require a successful decode
+        // before removing any alternatives, and use the selected file's size.
+        let (width, height, duration) = if mime.starts_with("video/") || mime == "image/avif" {
+            let format = if matches!(mime, "video/webm" | "video/x-matroska") {
+                "matroska"
+            } else {
+                "mov"
+            };
+            let f = self.input(&self.orig, format).await?;
+            let info = f.probe().await?;
+            f.validate().await?;
+            (
+                info.width,
+                info.height,
+                if mime == "image/avif" {
+                    0.
+                } else {
+                    info.duration
+                },
+            )
+        } else {
+            let data = self.image_bytes().await?;
+            let (w, h, _) =
+                tokio::task::spawn_blocking(move || yo_media::thumbnail(&data)).await??;
+            (w, h, 0.)
+        };
+        Ok(Checked {
+            digest,
+            width,
+            height,
+            duration,
+        })
+    }
+}
+
+// selected is the preferred object id, previous is the legacy role of the
+// current main. A fallback must remain reversible after a restart or retry.
+pub(in crate::jobs) async fn migrate_one(
     app: &App,
-    g: &Grant,
-    v: &str,
-    fk: Option<Key>,
-    len: u64,
-    expected: Option<&[u8]>,
-) -> Result<()> {
-    let mut file = app.store.read(v, fk, len).await?;
-    let mut offset = 0;
-    let mut hash = Sha256::new();
-    while offset < len {
+    u: &User,
+    retired: &mut Vec<String>,
+) -> Result<bool> {
+    let row = sqlx::query(
+        "SELECT l.asset,l.selected,l.previous,a.wrapped FROM legacy_media l
+        JOIN assets a ON a.id=l.asset WHERE a.owner=? AND l.failed=0 LIMIT 1",
+    )
+    .bind(&u.id)
+    .fetch_optional(&app.db)
+    .await?;
+    let Some(row) = row else { return Ok(false) };
+    let a: &str = row.get("asset");
+    let preferred: &str = row.get("selected");
+    let previous: &str = row.get("previous");
+    let mut g = Grant::new(&u.id, u.until, asset_key(u, a, row.get("wrapped"))?);
+    g.cancel = u.cancel.child_token();
+    let candidates=sqlx::query("SELECT id,size,mime,wrapped,CASE WHEN purpose='main' THEN ? ELSE purpose END role
+        FROM variants WHERE asset=? AND (id=? OR purpose='main'
+        OR (verified=1 AND purpose IN ('display','reading','h264','av1')))
+        ORDER BY CASE role WHEN 'original' THEN 0 WHEN 'av1' THEN 2 WHEN 'reading' THEN 2 ELSE 1 END")
+        .bind(previous).bind(a).bind(preferred).fetch_all(&app.db).await?;
+    let mut chosen = None;
+    for v in &candidates {
         g.check()?;
-        let part = file.part(offset, len - 1).await?;
-        hash.update(&part);
-        offset += part.len() as u64;
+        let t = Task {
+            app,
+            g: &g,
+            a,
+            orig: Object {
+                v: v.get("id"),
+                size: v.get::<i64, _>("size") as u64,
+                wrapped: v.get("wrapped"),
+            },
+        };
+        if let Ok(check) = t.check_legacy(v.get("mime")).await {
+            chosen = Some((v, check));
+            break;
+        }
     }
-    if expected != Some(&hash.finalize()[..]) {
-        return Err(Failure::Verify.into());
+    u.check()?;
+    let _gate = app.gate.lock().await;
+    let mut tx = app.transaction().await?;
+    let mut others: Vec<String> = Vec::new();
+    let mut notice = Some("主文件校验未通过，保留全部文件");
+    if let Some((v, check)) = chosen {
+        let id: &str = v.get("id");
+        sqlx::query("UPDATE variants SET purpose=? WHERE asset=? AND purpose='main'")
+            .bind(previous)
+            .bind(a)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "UPDATE variants SET purpose='main',verified=1 WHERE id=? AND asset=? RETURNING id",
+        )
+        .bind(id)
+        .bind(a)
+        .fetch_one(&mut *tx)
+        .await?;
+        sqlx::query("INSERT OR IGNORE INTO integrity VALUES(?,?)")
+            .bind(id)
+            .bind(check.digest)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE assets SET width=?,height=?,duration=? WHERE id=?")
+            .bind(check.width)
+            .bind(check.height)
+            .bind(check.duration)
+            .bind(a)
+            .execute(&mut *tx)
+            .await?;
+        if id == preferred {
+            notice = None;
+            others = sqlx::query_scalar(
+                "SELECT id FROM variants WHERE asset=? AND purpose NOT IN ('main','thumb')",
+            )
+            .bind(a)
+            .fetch_all(&mut *tx)
+            .await?;
+            for id in &others {
+                retire(&mut tx, a, id).await?;
+            }
+            sqlx::query("DELETE FROM legacy_media WHERE asset=?")
+                .bind(a)
+                .execute(&mut *tx)
+                .await?;
+        } else {
+            notice = Some("首选文件校验失败，已使用可用副本并保留全部文件");
+            sqlx::query("UPDATE legacy_media SET previous=? WHERE asset=?")
+                .bind(v.get::<&str, _>("role"))
+                .bind(a)
+                .execute(&mut *tx)
+                .await?;
+        }
+    } else {
+        sqlx::query("UPDATE variants SET verified=0 WHERE asset=? AND purpose='main'")
+            .bind(a)
+            .execute(&mut *tx)
+            .await?;
     }
-    Ok(())
+    if notice.is_some() {
+        sqlx::query("UPDATE legacy_media SET failed=1 WHERE asset=?")
+            .bind(a)
+            .execute(&mut *tx)
+            .await?;
+        tracing::warn!(asset = a, "首选文件校验失败，保留全部文件");
+    }
+    sqlx::query("UPDATE jobs SET notice=? WHERE asset=?")
+        .bind(notice)
+        .bind(a)
+        .execute(&mut *tx)
+        .await?;
+    u.check()?;
+    tx.commit().await?;
+    retired.extend(others);
+    Ok(true)
 }

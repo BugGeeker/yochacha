@@ -32,15 +32,6 @@ impl Span {
         (start <= end && end < total).then_some(Self { start, end })
     }
 }
-/// 封面及兼容版字节数不参与节省空间的判断。
-pub fn recyclable(
-    original: u64,
-    verified_primary: Option<u64>,
-    video: bool,
-    compatible_verified: bool,
-) -> bool {
-    verified_primary.is_some_and(|n| n > 0 && n < original) && (!video || compatible_verified)
-}
 pub fn deadline(start: i64, hours: i64) -> Option<i64> {
     (hours > 0).then_some(())?;
     start.checked_add(hours.checked_mul(3600)?)
@@ -61,15 +52,6 @@ mod tests {
             Span::parse(Some("bytes=2-99"), 4),
             Span::parse(Some("bytes=2-"), 4)
         );
-    }
-    #[test]
-    fn cleanup() {
-        assert!(recyclable(1000, Some(400), true, true));
-        for n in [None, Some(0), Some(1000), Some(1001)] {
-            assert!(!recyclable(1000, n, true, true))
-        }
-        assert!(!recyclable(1000, Some(400), true, false));
-        assert!(recyclable(1000, Some(400), false, false));
     }
     #[test]
     fn clock() {

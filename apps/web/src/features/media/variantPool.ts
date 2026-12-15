@@ -1,5 +1,5 @@
 import type { Card, Variant } from "@yochacha/api-client";
-import { playback, type ImageQuality } from "./variants";
+import { playback } from "./variants";
 
 interface Pending {
   controller: AbortController;
@@ -10,19 +10,12 @@ type Entry = Variant[] | Pending;
 
 // 生命周期只覆盖当前阅读页。卡片替换时结果随旧对象回收。
 export class VariantPool {
-  private entries = new WeakMap<Card, Partial<Record<ImageQuality, Entry>>>();
+  private entries = new WeakMap<Card, Entry>();
   private active = new Set<Pending>();
-  async load(
-    card: Card,
-    quality: ImageQuality,
-    signal: AbortSignal,
-    refresh = false,
-  ) {
+  async load(card: Card, signal: AbortSignal, refresh = false) {
     signal.throwIfAborted();
-    if (card.grant) return playback(card, signal, quality);
-    const slots = this.entries.get(card) ?? {};
-    this.entries.set(card, slots);
-    let entry = slots[quality];
+    if (card.grant) return playback(card, signal);
+    let entry = this.entries.get(card);
     if (Array.isArray(entry)) {
       if (!refresh) return entry;
       entry = undefined;
@@ -32,16 +25,17 @@ export class VariantPool {
       const pending: Pending = {
         controller,
         users: 0,
-        ready: playback(card, controller.signal, quality),
+        ready: playback(card, controller.signal),
       };
-      slots[quality] = entry = pending;
+      this.entries.set(card, pending);
+      entry = pending;
       this.active.add(entry);
       const settle = (result?: Variant[]) => {
         this.active.delete(pending);
-        if (slots[quality] !== pending) return;
+        if (this.entries.get(card) !== pending) return;
         if (result?.length && !controller.signal.aborted)
-          slots[quality] = result;
-        else delete slots[quality];
+          this.entries.set(card, result);
+        else this.entries.delete(card);
       };
       void pending.ready.then(settle, () => settle());
     }
@@ -49,7 +43,7 @@ export class VariantPool {
     job.users++;
     const release = () => {
       if (--job.users === 0 && this.active.has(job)) {
-        if (slots[quality] === job) delete slots[quality];
+        if (this.entries.get(card) === job) this.entries.delete(card);
         job.controller.abort();
       }
     };

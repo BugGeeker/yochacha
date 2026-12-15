@@ -4,7 +4,7 @@ use crate::jobs::{Grant, covers};
 use crate::objects;
 use crate::state::{App, now};
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use sqlx::Row;
 
 #[derive(serde::Serialize, utoipa::ToSchema, sqlx::Type)]
@@ -14,7 +14,6 @@ enum JobState {
     Pending,
     Running,
     Waiting,
-    Cleanup,
     Failed,
     Done,
 }
@@ -33,34 +32,60 @@ struct Job {
     #[schema(required)]
     error: Option<String>,
     #[schema(required)]
-    av1: Option<i64>,
+    notice: Option<String>,
     #[schema(required)]
-    h264: Option<i64>,
-    #[schema(required)]
-    reading: Option<i64>,
-    #[schema(required)]
-    display: Option<i64>,
+    mime: Option<String>,
 }
 
 #[derive(serde::Serialize, utoipa::ToSchema)]
 pub(super) struct Jobs {
     items: Vec<Job>,
+    notices: i64,
+    total: i64,
     covers: covers::CoverStatus,
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+pub(super) struct JobFilter {
+    offset: u32,
+    notices: bool,
 }
 
 #[utoipa::path(
     get,
     path = "/jobs",
     operation_id = "listJobs",
+    params(("offset" = Option<u32>, Query), ("notices" = Option<bool>, Query)),
     responses((status = 200, body = Jobs))
 )]
-pub(super) async fn list(State(app): State<App>, u: User) -> Result<Json<Jobs>> {
-    let rows=sqlx::query("SELECT a.id,a.title,a.batch,i.expires,j.state,j.progress,j.error,j.attempt,a.original_size,
-    sum(v.size) total, max(CASE WHEN v.purpose='av1' THEN v.size END) av1,
-    max(CASE WHEN v.purpose='h264' THEN v.size END) h264,
-    max(CASE WHEN v.purpose='reading' THEN v.size END) reading, max(CASE WHEN v.purpose='display' THEN v.size END) display
-    FROM jobs j JOIN assets a ON j.asset=a.id JOIN imports i ON a.batch=i.id JOIN variants v ON v.asset=a.id
-    WHERE a.owner=? GROUP BY a.id ORDER BY (j.state='done'),j.updated DESC LIMIT 500").bind(&u.id).fetch_all(&app.db).await?;
+pub(super) async fn list(
+    State(app): State<App>,
+    u: User,
+    Query(filter): Query<JobFilter>,
+) -> Result<Json<Jobs>> {
+    let mut tx = app.db.begin().await?;
+    let (total, notices): (i64, i64) = sqlx::query_as(
+        "SELECT count(*),count(j.notice) FROM jobs j JOIN assets a ON j.asset=a.id WHERE a.owner=?",
+    )
+    .bind(&u.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    // Limit the job list before looking up sizes, so older notices and large
+    // batches remain accessible without aggregating every object each poll.
+    let rows=sqlx::query("WITH page AS (
+        SELECT a.id,a.title,a.batch,i.expires,j.state,j.progress,j.error,j.attempt,a.original_size,
+               j.notice,j.updated,j.rowid seq
+        FROM jobs j JOIN assets a ON j.asset=a.id JOIN imports i ON a.batch=i.id
+        WHERE a.owner=? AND (NOT ? OR j.notice IS NOT NULL)
+        ORDER BY (j.state='done'),j.updated DESC,j.rowid DESC LIMIT 500 OFFSET ?
+    )
+    SELECT page.*,
+        (SELECT coalesce(sum(size),0) FROM variants WHERE asset=page.id AND purpose IN ('main','thumb','source')) total,
+        (SELECT mime FROM variants WHERE asset=page.id AND purpose='main' AND verified=1) mime
+    FROM page ORDER BY (state='done'),updated DESC,seq DESC")
+        .bind(&u.id).bind(filter.notices).bind(filter.offset).fetch_all(&mut *tx).await?;
+    tx.commit().await?;
 
     let items = rows
         .into_iter()
@@ -77,15 +102,18 @@ pub(super) async fn list(State(app): State<App>, u: User) -> Result<Json<Jobs>> 
             error: r
                 .get::<Option<&str>, _>("error")
                 .map(|key| crate::http::language::message(key).to_owned()),
-            av1: r.get("av1"),
-            h264: r.get("h264"),
-            reading: r.get("reading"),
-            display: r.get("display"),
+            notice: r.get("notice"),
+            mime: r.get("mime"),
         })
         .collect();
     let covers = covers::status(&app, &u).await?;
     u.check()?;
-    Ok(Json(Jobs { items, covers }))
+    Ok(Json(Jobs {
+        items,
+        covers,
+        total,
+        notices,
+    }))
 }
 
 #[utoipa::path(
@@ -98,7 +126,7 @@ pub(super) async fn list(State(app): State<App>, u: User) -> Result<Json<Jobs>> 
 pub(super) async fn pause(State(app): State<App>, u: User, Path(asset): Path<String>) -> Reply {
     let _gate = app.gate.lock().await;
     u.check()?;
-    sqlx::query("UPDATE jobs SET state='waiting' WHERE asset=? AND asset IN (SELECT id FROM assets WHERE owner=?) AND state IN ('pending','running','cleanup') RETURNING asset")
+    sqlx::query("UPDATE jobs SET state='waiting' WHERE asset=? AND asset IN (SELECT id FROM assets WHERE owner=?) AND state IN ('pending','running') RETURNING asset")
     .bind(&asset).bind(&u.id).fetch_one(&app.db).await?;
     if let Some(g) = app.grants.write().await.remove(&asset) {
         g.cancel.cancel()
@@ -126,7 +154,7 @@ pub(super) async fn retry(State(app): State<App>, u: User, Path(asset): Path<Str
         end,
         objects::asset_key(&u, &asset, row.get("wrapped"))?,
     );
-    sqlx::query("UPDATE jobs SET state=CASE WHEN EXISTS(SELECT 1 FROM cleanup_tasks t WHERE t.asset=jobs.asset) THEN 'cleanup' ELSE 'pending' END,progress=0,error=NULL WHERE asset=? AND state='failed' RETURNING asset").bind(&asset).fetch_one(&app.db).await?;
+    sqlx::query("UPDATE jobs SET state='pending',progress=0,error=NULL WHERE asset=? AND state='failed' RETURNING asset").bind(&asset).fetch_one(&app.db).await?;
     app.grants.write().await.insert(asset, grant);
     ok()
 }
@@ -154,7 +182,7 @@ pub(super) async fn authorize(State(app): State<App>, u: User, Path(batch): Path
     for r in rows {
         let a: String = r.get("id");
         let g = Grant::new(&u.id, end, objects::asset_key(&u, &a, r.get("wrapped"))?);
-        sqlx::query("UPDATE jobs SET state=CASE WHEN EXISTS(SELECT 1 FROM cleanup_tasks t WHERE t.asset=jobs.asset) THEN 'cleanup' ELSE 'pending' END,progress=0,error=NULL WHERE asset=?")
+        sqlx::query("UPDATE jobs SET state='pending',progress=0,error=NULL WHERE asset=?")
             .bind(&a)
             .execute(&mut *tx)
             .await?;
@@ -167,5 +195,70 @@ pub(super) async fn authorize(State(app): State<App>, u: User, Path(batch): Path
         .await?;
     tx.commit().await?;
     app.grants.write().await.extend(grants);
+    ok()
+}
+
+// A failed upload is deliberately absent from the gallery. It must still be
+// possible for its owner to discard it without deleting any published media.
+#[utoipa::path(
+    delete,
+    path = "/jobs/{asset}",
+    operation_id = "discardUnpublished",
+    params(("asset" = String, Path)),
+    responses((status = 200, body = Success))
+)]
+pub(super) async fn discard(State(app): State<App>, u: User, Path(asset): Path<String>) -> Reply {
+    let gate = app.gate.lock().await;
+    u.check()?;
+    let mut tx = app.transaction().await?;
+    sqlx::query(
+        "SELECT 1 FROM jobs j JOIN assets a ON a.id=j.asset
+        WHERE a.id=? AND a.owner=? AND a.visible=0 AND j.state IN ('failed','waiting')
+        AND EXISTS (SELECT 1 FROM variants WHERE asset=a.id AND purpose='source')
+        AND NOT EXISTS (SELECT 1 FROM variants WHERE asset=a.id AND purpose='main')",
+    )
+    .bind(&asset)
+    .bind(&u.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let ids = sqlx::query_scalar::<_, String>(
+        "INSERT INTO staging SELECT id FROM variants WHERE asset=? RETURNING id",
+    )
+    .bind(&asset)
+    .fetch_all(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE collections SET revision=revision+1,cover=nullif(cover,?1)
+        WHERE id IN (SELECT collection FROM collection_items WHERE asset=?1)",
+    )
+    .bind(&asset)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT OR REPLACE INTO cover_queue(collection)
+        SELECT i.collection FROM collection_items i JOIN collections c ON c.id=i.collection
+        WHERE i.asset=? AND c.cover IS NULL",
+    )
+    .bind(&asset)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("DELETE FROM tags WHERE owner=? AND target=? AND kind='asset'")
+        .bind(&u.id)
+        .bind(&asset)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM assets WHERE id=? AND owner=? AND visible=0 RETURNING id")
+        .bind(&asset)
+        .bind(&u.id)
+        .fetch_one(&mut *tx)
+        .await?;
+    u.check()?;
+    tx.commit().await?;
+    drop(gate);
+    for id in ids {
+        if objects::discard(&app, &id).await.is_err() {
+            tracing::warn!("未发布的文件将在启动时清理");
+        }
+    }
     ok()
 }

@@ -57,22 +57,25 @@ pub(super) async fn order(
         return Err(conflict("作品集已变更，请重新打开排序"));
     }
     if req.mode == "manual" {
-        let mut members = sqlx::query_scalar::<_, String>(
-            "SELECT asset FROM collection_items WHERE collection=?",
+        // Keep unpublished items in their reserved positions while sorting.
+        let slots = sqlx::query_as::<_, (String,i64)>(
+            "SELECT asset,i.position FROM collection_items i JOIN assets a ON a.id=i.asset WHERE collection=? AND a.visible=1 ORDER BY i.position,i.asset",
         )
         .bind(&cid)
         .fetch_all(&mut *tx)
-        .await?
-        .into_iter()
-        .collect::<std::collections::HashSet<_>>();
+        .await?;
+        let mut members = slots
+            .iter()
+            .map(|(id, _)| id)
+            .collect::<std::collections::HashSet<_>>();
         if members.len() != req.asset_ids.len()
             || !req.asset_ids.iter().all(|id| members.remove(id))
         {
             return Err(bad("请提交全部作品且不重复"));
         }
-        for (idx, id) in req.asset_ids.iter().enumerate() {
+        for ((_, position), id) in slots.iter().zip(&req.asset_ids) {
             sqlx::query("UPDATE collection_items SET position=? WHERE collection=? AND asset=?")
-                .bind(idx as i64)
+                .bind(position)
                 .bind(&cid)
                 .bind(id)
                 .execute(&mut *tx)
@@ -120,12 +123,17 @@ pub(super) async fn membership(
         return Err(conflict("重复的作品"));
     }
     let rows = sqlx::query_as::<_, (String, i64)>(
-        "SELECT asset,position FROM collection_items WHERE collection=?",
+        "SELECT asset,i.position FROM collection_items i JOIN assets a ON a.id=i.asset WHERE collection=? AND a.visible=1",
     )
     .bind(&cid)
     .fetch_all(&mut *tx)
     .await?;
-    let mut pos = rows.iter().map(|r| r.1).max().unwrap_or(-1);
+    let mut pos: i64 = sqlx::query_scalar(
+        "SELECT coalesce(max(position),-1) FROM collection_items WHERE collection=?",
+    )
+    .bind(&cid)
+    .fetch_one(&mut *tx)
+    .await?;
     let mut old = std::collections::HashSet::new();
     for (asset, _) in rows {
         if !wanted.contains(&asset) {
@@ -140,7 +148,7 @@ pub(super) async fn membership(
     for a in &req.items {
         if !old.contains(a) {
             pos += 1;
-            attach(&mut tx, &u, &cid, a, pos).await?;
+            attach(&mut tx, &u, &cid, a, pos, None).await?;
         }
     }
     sqlx::query("UPDATE collections SET cover=NULL WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM collection_items WHERE collection=?1 AND asset=cover)").bind(&cid).execute(&mut *tx).await?;
@@ -163,8 +171,25 @@ pub(super) async fn queue_cover(tx: &mut Tx<'_>, cid: &str) -> Result<()> {
     Ok(())
 }
 
-pub async fn attach(tx: &mut Tx<'_>, u: &User, cid: &str, a: &str, pos: i64) -> Result<()> {
-    let asset=sqlx::query("SELECT wrapped FROM assets WHERE owner=?1 AND id=?2 AND visible=1 AND EXISTS(SELECT 1 FROM collections WHERE owner=?1 AND id=?3)").bind(&u.id).bind(a).bind(cid).fetch_one(&mut **tx).await?;
+pub async fn attach(
+    tx: &mut Tx<'_>,
+    u: &User,
+    cid: &str,
+    a: &str,
+    pos: i64,
+    committing: Option<&str>,
+) -> Result<()> {
+    // Only commit may reserve a position for an unpublished item from its own batch.
+    let asset = sqlx::query(
+        "SELECT wrapped FROM assets WHERE owner=?1 AND id=?2 AND (visible=1 OR batch=?4)
+      AND EXISTS(SELECT 1 FROM collections WHERE owner=?1 AND id=?3)",
+    )
+    .bind(&u.id)
+    .bind(a)
+    .bind(cid)
+    .bind(committing)
+    .fetch_one(&mut **tx)
+    .await?;
     sqlx::query("INSERT INTO collection_items(collection,asset,position,original_position) SELECT ?1,?2,?3,coalesce(max(original_position),-1)+1 FROM collection_items WHERE collection=?1")
         .bind(cid)
         .bind(a)

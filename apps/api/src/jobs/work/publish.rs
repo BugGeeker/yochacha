@@ -32,21 +32,24 @@ impl Task<'_> {
             None
         };
         let (v, wrapped, mut w) = self.writer().await?;
-        w.push(data).await?;
-        let checksum = w.checksum();
-        let obj = Object {
-            v,
-            wrapped,
-            size: w.finish().await?,
-        };
-        let res = self.verify_image(&obj, mime, data).await;
-        if let Err(e) = res {
-            let _ = self.app.store.delete(&obj.v).await;
-            return Err(e);
+        let result = async {
+            w.push(data).await?;
+            let checksum = w.checksum();
+            let obj = Object {
+                v: v.clone(),
+                wrapped,
+                size: w.finish().await?,
+            };
+            self.verify_image(&obj, mime, data).await?;
+            self.publish(&obj, purpose, mime, checksum, analysis, old)
+                .await?;
+            Ok(obj)
         }
-        self.publish(&obj, purpose, mime, checksum, analysis, old)
-            .await?;
-        Ok(obj)
+        .await;
+        if result.is_err() {
+            let _ = objects::discard(self.app, &v).await;
+        }
+        result
     }
     pub(super) async fn verify_image(&self, obj: &Object, mime: &str, data: &[u8]) -> Result<()> {
         let k = file_key(self.a, &obj.v, self.g.key.as_ref(), obj.wrapped.clone())?;
@@ -56,7 +59,7 @@ impl Task<'_> {
             self.g.check()?;
             let b = r.part(pos, obj.size - 1).await?;
             let i = pos as usize;
-            if b != data[i..i + b.len()] {
+            if b.is_empty() || b != data[i..i + b.len()] {
                 return Err(Failure::Verify.into());
             }
             pos += b.len() as u64;
@@ -95,8 +98,13 @@ impl Task<'_> {
         self.g.check()?;
         let mut tx = self.app.transaction().await?;
         if let Some(previous) = old {
-            sqlx::query("SELECT 1 FROM variants WHERE id=? AND asset=? AND (purpose='original' OR (purpose IN ('h264','av1') AND verified=1))")
-               .bind(&self.orig.v).bind(self.a).fetch_one(&mut *tx).await?;
+            sqlx::query(
+                "SELECT 1 FROM variants WHERE id=? AND asset=? AND purpose='main' AND verified=1",
+            )
+            .bind(&self.orig.v)
+            .bind(self.a)
+            .fetch_one(&mut *tx)
+            .await?;
             sqlx::query("DELETE FROM variants WHERE id=? AND asset=? AND purpose='thumb' AND verified=1 RETURNING id")
               .bind(previous).bind(self.a).fetch_one(&mut *tx).await?;
             sqlx::query("INSERT INTO staging VALUES(?)")
@@ -111,6 +119,10 @@ impl Task<'_> {
             .execute(&mut *tx)
             .await?;
         if let Some(a) = analysis {
+            sqlx::query("DELETE FROM preview_repairs WHERE asset=?")
+                .bind(self.a)
+                .execute(&mut *tx)
+                .await?;
             covers::record(&mut tx, &obj.v, a, "ready").await?;
             sqlx::query("INSERT OR REPLACE INTO cover_queue(collection) SELECT i.collection FROM collection_items i JOIN collections c ON c.id=i.collection WHERE i.asset=? AND c.cover IS NULL").bind(self.a).execute(&mut *tx).await?;
         }

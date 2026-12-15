@@ -2,7 +2,7 @@ use crate::state::Tx;
 #[cfg(test)]
 use sqlx::{Row, SqlitePool};
 
-pub(crate) const SCHEMA: i64 = 6;
+pub(crate) const SCHEMA: i64 = 7;
 pub(crate) async fn migrate(
     tx: &mut Tx<'_>,
 ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -23,6 +23,7 @@ pub(crate) async fn migrate_to(
         include_str!("../../migrations/004_backup_settings.sql"),
         include_str!("../../migrations/005_smart_covers.sql"),
         include_str!("../../migrations/006_locales.sql"),
+        include_str!("../../migrations/007_single_file.sql"),
     ];
     if !(0..=SCHEMA).contains(&target) || !(0..=target).contains(&version) {
         return Err("数据库版本较新".into());
@@ -102,4 +103,64 @@ async fn upgrade_v2_preserves_source_order_and_rolls_back() {
     assert_eq!(row.get::<i64, _>("backup_retention_days"), 7);
     assert_eq!(row.get::<&str, _>("order_mode"), "global");
     assert_eq!(row.get::<&str, _>("video_position"), "first");
+}
+
+#[tokio::test]
+async fn single_file_precedence_and_pending_sources() {
+    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    migrate_to(&mut tx, 6).await.unwrap();
+    sqlx::raw_sql(
+        "
+ INSERT INTO users(id,username,hash,admin,first_login) VALUES('u','owner','',1,0);
+ INSERT INTO imports(id,owner,request,created) VALUES('b','u','r',0);
+ INSERT INTO assets(id,owner,batch,name,title,kind,grouping,position,created,visible)
+ SELECT value,'u','b',value,value,case when key<2 then 'image' else 'video' end,'',key,0,key!=5
+ FROM json_each('[\"i1\",\"i2\",\"v1\",\"v2\",\"v3\",\"open\",\"paused\"]');
+ INSERT INTO jobs(asset,state,updated) SELECT id,'done',0 FROM assets WHERE visible=1;
+ INSERT INTO variants(id,asset,purpose,mime,size,verified) VALUES
+ ('a','i1','original','image/jpeg',100,0),('b','i1','display','image/webp',30,1),
+ ('c','i2','display','image/webp',25,1),('d','i2','reading','image/webp',30,1),
+ ('e','v1','original','video/mp4',80,0),('f','v1','h264','video/mp4',30,1),
+ ('g','v2','h264','video/mp4',90,1),('h','v2','av1','video/mp4',70,1),
+ ('i','v3','h264','video/mp4',30,0),('j','v3','av1','video/mp4',20,1),
+ ('k','open','original','video/mp4',90,0),('l','paused','original','video/mp4',100,0);
+ UPDATE jobs SET state='waiting' WHERE asset='paused';
+ INSERT INTO cleanup_tasks VALUES('a','i1','b',0);
+ ",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    migrate(&mut tx).await.unwrap();
+    let selected = sqlx::query_scalar::<_, String>(
+        "SELECT id FROM variants WHERE purpose='main' ORDER BY asset",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(selected, ["a", "c", "e", "g", "j"]);
+    let source = sqlx::query_scalar::<_, String>(
+        "SELECT id FROM variants WHERE purpose='source' ORDER BY id",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(source, ["k", "l"]);
+    assert_eq!(
+        sqlx::query_as::<_, (String, i64)>(
+            "SELECT state,visible FROM jobs JOIN assets a ON a.id=jobs.asset WHERE asset='paused'"
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap(),
+        ("waiting".into(), 0)
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM variants")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap(),
+        12
+    );
 }

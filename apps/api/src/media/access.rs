@@ -9,7 +9,7 @@ use yo_crypto::Key;
 pub async fn allowed(app: &App, u: &User, a: &str, g: Option<&str>) -> Result<()> {
     u.check()?;
     if let Some(grant) = g {
-        let ok:i64=sqlx::query_scalar("SELECT count(*) FROM shares s JOIN collection_items i ON i.collection=s.collection WHERE s.id=? AND s.recipient=? AND i.asset=?").bind(grant).bind(&u.id).bind(a).fetch_one(&app.db).await?;
+        let ok:i64=sqlx::query_scalar("SELECT count(*) FROM shares s JOIN collection_items i ON i.collection=s.collection JOIN assets a ON a.id=i.asset AND a.visible=1 WHERE s.id=? AND s.recipient=? AND i.asset=?").bind(grant).bind(&u.id).bind(a).fetch_one(&app.db).await?;
         if ok == 0 {
             return Err(missing());
         }

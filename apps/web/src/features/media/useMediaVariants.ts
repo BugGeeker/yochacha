@@ -1,13 +1,12 @@
 import { inject } from "vue";
 import { ApiError, type Card } from "@yochacha/api-client";
 import { readingImages } from "./readingImages";
-import { playback, type ImageQuality } from "./variants";
+import { playback } from "./variants";
 
 export function useMediaVariants() {
   const pool = inject(readingImages, undefined);
   async function loadVariants(
     card: Card,
-    quality: ImageQuality,
     signal: AbortSignal,
     refresh = false,
   ) {
@@ -15,12 +14,8 @@ export function useMediaVariants() {
     for (let attempt = 0; ; attempt++) {
       signal.throwIfAborted();
       try {
-        return await (pool?.value?.variants.load(
-          card,
-          quality,
-          signal,
-          refresh,
-        ) ?? playback(card, signal, quality));
+        return await (pool?.value?.variants.load(card, signal, refresh) ??
+          playback(card, signal));
       } catch (error) {
         const permanent =
           error instanceof ApiError &&

@@ -26,10 +26,7 @@ import { type Account, type Status, type Card } from "@yochacha/api-client";
 import { useBackToTop } from "../composables/useBackToTop";
 import { useGallery } from "../features/gallery/useGallery";
 import { mediaUrl } from "../features/media/variants";
-import {
-  listImageId,
-  useReadingQuality,
-} from "../features/media/useReadingQuality";
+import { listImageId } from "../features/media/listImages";
 import { ReadingImages, readingImages } from "../features/media/readingImages";
 import GalleryHeading from "../features/gallery/GalleryHeading.vue";
 // The wall must mount in the same render as its cards before scroll restoration.
@@ -92,7 +89,6 @@ const {
   navigate,
   close,
 } = useGallery(props.user.id, preloadAlbum);
-const { quality } = useReadingQuality();
 function preloadAlbum(cards: Card[], anchor?: string) {
   const pool = pictures.value;
   if (!pool || document.hidden) return;
@@ -116,9 +112,7 @@ function preloadAlbum(cards: Card[], anchor?: string) {
     if (!id && reading.value && c.kind === "image") {
       // Start the version lookup while the reader is mounting. The image
       // component shares this lookup and controls large original transfers.
-      void pool.variants
-        .load(c, quality.value, new AbortController().signal)
-        .catch(() => {});
+      void pool.variants.load(c, new AbortController().signal).catch(() => {});
     }
     return id ? [mediaUrl(c, id)] : [];
   });

@@ -8,6 +8,7 @@ it("重试批次时跳过服务端已确认的连续文件", async () => {
     file: new File(["data"], name),
     folder: "",
     kind: "image" as const,
+    format: "PNG",
   }));
   const done = ref(0),
     current = ref("");

@@ -90,7 +90,7 @@ async fn check_database(
         tx.commit().await?;
         check_schema(db, SCHEMA).await?;
     }
-    sqlx::raw_sql("DELETE FROM staging; UPDATE imports SET expires=0 WHERE state='committed'; UPDATE jobs SET state='waiting' WHERE state IN ('pending','running','cleanup');").execute(db).await?;
+    sqlx::raw_sql("DELETE FROM staging; UPDATE imports SET expires=0 WHERE state='committed'; UPDATE jobs SET state='waiting' WHERE state IN ('pending','running');").execute(db).await?;
     Ok(())
 }
 

@@ -24,13 +24,16 @@ pub struct Picture {
     pub width: i64,
     pub height: i64,
     pub thumb: Vec<u8>,
-    pub reading: Option<Vec<u8>>,
-    pub display: Option<(Vec<u8>, &'static str)>,
-    pub simple: bool,
+    pub output: Option<(Vec<u8>, &'static str)>,
+    pub fallback: Option<&'static str>,
 }
-pub const LARGE_JPEG: u64 = 512 * 1024;
+#[derive(Clone, Copy, PartialEq)]
+pub enum Output {
+    Original,
+    Avif,
+    Webp,
+}
 
-// 浏览副本独立于全分辨率替代品，绝不参与原件回收。
 fn preview_webp(
     img: &DynamicImage,
     bound: u32,
@@ -84,6 +87,7 @@ struct Decoded {
     img: DynamicImage,
     format: Option<ImageFormat>,
     icc: Option<Vec<u8>>,
+    animated: bool,
 }
 
 fn decode(input: &[u8]) -> Result<Decoded> {
@@ -93,17 +97,41 @@ fn decode(input: &[u8]) -> Result<Decoded> {
     limits.max_image_width = Some(16384);
     limits.max_image_height = Some(16384);
     limits.max_alloc = Some(256 << 20);
-    image.limits(limits);
-    let mut decoder = image.into_decoder()?;
+    // Inspect the container, not byte patterns in compressed pixels or comments.
+    let (mut decoder, animated): (Box<dyn ImageDecoder + '_>, bool) = match format {
+        Some(ImageFormat::Png) => {
+            let decoder =
+                image::codecs::png::PngDecoder::with_limits(Cursor::new(input), limits.clone())?;
+            let animated = decoder.is_apng()?;
+            (Box::new(decoder), animated)
+        }
+        Some(ImageFormat::WebP) => {
+            let decoder = image::codecs::webp::WebPDecoder::new(Cursor::new(input))?;
+            let animated = decoder.has_animation();
+            (Box::new(decoder), animated)
+        }
+        _ => {
+            image.limits(limits.clone());
+            (
+                Box::new(image.into_decoder()?),
+                format == Some(ImageFormat::Gif),
+            )
+        }
+    };
+    decoder.set_limits(limits)?;
     if decoder.total_bytes() > 192 << 20 {
         return Err(Failure::Probe);
     }
     let orientation = decoder.orientation()?;
-    let jpeg = format == Some(ImageFormat::Jpeg);
-    let icc = if jpeg { decoder.icc_profile()? } else { None };
+    let icc = decoder.icc_profile()?;
     let mut img = DynamicImage::from_decoder(decoder)?;
     img.apply_orientation(orientation);
-    Ok(Decoded { img, format, icc })
+    Ok(Decoded {
+        img,
+        format,
+        icc,
+        animated,
+    })
 }
 
 pub fn thumbnail(input: &[u8]) -> Result<(i64, i64, Vec<u8>)> {
@@ -115,111 +143,182 @@ pub fn thumbnail(input: &[u8]) -> Result<(i64, i64, Vec<u8>)> {
     ))
 }
 
-pub fn picture(input: Vec<u8>, optimize: bool) -> Result<Picture> {
-    let Decoded { img, format, icc } = decode(&input)?;
-    let jpeg = format == Some(ImageFormat::Jpeg);
-    let width = img.width() as i64;
-    let height = img.height() as i64;
-    let thumb = preview_webp(&img, 640, 82., None)?;
-    let simple = matches!(
-        format,
-        Some(ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP)
-    ) && !input
-        .windows(4)
-        .any(|w| matches!(w, b"acTL" | b"ANIM" | b"iCCP" | b"ICCP"))
-        && !input.windows(11).any(|w| w == b"ICC_PROFILE")
-        && img.color().bytes_per_pixel() <= 4;
-    let input_size = input.len();
-    drop(input);
-    let display = if !optimize || !simple {
-        None
-    } else if img.color().has_alpha() {
-        let mut webp = Cursor::new(Vec::new());
-        img.write_to(&mut webp, ImageFormat::WebP)?;
-        let round = image::load_from_memory(webp.get_ref())?;
-        if round.width() != img.width()
-            || round.height() != img.height()
-            || rgba(&round) != rgba(&img)
-        {
+fn encode(img: &DynamicImage, fmt: ImageFormat, q: Option<u8>) -> Result<(Vec<u8>, &'static str)> {
+    let mut bytes = Vec::new();
+    let mime = match fmt {
+        ImageFormat::Avif => {
+            let avif = AvifEncoder::new_with_speed_quality(&mut bytes, 8, q.unwrap_or(80))
+                .with_num_threads(Some(2));
+            if img.color().has_alpha() {
+                avif.write_image(
+                    &rgba(img),
+                    img.width(),
+                    img.height(),
+                    image::ExtendedColorType::Rgba8,
+                )?;
+            } else {
+                avif.write_image(
+                    &rgb(img),
+                    img.width(),
+                    img.height(),
+                    image::ExtendedColorType::Rgb8,
+                )?;
+            }
+            "image/avif"
+        }
+        ImageFormat::WebP => {
+            bytes = preview_webp(img, u32::MAX, q.unwrap_or(85) as f32, None)?;
+            "image/webp"
+        }
+        ImageFormat::Jpeg => {
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, q.unwrap_or(95))
+                .encode_image(img)?;
+            "image/jpeg"
+        }
+        ImageFormat::Png => {
+            use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+            let compression = match q.unwrap_or(80) {
+                1..=50 => CompressionType::Best,
+                51..=85 => CompressionType::Default,
+                _ => CompressionType::Fast,
+            };
+            PngEncoder::new_with_quality(&mut bytes, compression, FilterType::Adaptive)
+                .write_image(
+                    img.as_bytes(),
+                    img.width(),
+                    img.height(),
+                    img.color().into(),
+                )?;
+            "image/png"
+        }
+        _ => return Err(Failure::Encode),
+    };
+    if fmt != ImageFormat::Avif {
+        let check = image::load_from_memory_with_format(&bytes, fmt)?;
+        if check.width() != img.width() || check.height() != img.height() {
             return Err(Failure::Verify);
         }
-        Some((webp.into_inner(), "image/webp"))
-    } else {
-        let mut avif = Vec::new();
-        AvifEncoder::new_with_speed_quality(&mut avif, 8, 86)
-            .with_num_threads(Some(2))
-            .write_image(
-                &rgb(&img),
-                width as u32,
-                height as u32,
-                image::ExtendedColorType::Rgb8,
-            )?;
-        Some((avif, "image/avif"))
-    };
-    // 完整 AVIF 可替代时优先使用它。需要保留 JPEG 时另外生成高质量 WebP。
-    let reading = if jpeg
-        && display
-            .as_ref()
-            .is_none_or(|(data, _)| data.len() >= input_size)
-    {
-        let data = preview_webp(&img, 4096, 90., icc.as_deref())?;
-        (input_size as u64 >= LARGE_JPEG || data.len() < input_size).then_some(data)
-    } else {
-        None
-    };
-    Ok(Picture {
+    }
+    Ok((bytes, mime))
+}
+
+/// AVIF inputs arrive as a full resolution PNG frame from the bounded decoder.
+pub fn picture(
+    input: Vec<u8>,
+    output: Output,
+    max_width: Option<u32>,
+    quality: Option<u8>,
+    avif_input: bool,
+) -> Result<Picture> {
+    let Decoded {
+        img,
+        format,
+        icc,
+        animated,
+    } = decode(&input)?;
+    drop(input);
+    let width = img.width() as i64;
+    let height = img.height() as i64;
+    let limit = max_width.unwrap_or(img.width()).min(img.width()).max(1);
+    // Even a preview shared with a recipient must respect the requested width.
+    let mut result = Picture {
         width,
         height,
-        thumb,
-        reading,
-        display,
-        simple,
-    })
-}
-#[test]
-fn reading_preserves_profile_without_replacing_source() {
-    let mut input = Vec::new();
-    let profile = vec![1; 137];
-    let mut enc = image::codecs::jpeg::JpegEncoder::new(&mut input);
-    enc.set_icc_profile(profile.clone()).unwrap();
-    enc.write_image(
-        &[160; 120 * 60 * 3],
-        120,
-        60,
-        image::ExtendedColorType::Rgb8,
-    )
-    .unwrap();
-    input.resize(LARGE_JPEG as usize, 0);
-    let rendered = picture(input, true).unwrap();
-    assert!(rendered.display.is_none());
-    let mut decoder =
-        image::codecs::webp::WebPDecoder::new(Cursor::new(rendered.reading.unwrap())).unwrap();
-    assert_eq!(decoder.dimensions(), (120, 60));
-    assert_eq!(decoder.icc_profile().unwrap(), Some(profile));
+        thumb: preview_webp(
+            &img,
+            limit.min(640),
+            82.,
+            icc.as_deref()
+                .filter(|p| format == Some(ImageFormat::Jpeg) && p.len() <= 1 << 20),
+        )?,
+        output: None,
+        fallback: None,
+    };
+    if output == Output::Original && quality.is_none() && limit == img.width() {
+        return Ok(result);
+    }
+    let format = if avif_input {
+        Some(ImageFormat::Avif)
+    } else {
+        format
+    };
+    if animated {
+        result.fallback = Some("动画或特殊图片格式，已保留原文件");
+        return Ok(result);
+    }
+    if icc.is_some() || img.color().bits_per_pixel() > u16::from(img.color().channel_count()) * 8 {
+        result.fallback = Some("含色彩配置或高位深，已保留原文件");
+        return Ok(result);
+    }
+    let target = match output {
+        Output::Original => format.ok_or(Failure::Probe)?,
+        Output::Avif => ImageFormat::Avif,
+        Output::Webp => ImageFormat::WebP,
+    };
+    let resized = if limit < img.width() {
+        img.resize(limit, u32::MAX, image::imageops::FilterType::Lanczos3)
+    } else {
+        img
+    };
+    match encode(&resized, target, quality) {
+        Ok(data) => {
+            result.width = resized.width() as i64;
+            result.height = resized.height() as i64;
+            result.output = Some(data)
+        }
+        Err(_) => result.fallback = Some("图片编码失败，已保留原文件"),
+    }
+    Ok(result)
 }
 
-#[test]
-fn native_pixels_are_borrowed_and_grayscale_is_converted() {
-    let color = DynamicImage::new_rgb8(4, 3);
-    assert!(matches!(rgb(&color), Cow::Borrowed(_)));
-    let alpha = DynamicImage::new_rgba8(4, 3);
-    assert!(matches!(rgba(&alpha), Cow::Borrowed(_)));
-    let gray = DynamicImage::new_luma8(1, 1);
-    assert_eq!(rgb(&gray).as_ref(), &[0, 0, 0]);
-    assert_eq!(rgba(&gray).as_ref(), &[0, 0, 0, 255]);
-}
-
-#[test]
-fn transparent_png_preserves_pixels() {
-    let img = DynamicImage::ImageRgba8(image::RgbaImage::from_fn(32, 16, |x, y| {
-        image::Rgba([x as u8, y as u8, 50, (y * 17) as u8])
-    }));
-    let mut input = Cursor::new(Vec::new());
-    img.write_to(&mut input, ImageFormat::Png).unwrap();
-    let (encoded, mime) = picture(input.into_inner(), true).unwrap().display.unwrap();
-    assert_eq!(mime, "image/webp");
-    assert_eq!(
-        image::load_from_memory(&encoded).unwrap().into_rgba8(),
-        img.into_rgba8()
-    );
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn png() -> Vec<u8> {
+        let mut buf = Cursor::new(Vec::new());
+        DynamicImage::new_rgba8(80, 120)
+            .write_to(&mut buf, ImageFormat::Png)
+            .unwrap();
+        buf.into_inner()
+    }
+    #[test]
+    fn opaque_payload_is_not_animation_or_icc_metadata() {
+        let mut bytes = png();
+        bytes.extend_from_slice(b"acTLiCCP");
+        let out = picture(bytes, Output::Webp, None, None, false).unwrap();
+        assert!(out.output.is_some());
+        assert_eq!(out.fallback, None);
+    }
+    #[test]
+    fn width_only_and_alpha() {
+        for width in [None, Some(200)] {
+            assert!(
+                picture(png(), Output::Original, width, None, false)
+                    .unwrap()
+                    .output
+                    .is_none()
+            );
+        }
+        for fmt in [Output::Original, Output::Webp] {
+            let p = picture(png(), fmt, Some(40), Some(80), false).unwrap();
+            assert_eq!((p.width, p.height), (40, 60));
+            assert!(image::load_from_memory(&p.thumb).unwrap().width() <= 40);
+            let (data, mime) = p.output.unwrap();
+            assert_eq!(
+                mime,
+                if fmt == Output::Original {
+                    "image/png"
+                } else {
+                    "image/webp"
+                }
+            );
+            assert_eq!(
+                image::load_from_memory(&data)
+                    .unwrap()
+                    .to_rgba8()
+                    .get_pixel(0, 0)[3],
+                0
+            );
+        }
+    }
 }

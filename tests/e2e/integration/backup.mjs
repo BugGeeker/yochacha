@@ -1,4 +1,10 @@
-import { server, client, password, fixture, importFile } from "../support/api.mjs";
+import {
+  server,
+  client,
+  password,
+  fixture,
+  importFile,
+} from "../support/api.mjs";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -195,7 +201,7 @@ for (const encrypted of [false, true]) {
       token,
     );
     const plan = await b(preview, source, "POST", 200, token);
-    assert.equal(plan.manifest.schema, 6);
+    assert.equal(plan.manifest.schema, 7);
     assert.equal(plan.manifest.assets, 2);
     await b(
       "admin/restores/" + plan.id + "/start",
@@ -314,7 +320,10 @@ for (const encrypted of [false, true]) {
         ...proof,
         ...unlock,
       });
-      await assert.rejects(() => restored(a), /backup|verification|disk|archive|validation|integrity|check/i);
+      await assert.rejects(
+        () => restored(a),
+        /backup|verification|disk|archive|validation|integrity|check/i,
+      );
       assert((await a("status")).user);
       assert.equal((await a(cpath)).items[0].id, asset);
     }

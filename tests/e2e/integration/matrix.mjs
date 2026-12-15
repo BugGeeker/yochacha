@@ -3,6 +3,7 @@ import {
   client,
   password,
   importFile,
+  submitFile,
   fixture,
 } from "../support/api.mjs";
 import assert from "node:assert/strict";
@@ -115,7 +116,7 @@ try {
   await c(cp + grant, undefined, "GET", 404);
   await b(path, { title: "改名" }, "PATCH", 404);
   const original = (await b(path + "/playback" + grant)).items.find(
-    (v) => v.purpose === "original",
+    (v) => v.purpose === "main",
   );
   const file = path + "/variants/" + original.id;
   await c(file + grant, undefined, "GET", 404);
@@ -161,22 +162,32 @@ try {
   assert((await b(file + grant2)).equals(img));
   const personal = await importFile(b, img, "独立.png", "");
   await a("assets/" + personal + "/playback", undefined, "GET", 404);
+  const waiting = await submitFile(
+    a,
+    fixture(true),
+    "waiting.mp4",
+    "",
+    "video",
+    { video: { format: "av1" } },
+  );
+  const unfinished = (await a("jobs")).items.find((j) => j.id === waiting);
   await a("vault/lock", {});
   await other("gallery", undefined, "GET", 401);
   await a("sessions", owner);
   assert.equal(
-    (await a("jobs")).items.find((x) => x.id === id).state,
+    (await a("jobs")).items.find((x) => x.id === waiting).state,
     "waiting",
   );
-  await a("job-batches/" + job.batch + "/reauthorize", {});
+  await a("job-batches/" + unfinished.batch + "/reauthorize", {});
   await s.restart();
   await b("sessions", loginB);
   await b(path + "/playback" + grant2);
   await a("sessions", owner);
   assert.equal(
-    (await a("jobs")).items.find((x) => x.id === id).state,
+    (await a("jobs")).items.find((x) => x.id === waiting).state,
     "waiting",
   );
+  await b("jobs/" + waiting, undefined, "DELETE", 404);
   await a(second + "/shares/" + share2.id, undefined, "DELETE");
   await b(file + grant2, undefined, "GET", 404);
   const created = await a(second + "/shares", { username: loginB.username });

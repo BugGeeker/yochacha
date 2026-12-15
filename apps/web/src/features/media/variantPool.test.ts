@@ -30,8 +30,8 @@ it("共享进行中的候选查询，只在最后一位读者离开后取消", a
   );
   vi.stubGlobal("fetch", send);
   const result = Promise.allSettled([
-    pool.load(card, "original", a.signal),
-    pool.load(card, "original", b.signal),
+    pool.load(card, a.signal),
+    pool.load(card, b.signal),
   ]);
   expect(send).toHaveBeenCalledOnce();
   const signal = send.mock.calls[0]![1].signal!;
@@ -41,23 +41,23 @@ it("共享进行中的候选查询，只在最后一位读者离开后取消", a
   expect(signal.aborted).toBe(true);
   expect((await result).every((r) => r.status === "rejected")).toBe(true);
 });
-it("快速切换画质时旧请求不会覆盖新版本，授权卡片不复用结果", async () => {
+it("取消加载后旧请求不会覆盖新版本，授权卡片不复用结果", async () => {
   const pool = new VariantPool(),
     a = new AbortController(),
     b = new AbortController();
   const send = vi.fn(async () =>
     Response.json({
-      items: [{ id: "1", purpose: "original", size: 50, mime: "image/png" }],
+      items: [{ id: "1", purpose: "main", size: 50, mime: "image/png" }],
     }),
   );
   vi.stubGlobal("fetch", send);
-  const old = pool.load(card, "optimized", a.signal);
+  const old = pool.load(card, a.signal);
   a.abort();
-  expect(await pool.load(card, "original", b.signal)).toHaveLength(1);
+  expect(await pool.load(card, b.signal)).toHaveLength(1);
   await expect(old).rejects.toMatchObject({ name: "AbortError" });
-  await pool.load(card, "original", b.signal);
+  await pool.load(card, b.signal);
   expect(send).toHaveBeenCalledTimes(2);
   const shared = { ...card, grant: "g" };
-  for (let i = 0; i < 2; i++) await pool.load(shared, "original", b.signal);
+  for (let i = 0; i < 2; i++) await pool.load(shared, b.signal);
   expect(send).toHaveBeenCalledTimes(4);
 });

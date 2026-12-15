@@ -1,4 +1,4 @@
-import { distributed } from "./distribution";
+import { distributed, downloadFile } from "./distribution";
 import {
   playback as versions,
   variantUrl,
@@ -6,9 +6,8 @@ import {
   type Variant,
 } from "@yochacha/api-client";
 // 大原图和动图保留原生渐进加载，不额外持有整份编码数据。
-export const streamOriginal = (v?: Variant) =>
-  v?.purpose === "original" &&
-  (v.size > 4 * 1024 * 1024 || v.mime === "image/gif");
+export const streamMain = (v?: Variant) =>
+  v?.purpose === "main" && (v.size > 4 * 1024 * 1024 || v.mime === "image/gif");
 export const mediaUrl = (card: Card, version: string) =>
   distributed(
     variantUrl({
@@ -17,36 +16,30 @@ export const mediaUrl = (card: Card, version: string) =>
       query: { grant: card.grant ?? undefined },
     }),
   );
-export type ImageQuality = "optimized" | "original";
 export async function playback(
   c: Card,
   signal: AbortSignal,
-  quality: ImageQuality = "optimized",
 ): Promise<Variant[]> {
   const { items } = await versions(
     { id: c.id, query: { grant: c.grant ?? undefined } },
     signal,
   );
-  if (c.kind === "image") {
-    const original = items.find((v) => v.purpose === "original");
-    const display = items.find((v) => v.purpose === "display");
-    const reading = items.find((v) => v.purpose === "reading");
-    // Optimized lists never fetch originals. Opening the viewer is explicit.
-    const ordered =
-      quality === "original"
-        ? [original, display, reading]
-        : [display, reading];
-    const choices = ordered.filter((v): v is Variant => !!v);
-    // 原件已回收时使用完整显示版。旧图补算期间，优化模式先显示缩略图。
-    if (!choices.length && c.thumbnail)
-      return [
-        { id: c.thumbnail, purpose: "thumb", mime: "image/webp", size: 0 },
-      ];
-    return choices.slice(0, 2);
-  }
-  const av1 = document
-    .createElement("video")
-    .canPlayType('video/mp4; codecs="av01.0.05M.08"');
-  const order = av1 ? ["av1", "h264", "original"] : ["h264", "av1", "original"];
-  return order.flatMap((k) => items.filter((i) => i.purpose === k));
+  return items;
+}
+export function downloadMedia(card: Card, main: Variant) {
+  const ext =
+    (
+      {
+        "video/x-matroska": "mkv",
+        "video/quicktime": "mov",
+        "image/jpeg": "jpg",
+      } as Record<string, string>
+    )[main.mime] ??
+    main.mime.split("/")[1]?.replace(/[^a-z0-9]/gi, "") ??
+    "bin";
+  const name = card.title
+    .replace(/[\\/]/g, "-")
+    .replace(/\.(?:jpe?g|webp|png|avif|gif|mov|mp4|m4v|mkv|webm)$/i, "")
+    .slice(0, 120);
+  return downloadFile(mediaUrl(card, main.id), (name || "media") + "." + ext);
 }

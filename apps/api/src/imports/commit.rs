@@ -52,7 +52,7 @@ pub(super) async fn commit(State(app): State<App>, u: User, Path(batch): Path<St
         let group: &str = r.get("grouping");
         let creator: &str = r.get("pending_creator");
         let key = (creator.to_ascii_lowercase(), group.to_owned());
-        sqlx::query("UPDATE assets SET visible=1,pending_creator='' WHERE id=?")
+        sqlx::query("UPDATE assets SET pending_creator='' WHERE id=? AND visible=0")
             .bind(&a)
             .execute(&mut *tx)
             .await?;
@@ -79,7 +79,7 @@ pub(super) async fn commit(State(app): State<App>, u: User, Path(batch): Path<St
             .bind(&cid)
             .fetch_one(&mut *tx)
             .await?;
-            collections::attach(&mut tx, &u, &cid, &a, pos).await?;
+            collections::attach(&mut tx, &u, &cid, &a, pos, Some(&batch)).await?;
             sqlx::query("UPDATE collections SET revision=revision+1 WHERE id=?")
                 .bind(&cid)
                 .execute(&mut *tx)
@@ -95,6 +95,7 @@ pub(super) async fn commit(State(app): State<App>, u: User, Path(batch): Path<St
             jobs::Grant::new(&u.id, end, asset_key(&u, &a, r.get("wrapped"))?),
         ));
     }
+    super::settings::Processing::remember(&mut tx, &batch, &u.id).await?;
     sqlx::query("UPDATE imports SET state='committed',expires=? WHERE id=?")
         .bind(end)
         .bind(&batch)

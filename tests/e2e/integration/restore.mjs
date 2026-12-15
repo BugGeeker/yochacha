@@ -3,7 +3,13 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import assert from "node:assert/strict";
-import { client, fixture, password, importFile } from "../support/api.mjs";
+import {
+  client,
+  fixture,
+  password,
+  importFile,
+  submitFile,
+} from "../support/api.mjs";
 const image = "yochacha-check-gallery:latest";
 const prefix = "yo-test-" + randomUUID().slice(0, 12);
 const origin = prefix + "-origin",
@@ -40,8 +46,12 @@ try {
   await b("me/password", recipient);
   await b("sessions", recipient);
   await b("vault/verify-recovery", await b("vault/setup", recipient));
-  const vid = await importFile(a, fixture(true), "片段.mp4", "", "video");
-  const img = await importFile(a, fixture(), "画面.png", "");
+  const vid = await importFile(a, fixture(true), "片段.mp4", "", "video", {
+    video: { format: "av1" },
+  });
+  const img = await importFile(a, fixture(), "画面.png", "", "image", {
+    image: { format: "avif" },
+  });
   let jobs;
   for (let i = 0; i < 100; i++) {
     await sleep(400);
@@ -54,10 +64,11 @@ try {
   );
   assert(jobs.every((j) => j.state === "done"));
   const tracks = (await a("assets/" + vid + "/playback")).items;
-  assert(
-    tracks.some((t) => t.purpose === "av1") &&
-      tracks.some((t) => t.purpose === "h264"),
+  assert.deepEqual(
+    tracks.map((t) => t.purpose),
+    ["main"],
   );
+  assert(jobs.every((j) => !j.notice));
   assert(
     (await a("assets/" + img + "/playback")).items.some(
       (t) => t.mime === "image/avif",
@@ -90,9 +101,17 @@ try {
   });
   const path = "assets/" + asset;
   const original = (await a(path + "/playback")).items.find(
-    (t) => t.purpose === "original",
+    (t) => t.purpose === "main",
   );
   const file = path + "/variants/" + original.id;
+  const unfinished = await submitFile(
+    a,
+    fixture(true),
+    "pending.mp4",
+    "",
+    "video",
+    { video: { format: "av1" } },
+  );
   await a("vault/lock", {});
   compose(origin, "stop");
   const archive = docker([
@@ -151,7 +170,7 @@ try {
     );
   }
   assert.equal(
-    (await a("jobs")).items.find((j) => j.id === asset).state,
+    (await a("jobs")).items.find((j) => j.id === unfinished).state,
     "waiting",
   );
   console.log(

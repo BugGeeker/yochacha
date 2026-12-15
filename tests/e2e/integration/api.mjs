@@ -118,7 +118,7 @@ async function run(encrypted) {
     });
     const path = "assets/" + asset;
     const orig = (await b(path + "/playback" + grant)).items.find(
-      (x) => x.purpose === "original",
+      (x) => x.purpose === "main",
     );
     const link = path + "/variants/" + orig.id;
     assert.deepEqual(

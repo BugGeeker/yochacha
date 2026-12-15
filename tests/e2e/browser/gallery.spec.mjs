@@ -1,3 +1,4 @@
+import { published } from "../support/api.mjs";
 import { test, expect } from "@playwright/test";
 import { server, client, fixture, password } from "../support/api.mjs";
 import { mkdir, writeFile, rm, mkdtemp } from "node:fs/promises";
@@ -181,10 +182,7 @@ test("从加密初始化到浏览、锁定与恢复访问", async ({ page, brows
   }
 });
 
-test("使用已清理原件的共享视频实测播放、版本切换与撤权", async ({
-  page,
-  browserName,
-}) => {
+test("共享视频播放、下载入口与撤权", async ({ page, browserName }) => {
   const s = await server(4496);
   const owner = { username: "owner", password: password() };
   const viewer = { username: "viewer", password: password() };
@@ -250,12 +248,12 @@ test("使用已清理原件的共享视频实测播放、版本切换与撤权",
       .poll(async () => (await a("jobs")).items[0].state, { timeout: 42000 })
       .toBe("done");
     const playback = (await a("assets/" + asset + "/playback")).items;
-    expect(playback.map((v) => v.purpose).sort()).toEqual(["av1", "h264"]);
+    expect(playback.map((v) => v.purpose).sort()).toEqual(["main"]);
     await expect(
       page.getByRole("button", { name: "设置", exact: true }),
     ).toHaveCount(0);
     await page.getByRole("button", { name: "个人菜单" }).click();
-    await expect(page.getByRole("button", { name: "优化版" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "优化版" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "备份与恢复" })).toHaveCount(
       0,
     );
@@ -278,11 +276,8 @@ test("使用已清理原件的共享视频实测播放、版本切换与撤权",
     await expect
       .poll(() => video.evaluate((v) => v.readyState))
       .toBeGreaterThanOrEqual(2);
-    const current = page
-      .locator(".viewer header")
-      .getByRole("button", { name: /^(AV1|H\.264|ORIGINAL)$/ });
-    const first = await current.innerText();
-    console.log("first frame ms", Date.now() - start, "codec", first);
+    await expect(page.getByRole("button", { name: "下载视频" })).toBeVisible();
+    console.log("first frame ms", Date.now() - start);
     await video.evaluate(async (v) => {
       v.currentTime = 0.7;
       await v.play();
@@ -291,17 +286,9 @@ test("使用已清理原件的共享视频实测播放、版本切换与撤权",
     await video.evaluate((v) => {
       v.currentTime = 0.2;
     });
-    await current.click();
     await expect
-      .poll(() => video.evaluate((v) => v.readyState))
-      .toBeGreaterThanOrEqual(2);
-    const second = await current.innerText();
-    console.log("alternate", second);
-    await video.evaluate(async (v) => {
-      v.currentTime = 0.5;
-      await v.play();
-    });
-    if (browserName === "chromium") expect(second).not.toBe(first);
+      .poll(() => video.evaluate((v) => v.currentTime))
+      .toBeCloseTo(0.2, 1);
     await a(p + "/" + grant.id, undefined, "DELETE");
     await expect(page.locator("video")).toHaveCount(0);
     await expect(page.locator(".preview")).toHaveCount(0);
@@ -335,6 +322,7 @@ test("多页瀑布流与键盘编辑", async ({ page }) => {
     for (const id of batch.items)
       await a("imports/" + batch.id + "/items/" + id, src, "PUT");
     await a("imports/" + batch.id + "/commit", {});
+    await published(a, batch.items.at(-1));
     const firstPage = await a("gallery?view=assets");
     await a("vault/lock", {});
     let requests = 0;
@@ -481,9 +469,11 @@ test("按创作者导入同名作品、设置期号并浏览目录", async ({ pa
     const author = authors.find((p) => p.name === "画室甲");
     const list = async () => (await a("gallery?creatorId=" + author.id)).items;
     const phase = (await list())[0];
-    expect(
-      (await a("collections/" + phase.id)).items.map((i) => i.title),
-    ).toEqual(["1.png", "2.png", "10.png"]);
+    await expect
+      .poll(async () =>
+        (await a("collections/" + phase.id)).items.map((i) => i.title),
+      )
+      .toEqual(["1.png", "2.png", "10.png"]);
     await button("创作者").click();
     await expect(page.locator(".directory a")).toHaveCount(2);
     await shot(page, "creators");

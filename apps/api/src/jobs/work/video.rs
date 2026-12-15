@@ -1,48 +1,70 @@
+use super::{Failure, Info, Input, Object, Outcome, Task};
 use crate::http::error::Result;
-use crate::jobs::work::{Failure, Info, Input, Object, Task};
+use crate::imports::settings::{Quality, VideoFormat, VideoSettings};
 
+fn dimensions(w: i64, h: i64, limit: Option<u16>) -> (i64, i64) {
+    let scale = limit.map_or(1., |r| {
+        let short = f64::from(r);
+        (short / w.min(h) as f64)
+            .min((short * 16. / 9.) / w.max(h) as f64)
+            .min(1.)
+    });
+    let even = |n: i64| ((n as f64 * scale / 2.).floor() as i64).max(1) * 2;
+    (even(w), even(h))
+}
 impl Task<'_> {
-    pub(super) async fn verify_video(&self, obj: &Object, orig: &Info, codec: &str) -> Result<()> {
-        let output = self.input(obj, "mov").await?;
-        let info = output.probe().await?;
-        if info.codec != codec
-            || info.audio != orig.audio.min(1)
-            || info.duration <= 0.
-            || (orig.duration > 0. && (info.duration - orig.duration).abs() > 0.5)
-            || !(0..=1).contains(&(info.width - orig.width))
-            || !(0..=1).contains(&(info.height - orig.height))
-        {
-            return Err(Failure::Verify.into());
-        }
-        output.validate().await?;
-        Ok(())
-    }
-    pub(super) async fn encode(&self, source: &Input, info: &Info, codec: &str) -> Result<Object> {
-        if let Some(existing) = self.existing(codec).await? {
-            self.verify_video(&existing, info, codec).await?;
-            return Ok(existing);
-        }
-        let (v, wrapped, mut w) = self.writer().await?;
-        source.video(codec == "av1", &mut w).await?;
-        let checksum = w.checksum();
-        let obj = Object {
-            v,
-            wrapped,
-            size: w.finish().await?,
+    async fn encode(
+        &self,
+        src: &Input,
+        info: &Info,
+        settings: &VideoSettings,
+        size: (i64, i64),
+    ) -> Result<Object> {
+        let av1 = settings.format == VideoFormat::Av1;
+        let crf = match (av1, settings.quality.unwrap_or_default()) {
+            (true, Quality::High) => 24,
+            (true, Quality::Balanced) => 32,
+            (true, Quality::Small) => 40,
+            (false, Quality::High) => 18,
+            (false, Quality::Balanced) => 23,
+            (false, Quality::Small) => 28,
         };
-        if let Err(e) = self.verify_video(&obj, info, codec).await {
-            let _ = self.app.store.delete(&obj.v).await;
-            return Err(e);
+        let (v, wrapped, mut writer) = self.writer().await?;
+        let result = async {
+            src.video(av1, crf, size, &mut writer).await?;
+            let checksum = writer.checksum();
+            let obj = Object {
+                v: v.clone(),
+                wrapped,
+                size: writer.finish().await?,
+            };
+            let out = self.input(&obj, "mov").await?;
+            let check = out.probe().await?;
+            if check.codec != if av1 { "av1" } else { "h264" }
+                || !check.mp4_audio
+                || check.audio != info.audio
+                || check.duration <= 0.
+                || (info.duration - check.duration).abs() > 0.5
+                || (check.width, check.height) != size
+            {
+                return Err(Failure::Verify.into());
+            }
+            out.validate().await?;
+            self.publish(&obj, "candidate", "video/mp4", checksum, None, None)
+                .await?;
+            Ok(obj)
         }
-        self.publish(&obj, codec, "video/mp4", checksum, None, None)
-            .await?;
-        Ok(obj)
+        .await;
+        if result.is_err() {
+            let _ = crate::objects::discard(self.app, &v).await;
+        }
+        result
     }
-    pub(super) async fn video(&self, mime: &str) -> Result<Option<Object>> {
+    pub(super) async fn video(&self, mime: &str, settings: VideoSettings) -> Result<Outcome> {
         let src = self
             .input(
                 &self.orig,
-                if mime == "video/webm" {
+                if matches!(mime, "video/webm" | "video/x-matroska") {
                     "matroska"
                 } else {
                     "mov"
@@ -51,16 +73,49 @@ impl Task<'_> {
             .await?;
         let info = src.probe().await?;
         self.meta(info.width, info.height, info.duration).await?;
-        self.progress(8).await?;
         if self.existing("thumb").await?.is_none() {
             let (thumb, _) = src.poster(info.duration).await?;
             self.save("thumb", "image/webp", &thumb, None).await?;
         }
         self.progress(20).await?;
-        self.encode(&src, &info, "h264").await?;
-        self.progress(48).await?;
-        let primary = self.encode(&src, &info, "av1").await?;
-        self.progress(94).await?;
-        Ok((info.simple && info.duration > 0.).then_some(primary))
+        if settings.format == VideoFormat::Original {
+            return Ok(Outcome::source(None));
+        }
+        if !info.simple || info.duration <= 0. {
+            return Ok(Outcome::source(Some(
+                "视频含特殊轨道或色彩信息，已保留原文件",
+            )));
+        }
+        let size = dimensions(info.width, info.height, settings.resolution);
+        if mime == "video/mp4"
+            && info.mp4_audio
+            && settings.quality.is_none()
+            && size == (info.width, info.height)
+            && matches!(
+                (settings.format, info.codec.as_str()),
+                (VideoFormat::H264, "h264") | (VideoFormat::Av1, "av1")
+            )
+        {
+            return Ok(Outcome::source(None));
+        }
+        match self.encode(&src, &info, &settings, size).await {
+            Ok(obj) => {
+                self.meta(size.0, size.1, info.duration).await?;
+                Ok(Outcome::converted(obj))
+            }
+            Err(e) if e.0 == axum::http::StatusCode::UNPROCESSABLE_ENTITY => {
+                self.g.check()?;
+                src.validate().await?;
+                Ok(Outcome::source(Some("视频转换失败，已保留原文件")))
+            }
+            Err(e) => Err(e),
+        }
     }
+}
+
+#[test]
+fn bound_respects_orientation() {
+    assert_eq!(dimensions(2160, 3840, Some(1080)), (1080, 1920));
+    assert_eq!(dimensions(3840, 2160, Some(1080)), (1920, 1080));
+    assert_eq!(dimensions(1280, 720, Some(1080)), (1280, 720));
 }

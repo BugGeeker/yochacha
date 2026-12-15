@@ -255,14 +255,7 @@ test("移动端个人菜单控件等高，五种语言的设置导航保持单�
     await page.locator(".identity").click();
     const profile = page.locator(".profile");
     await expect(profile).toBeVisible();
-    const visual = await profile
-      .locator(".compact-select > span")
-      .boundingBox();
-    const quality = await profile
-      .locator(".quality-field .switch")
-      .boundingBox();
-    expect(visual.width).toBe(quality.width);
-    expect(visual.height).toBe(quality.height);
+    await expect(profile.locator(".quality-field")).toHaveCount(0);
     expect(
       (await profile.locator("select").boundingBox()).height,
     ).toBeGreaterThanOrEqual(44);

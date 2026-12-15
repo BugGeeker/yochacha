@@ -1,4 +1,4 @@
-use crate::{Failure, Result, cover, picture};
+use crate::{Failure, Result, cover, thumbnail};
 use serde_json::Value;
 use std::{
     io::{Error, ErrorKind},
@@ -21,6 +21,8 @@ pub struct Info {
     pub audio: usize,
     pub codec: String,
     pub simple: bool,
+    pub still_sdr: bool,
+    pub mp4_audio: bool,
 }
 impl Source {
     async fn spawn(
@@ -136,7 +138,7 @@ impl Source {
     pub async fn probe(&self) -> Result<Info> {
         let args = [
             "-show_entries",
-            "format=duration:stream=codec_type,codec_name,width,height,duration,pix_fmt,color_transfer:stream_side_data=rotation",
+            "format=duration:stream=codec_type,codec_name,width,height,duration,pix_fmt,color_transfer,channels,sample_aspect_ratio,field_order:stream_side_data=rotation",
             "-of",
             "json",
         ];
@@ -167,13 +169,31 @@ impl Source {
             .and_then(|s| s.parse::<f64>().ok())
             .filter(|d| d.is_finite() && *d > 0.)
             .unwrap_or(0.);
-        let simple = streams.len() == audio + 1
-            && audio <= 1
-            && matches!(video["pix_fmt"].as_str(), Some("yuv420p" | "yuvj420p"))
-            && !matches!(
-                video["color_transfer"].as_str(),
-                Some("smpte2084" | "arib-std-b67")
+        let sdr = !matches!(
+            video["color_transfer"].as_str(),
+            Some("smpte2084" | "arib-std-b67")
+        );
+        let still_sdr = sdr
+            && streams.len() == 1
+            && matches!(
+                video["pix_fmt"].as_str(),
+                Some("yuv420p" | "yuvj420p" | "yuv422p" | "yuv444p" | "gbrp" | "gray")
             );
+        // The encoder emits progressive square pixels. Avoid stretching
+        // anamorphic video or losing interlaced fields during conversion.
+        let simple = matches!(
+            video["sample_aspect_ratio"].as_str(),
+            None | Some("1:1" | "0:1" | "N/A")
+        ) && matches!(
+            video["field_order"].as_str(),
+            None | Some("progressive" | "unknown")
+        ) && streams.len() == audio + 1
+            && audio <= 1
+            && streams
+                .iter()
+                .all(|s| s["channels"].as_u64().unwrap_or(0) <= 2)
+            && matches!(video["pix_fmt"].as_str(), Some("yuv420p" | "yuvj420p"))
+            && sdr;
         Ok(Info {
             width,
             height,
@@ -181,7 +201,47 @@ impl Source {
             audio,
             codec: video["codec_name"].as_str().unwrap_or_default().to_owned(),
             simple,
+            still_sdr,
+            mp4_audio: streams
+                .iter()
+                .all(|s| s["codec_type"] != "audio" || s["codec_name"] == "aac"),
         })
+    }
+    pub async fn full_frame(&self, info: &Info) -> Result<Vec<u8>> {
+        let pixels = info.width * info.height;
+        if pixels > 48 * 1024 * 1024 {
+            return Err(Failure::Probe);
+        }
+        let mut p = self
+            .spawn(
+                "ffmpeg",
+                &["-threads", "2"],
+                &[
+                    "-map",
+                    "0:v:0",
+                    "-frames:v",
+                    "1",
+                    "-c:v",
+                    "png",
+                    "-f",
+                    "image2pipe",
+                    "pipe:1",
+                ],
+                None,
+            )
+            .await?;
+        let mut data = Vec::new();
+        let limit = 192 << 20;
+        p.stdout
+            .take()
+            .ok_or(Failure::Probe)?
+            .take(limit)
+            .read_to_end(&mut data)
+            .await?;
+        if data.len() as u64 == limit || !p.wait().await?.success() {
+            return Err(Failure::Probe);
+        }
+        Ok(data)
     }
     pub async fn still(&self) -> Result<Vec<u8>> {
         self.small(
@@ -264,7 +324,18 @@ impl Source {
         .await?;
         Ok(())
     }
-    pub async fn video(&self, av1: bool, writer: &mut Writer) -> Result<()> {
+    pub async fn video(
+        &self,
+        av1: bool,
+        crf: u8,
+        dimensions: (i64, i64),
+        writer: &mut Writer,
+    ) -> Result<()> {
+        let quality = crf.to_string();
+        let filter = format!(
+            "scale={}:{}:flags=lanczos,setsar=1",
+            dimensions.0, dimensions.1
+        );
         let mut args = vec![
             "-map",
             "0:v:0",
@@ -273,7 +344,7 @@ impl Source {
             "-map_metadata",
             "-1",
             "-vf",
-            "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+            &filter,
             "-pix_fmt",
             "yuv420p",
             "-g",
@@ -286,7 +357,7 @@ impl Source {
                 "-preset",
                 "10",
                 "-crf",
-                "32",
+                &quality,
                 "-svtav1-params",
                 "lp=2",
             ])
@@ -297,7 +368,7 @@ impl Source {
                 "-preset",
                 "veryfast",
                 "-crf",
-                "23",
+                &quality,
                 "-threads",
                 "2",
                 "-profile:v",
@@ -338,9 +409,9 @@ impl Source {
 
 async fn poster_frame(bytes: Vec<u8>) -> Result<(Vec<u8>, cover::Analysis)> {
     tokio::task::spawn_blocking(move || {
-        let picture = picture(bytes, false)?;
-        let features = cover::from_thumbnail(&picture.thumb)?;
-        Ok((picture.thumb, features))
+        let (_, _, thumb) = thumbnail(&bytes)?;
+        let features = cover::from_thumbnail(&thumb)?;
+        Ok((thumb, features))
     })
     .await
     .map_err(|_| Failure::Probe)?

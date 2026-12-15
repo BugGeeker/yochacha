@@ -1,6 +1,12 @@
 import { test, expect } from "@playwright/test";
 import { join } from "node:path";
-import { server, client, fixture, importFile, password } from "../support/api.mjs";
+import {
+  server,
+  client,
+  fixture,
+  importFile,
+  password,
+} from "../support/api.mjs";
 
 test.use({
   viewport: { width: 390, height: 844 },
@@ -18,13 +24,8 @@ test("连续阅读的触屏播放图标、缓冲和重试", async ({ page, brows
     await a("setup", { ...login, encrypted: false });
     await a("sessions", login);
     const title = "光影练习.第二期 · 沿着海岸线从清晨走到傍晚的漫长夏日";
-    const id = await importFile(
-      a,
-      fixture(true, true),
-      title + ".mp4",
-      "new:光影",
-      "video",
-    );
+    const source = fixture(true, true);
+    const id = await importFile(a, source, title + ".mp4", "new:光影", "video");
     const path = "collections/" + (await a("collections")).items[0].id;
     await expect
       .poll(async () => (await a(path)).items[0].thumbnail, { timeout: 50000 })
@@ -186,6 +187,21 @@ test("连续阅读的触屏播放图标、缓冲和重试", async ({ page, brows
     await expect(play).toHaveText("");
     await play.tap();
     await expect(play).toHaveAttribute("data-state", "playing");
+    // Simulate a browser with no decoder for the only published file.
+    await video.evaluate((v) => {
+      Object.defineProperty(v, "error", {
+        value: { code: 4 },
+        configurable: true,
+      });
+      v.dispatchEvent(new Event("error"));
+    });
+    await expect(sheet.getByRole("alert")).toContainText("当前设备无法播放");
+    const pending = page.waitForEvent("download");
+    await sheet.getByRole("button", { name: "下载视频" }).click();
+    const download = await pending;
+    expect(download.suggestedFilename()).toBe(title + ".mp4");
+    const { readFile } = await import("node:fs/promises");
+    expect((await readFile(await download.path())).equals(source)).toBe(true);
   } finally {
     await s.close();
   }

@@ -1,19 +1,17 @@
 import { computed, onScopeDispose, reactive, watch } from "vue";
 import type { Card } from "@yochacha/api-client";
-import { listImageId, useReadingQuality } from "./useReadingQuality";
+import { listImageId } from "./listImages";
 
-// Offscreen only. The viewport and preload window never consume idle slots.
+// Decode budgets apply only to offscreen images. Never evict visible items.
 export function useRetainedImages(
   cards: () => Card[],
   nearby: () => Set<string>,
   grid: boolean,
 ) {
-  const { quality } = useReadingQuality();
   const memory = (navigator as Navigator & { deviceMemory?: number })
     .deviceMemory;
   const tier = memory && memory <= 4 ? 0 : memory && memory >= 8 ? 2 : 1;
   const budget = (grid ? [32, 64, 96] : [48, 80, 128])[tier]! * 1024 ** 2;
-  const limit = grid ? 96 : 24;
   const byId = computed(() => new Map(cards().map((card) => [card.id, card])));
   const loaded = new Map<
     string,
@@ -32,6 +30,11 @@ export function useRetainedImages(
     loaded.delete(id);
   }
   function trim() {
+    // A mobile jump can move a whole preload window offscreen at once.
+    // Use spare grid slots for a quick return without growing dense desktops.
+    const limit = grid
+      ? Math.max(0, Math.min(24, 48 - nearby().size - pending.size))
+      : 24;
     let remaining = budget;
     let count = 0;
     for (const id of [...idle].reverse()) {
@@ -89,12 +92,11 @@ export function useRetainedImages(
       trim();
     },
   );
-  watch([quality, byId], ([mode, current], [prior, previous]) => {
+  watch(byId, (current, previous) => {
     for (const id of pending.keys()) {
       const card = current.get(id);
       const old = previous.get(id);
       if (
-        mode !== prior ||
         !card ||
         !old ||
         card.grant ||

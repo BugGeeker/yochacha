@@ -4,8 +4,7 @@ import { computed, ref, watch } from "vue";
 import { VueDraggable, type DraggableEvent } from "vue-draggable-plus";
 import { Check, Film, Image, ScanEye, GripVertical } from "@yochacha/ui";
 import { mediaUrl, playback } from "../media/variants";
-import { listImageUrl, useReadingQuality } from "../media/useReadingQuality";
-const { quality } = useReadingQuality();
+import { listImageUrl } from "../media/listImages";
 import { type Card } from "@yochacha/api-client";
 const props = defineProps<{
   items: Card[];
@@ -58,7 +57,7 @@ watch(dragged, (card, _, cleanup) => {
   const ctrl = new AbortController();
   // 短拖动只用完整比例的缩略图，停留时按会话取大图。视频始终显示静态海报。
   const timer = window.setTimeout(async () => {
-    if (card.kind !== "image" || quality.value === "original") return;
+    if (card.kind !== "image") return;
     try {
       const first = (await playback(card, ctrl.signal))[0];
       if (first && !ctrl.signal.aborted) full.value = mediaUrl(card, first.id);

@@ -129,14 +129,37 @@ export function fixture(video = false, silent = false) {
     maxBuffer: 10e6,
   });
 }
-export async function importFile(req, data, name, group, kind = "image") {
+export async function submitFile(
+  req,
+  data,
+  name,
+  group,
+  kind = "image",
+  processing,
+) {
   const batch = await req("imports", {
     request: randomUUID(),
     items: [{ name, group, kind }],
+    processing,
   });
   const asset = batch.items[0];
   await req("imports/" + batch.id + "/items/" + asset, data, "PUT");
   await req("imports/" + batch.id + "/commit", {});
   await req("imports/" + batch.id + "/commit", {});
+  return asset;
+}
+
+export async function published(req, asset) {
+  for (let i = 0; i < 600; i++) {
+    const job = (await req("jobs")).items.find((j) => j.id === asset);
+    if (job?.state === "done") return job;
+    if (job?.state === "failed") throw Error(JSON.stringify(job));
+    await sleep(100);
+  }
+  throw Error("Publication timeout " + asset);
+}
+export async function importFile(req, ...args) {
+  const asset = await submitFile(req, ...args);
+  await published(req, asset);
   return asset;
 }

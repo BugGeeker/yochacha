@@ -627,6 +627,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/jobs/{asset}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["discardUnpublished"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/jobs/{asset}/pause": {
         parameters: {
             query?: never;
@@ -958,6 +974,7 @@ export interface components {
         };
         Begin: {
             items: components["schemas"]["Item"][];
+            processing?: null | components["schemas"]["Processing"];
             request: string;
         };
         Card: {
@@ -980,8 +997,7 @@ export interface components {
             /** Format: int64 */
             issue?: number | null;
             kind: components["schemas"]["Kind"];
-            originalImage?: string | null;
-            reading?: string | null;
+            mainImage?: string | null;
             tags: string[];
             thumbnail: string | null;
             title: string;
@@ -1126,6 +1142,15 @@ export interface components {
         Id: {
             id: string;
         };
+        /** @enum {string} */
+        ImageFormat: "original" | "avif" | "webp";
+        ImageSettings: {
+            format: components["schemas"]["ImageFormat"];
+            /** Format: int32 */
+            maxWidth?: number | null;
+            /** Format: int32 */
+            quality?: number | null;
+        };
         Incomplete: {
             items: components["schemas"]["PendingBatch"][];
         };
@@ -1143,23 +1168,17 @@ export interface components {
         Job: {
             /** Format: int64 */
             attempt: number;
-            /** Format: int64 */
-            av1: number | null;
             batch: string;
-            /** Format: int64 */
-            display: number | null;
             error: string | null;
             /** Format: int64 */
             expires: number;
-            /** Format: int64 */
-            h264: number | null;
             id: string;
+            mime: string | null;
+            notice: string | null;
             /** Format: int64 */
             original: number;
             /** Format: int64 */
             progress: number;
-            /** Format: int64 */
-            reading: number | null;
             state: components["schemas"]["JobState"];
             title: string;
             /** Format: int64 */
@@ -1168,9 +1187,13 @@ export interface components {
         Jobs: {
             covers: components["schemas"]["CoverStatus"];
             items: components["schemas"]["Job"][];
+            /** Format: int64 */
+            notices: number;
+            /** Format: int64 */
+            total: number;
         };
         /** @enum {string} */
-        JobState: "pending" | "running" | "waiting" | "cleanup" | "failed" | "done";
+        JobState: "pending" | "running" | "waiting" | "failed" | "done";
         /** @enum {string} */
         Kind: "image" | "video" | "collection";
         Language: {
@@ -1263,6 +1286,9 @@ export interface components {
             count: number;
             id: string;
             missing: components["schemas"]["MissingFile"][];
+            processing: components["schemas"]["Processing"];
+            /** Format: int64 */
+            recipients: number;
         };
         Preview: {
             id: string;
@@ -1276,10 +1302,16 @@ export interface components {
             server: boolean;
             source: string;
         };
+        Processing: {
+            image?: null | components["schemas"]["ImageSettings"];
+            video?: null | components["schemas"]["VideoSettings"];
+        };
         /** @enum {string} */
         Provider: "hmac" | "cloudflare" | "cloudfront" | "aliyun" | "tencent";
         /** @enum {string} */
-        Purpose: "original" | "reading" | "display" | "thumb" | "av1" | "h264";
+        Purpose: "main";
+        /** @enum {string} */
+        Quality: "high" | "balanced" | "small";
         Recipient: {
             username: string;
         };
@@ -1348,6 +1380,7 @@ export interface components {
             locale?: string | null;
             maintenance?: boolean;
             missingTools?: string[] | null;
+            processing?: null | components["schemas"]["Processing"];
             restore?: null | components["schemas"]["Task"];
             setup: boolean;
             siteLocale?: string | null;
@@ -1439,7 +1472,15 @@ export interface components {
             items: components["schemas"]["Variant"][];
         };
         /** @enum {string} */
+        VideoFormat: "original" | "h264" | "av1";
+        /** @enum {string} */
         VideoPosition: "first" | "last";
+        VideoSettings: {
+            format: components["schemas"]["VideoFormat"];
+            quality?: null | components["schemas"]["Quality"];
+            /** Format: int32 */
+            resolution?: number | null;
+        };
     };
     responses: {
         /** @description 业务错误或请求提取失败 */
@@ -3011,7 +3052,10 @@ export interface operations {
     };
     listJobs: {
         parameters: {
-            query?: never;
+            query?: {
+                notices?: boolean;
+                offset?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3024,6 +3068,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Jobs"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    discardUnpublished: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Yochacha": "1";
+            };
+            path: {
+                asset: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"];
                 };
             };
             400: components["responses"]["Error"];

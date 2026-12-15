@@ -1,4 +1,12 @@
-import { listCreators, listCollections } from "@yochacha/api-client";
+import { inspectFiles, formatCounts } from "./formats";
+import {
+  ApiError,
+  getStatus,
+  type ImageSettings,
+  type VideoSettings,
+  listCreators,
+  listCollections,
+} from "@yochacha/api-client";
 import { computed, ref, onUnmounted, watch } from "vue";
 import { useAction } from "../../shared/useAction";
 import { type Creator, type Summary } from "@yochacha/api-client";
@@ -18,6 +26,33 @@ export function useImport(creator = "", collection = "") {
     request = ref(""),
     skipped = ref(0);
   const controller = new AbortController();
+  const image = ref<ImageSettings>({ format: "original" });
+  const video = ref<VideoSettings>({
+    format: "original",
+    resolution: null,
+    quality: null,
+  });
+  const ready = ref(false);
+  const images = computed(
+    () => entries.value.filter((e) => e.kind === "image").length,
+  );
+  const videos = computed(() => entries.value.length - images.value);
+  const invalidWidth = computed(() => {
+    const w = image.value.maxWidth;
+    return (
+      !!images.value &&
+      w != null &&
+      (!Number.isInteger(w) || w < 1 || w > 16384)
+    );
+  });
+  const processing = computed(() => ({
+    image: images.value ? image.value : undefined,
+    video: videos.value
+      ? video.value.format === "original"
+        ? { format: "original" as const }
+        : video.value
+      : undefined,
+  }));
   const folders = computed(() => {
     const counts = new Map<string, number>();
     for (const { folder } of entries.value)
@@ -30,20 +65,17 @@ export function useImport(creator = "", collection = "") {
   });
   // 批次创建后列表固定，串行上传只需记录已确认的连续项数。
   const done = ref(0);
-  function add(sources: Source[]) {
+  const imageTypes = computed(() => formatCounts(entries.value, "image"));
+  const videoTypes = computed(() => formatCounts(entries.value, "video"));
+  async function add(sources: Source[]) {
     const order = new Intl.Collator("zh-CN", { numeric: true });
-    for (const s of sources.sort((a, b) =>
+    const detected = await inspectFiles(sources, controller.signal);
+    skipped.value += sources.length - detected.length;
+    if (entries.value.length + detected.length > 5000)
+      throw Error("每批最多导入 5000 项，请分批选择");
+    for (const s of detected.sort((a, b) =>
       order.compare(a.file.name, b.file.name),
     )) {
-      const kind = /\.(mov|mp4|m4v|mkv|webm)$/i.test(s.file.name)
-        ? "video"
-        : /\.(png|jpe?g|webp|gif|avif)$/i.test(s.file.name)
-          ? "image"
-          : null;
-      if (!kind) {
-        skipped.value++;
-        continue;
-      }
       groups.value[s.folder] ??= {
         mode: collection
           ? "existing:" + collection
@@ -53,17 +85,16 @@ export function useImport(creator = "", collection = "") {
         creator: creator || s.folder.split("/").at(-2) || "",
         title: s.folder.split("/").pop() ?? "",
       };
-      entries.value.push({ ...s, kind });
+      entries.value.push(s);
     }
   }
   function choose(e: Event) {
     const input = e.target as HTMLInputElement;
-    add(
-      Array.from(input.files ?? [], (file) => ({
-        file,
-        folder: file.webkitRelativePath.split("/").slice(0, -1).join("/"),
-      })),
-    );
+    const sources = Array.from(input.files ?? [], (file) => ({
+      file,
+      folder: file.webkitRelativePath.split("/").slice(0, -1).join("/"),
+    }));
+    void run(() => add(sources));
     input.value = "";
   }
   function drop(dt: DataTransfer) {
@@ -72,12 +103,16 @@ export function useImport(creator = "", collection = "") {
     accept(entries, files);
   }
   function accept(roots: FileSystemEntry[], files: File[]) {
-    if (!roots.length) return add(files.map((file) => ({ file, folder: "" })));
     void run(async () => {
-      for (const entry of roots) add(await walk(entry));
+      if (!roots.length)
+        return add(files.map((file) => ({ file, folder: "" })));
+      const sources: Source[] = [];
+      for (const entry of roots) sources.push(...(await walk(entry)));
+      await add(sources);
     });
   }
   async function send(success: () => void) {
+    if (!ready.value || invalidWidth.value) return;
     await run(async () => {
       if (entries.value.length > 5000)
         throw Error("每批最多导入 5000 项，请分批选择");
@@ -101,10 +136,23 @@ export function useImport(creator = "", collection = "") {
         crypto.randomUUID?.() ??
         crypto.getRandomValues(new Uint32Array(4)).join("-");
       const signal = controller.signal;
-      batch.value ??= await beginImport(
-        { body: { request: request.value, items } },
-        signal,
-      );
+      try {
+        batch.value ??= await beginImport(
+          {
+            body: {
+              request: request.value,
+              processing: processing.value,
+              items,
+            },
+          },
+          signal,
+        );
+      } catch (e) {
+        // A rejected draft can be edited. Keep the request id on a lost response.
+        if (e instanceof ApiError && [400, 404, 413, 422].includes(e.status))
+          request.value = "";
+        throw e;
+      }
       await uploadPending(batch.value, entries.value, done, current, signal);
       success();
     });
@@ -116,10 +164,18 @@ export function useImport(creator = "", collection = "") {
     });
   }
   async function load() {
+    error.value = "";
     try {
-      albums.value = (await listCollections()).items;
+      const [status, collections] = await Promise.all([
+        getStatus(controller.signal),
+        listCollections(controller.signal),
+      ]);
+      albums.value = collections.items;
+      image.value = status.processing?.image ?? image.value;
+      video.value = status.processing?.video ?? video.value;
+      ready.value = true;
     } catch {
-      error.value = "无法获取已有作品集";
+      error.value = "无法读取导入设置，请重试";
     }
   }
   const stop = watch(
@@ -138,6 +194,16 @@ export function useImport(creator = "", collection = "") {
   void load();
   onUnmounted(() => controller.abort());
   return {
+    processing,
+    imageTypes,
+    videoTypes,
+    image,
+    video,
+    images,
+    videos,
+    ready,
+    invalidWidth,
+    load,
     accept,
     entries,
     albums,

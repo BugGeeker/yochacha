@@ -12,6 +12,7 @@ pub(crate) use scheduler::worker;
 pub(crate) fn routes() -> OpenApiRouter<App> {
     OpenApiRouter::new()
         .routes(routes!(routes::list))
+        .routes(routes!(routes::discard))
         .routes(routes!(covers::retry))
         .routes(routes!(routes::pause))
         .routes(routes!(routes::retry))

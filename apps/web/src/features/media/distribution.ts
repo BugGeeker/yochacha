@@ -103,7 +103,7 @@ export function clearStreams() {
 }
 
 // 部分浏览器会绕过 Service Worker 处理 download 属性。使用一次性同源导航流式保存。
-export async function downloadOriginal(url: string, name: string) {
+export async function downloadFile(url: string, name: string) {
   if (!url.startsWith("/_media/")) {
     const a = document.createElement("a");
     a.href = url;

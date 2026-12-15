@@ -75,7 +75,7 @@ pub(super) async fn download(
     let gate = app.gate.lock().await;
     let k = access(&app, &u, &a, q.grant.as_deref()).await?;
     let lease = Lease::acquire(&app.readers, &v);
-    let r=sqlx::query("SELECT mime,size,wrapped,purpose FROM variants WHERE id=? AND asset=? AND (verified=1 OR purpose='original')").bind(&v).bind(&a).fetch_one(&app.db).await?;
+    let r=sqlx::query("SELECT mime,size,wrapped,purpose,(SELECT digest FROM integrity WHERE id=variants.id) digest FROM variants WHERE id=? AND asset=? AND verified=1 AND purpose IN ('main','thumb')").bind(&v).bind(&a).fetch_one(&app.db).await?;
     drop(gate);
     let length = r.get::<i64, _>("size") as u64;
     let fk = file_key(&a, &v, k.as_ref(), r.get("wrapped"))?;
@@ -83,7 +83,7 @@ pub(super) async fn download(
     // the session, ownership, key and current variant checks above.
     let preview = q.grant.is_none()
         && !h.contains_key(header::RANGE)
-        && matches!(r.get::<&str, _>("purpose"), "thumb" | "reading" | "display")
+        && matches!(r.get::<&str, _>("purpose"), "thumb")
         && r.get::<&str, _>("mime").starts_with("image/");
     let etag = format!("\"{v}\"");
     if preview
@@ -101,7 +101,6 @@ pub(super) async fn download(
             .body(Body::empty())
             .unwrap());
     }
-    let reader = app.store.read(&v, fk, length).await?;
     let range = h
         .get(header::RANGE)
         .and_then(|v| v.to_str().ok())
@@ -118,9 +117,22 @@ pub(super) async fn download(
     } else {
         response
     };
-    let body = if method == Method::HEAD {
-        Body::empty()
+    let body = if r.get::<&str, _>("purpose") == "thumb" {
+        let data = crate::objects::read_preview(&app, &u, &v, fk, length, r.get("digest")).await?;
+        allowed(&app, &u, &a, q.grant.as_deref()).await?;
+        if app.backup.paused() {
+            return Err(crate::http::error::missing());
+        }
+        if method == Method::HEAD {
+            Body::empty()
+        } else {
+            Body::from(Bytes::from(data).slice(span.start as usize..=span.end as usize))
+        }
     } else {
+        let reader = app.store.read(&v, fk, length).await?;
+        if method == Method::HEAD {
+            return Ok(response.body(Body::empty()).unwrap());
+        }
         Body::from_stream(guarded(reader, span, lease, async move || {
             !app.backup.paused() && allowed(&app, &u, &a, q.grant.as_deref()).await.is_ok()
         }))

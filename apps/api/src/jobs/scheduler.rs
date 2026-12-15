@@ -5,10 +5,13 @@ use sqlx::Row;
 
 async fn tick(app: &App) -> Result<bool> {
     let gate = app.gate.lock().await;
-    let r=sqlx::query("SELECT j.asset,j.state,j.progress FROM jobs j WHERE j.state='pending' OR (j.state='cleanup' AND j.updated<=?) ORDER BY j.updated + CASE WHEN j.progress=5 THEN 15 ELSE 0 END, j.rowid LIMIT 1").bind(now()-10).fetch_optional(&app.db).await?;
+    let r =
+        sqlx::query("SELECT asset FROM jobs WHERE state='pending' ORDER BY updated,rowid LIMIT 1")
+            .fetch_optional(&app.db)
+            .await?;
     let Some(r) = r else { return Ok(false) };
     let a: String = r.get("asset");
-    let state: &str = r.get("state");
+
     let grant = app.grants.read().await.get(&a).cloned();
     let Some(g) = grant.filter(|x| x.check().is_ok()) else {
         sqlx::query("UPDATE jobs SET state='waiting' WHERE asset=?")
@@ -18,31 +21,13 @@ async fn tick(app: &App) -> Result<bool> {
         app.grants.write().await.remove(&a);
         return Ok(true);
     };
-    // Give new imports a head start on previews. The bounded priority
-    // keeps older encodes moving even while more batches arrive.
-    let previews = state == "pending"
-        && r.get::<i64, _>("progress") == 0
-        && sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT 1 FROM jobs WHERE state='pending' AND asset!=?)",
-        )
+    sqlx::query("UPDATE jobs SET state='running',attempt=attempt+1,updated=? WHERE asset=?")
+        .bind(now())
         .bind(&a)
-        .fetch_one(&app.db)
+        .execute(&app.db)
         .await?;
-    if state == "pending" {
-        sqlx::query("UPDATE jobs SET state='running',attempt=attempt+1,updated=? WHERE asset=?")
-            .bind(now())
-            .bind(&a)
-            .execute(&app.db)
-            .await?;
-    }
     drop(gate);
-    let action = async {
-        if state == "cleanup" {
-            work::cleanup(app, &a, &g).await
-        } else {
-            work::run(app, &a, &g, previews).await
-        }
-    };
+    let action = work::run(app, &a, &g);
     let result = tokio::select! {
     _=app.backup.wait_for_pause()=>{
      sqlx::query("UPDATE jobs SET state='pending' WHERE asset=? AND state='running'").bind(&a).execute(&app.db).await?;
@@ -68,24 +53,21 @@ async fn tick(app: &App) -> Result<bool> {
         } else {
             "failed"
         };
-        sqlx::query("UPDATE jobs SET state=?,error=?,updated=? WHERE asset=? AND state IN ('running','cleanup')").bind(state).bind(e.1).bind(now()).bind(&a).execute(&app.db).await?;
-    }
-    let current: String = sqlx::query_scalar("SELECT state FROM jobs WHERE asset=?")
-        .bind(&a)
-        .fetch_one(&app.db)
-        .await?;
-    if current == "pending" {
-        return Ok(true);
-    }
-    if current != "cleanup" {
-        app.grants.write().await.remove(&a);
-    } else if state == "cleanup" {
-        sqlx::query("UPDATE jobs SET updated=? WHERE asset=?")
+        sqlx::query("UPDATE jobs SET state=?,error=?,updated=? WHERE asset=? AND state='running'")
+            .bind(state)
+            .bind(e.1)
             .bind(now())
             .bind(&a)
             .execute(&app.db)
             .await?;
+        // A failed job may have the same progress and count as a queued job.
+        *app.cover_events
+            .lock()
+            .unwrap()
+            .entry(g.owner.clone())
+            .or_default() += 1;
     }
+    app.grants.write().await.remove(&a);
     Ok(true)
 }
 

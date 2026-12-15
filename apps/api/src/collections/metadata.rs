@@ -126,7 +126,7 @@ pub(super) async fn edit(
     let pid = creators::resolve(&mut tx, &u.id, e.creator.as_deref().unwrap_or_default()).await?;
     let cover = e.cover.unwrap_or_else(|| old.clone());
     let n=sqlx::query("UPDATE collections SET title=?1,cover=?2,revision=revision+1,
-        creator=CASE WHEN ?5 THEN ?6 ELSE creator END,issue=coalesce(?7,issue) WHERE id=?3 AND owner=?4 AND (?2 IS NULL OR EXISTS(SELECT 1 FROM collection_items WHERE collection=?3 AND asset=?2))").bind(title(&e.title)?).bind(&cover).bind(&cid).bind(&u.id).bind(e.creator.is_some()).bind(pid).bind(e.issue).execute(&mut *tx).await?;
+        creator=CASE WHEN ?5 THEN ?6 ELSE creator END,issue=coalesce(?7,issue) WHERE id=?3 AND owner=?4 AND (?2 IS NULL OR EXISTS(SELECT 1 FROM collection_items i JOIN assets a ON a.id=i.asset WHERE i.collection=?3 AND i.asset=?2 AND a.visible=1))").bind(title(&e.title)?).bind(&cover).bind(&cid).bind(&u.id).bind(e.creator.is_some()).bind(pid).bind(e.issue).execute(&mut *tx).await?;
     if n.rows_affected() == 0 {
         return Err(missing());
     }

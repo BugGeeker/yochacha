@@ -105,7 +105,7 @@ try {
       width: 1800,
       height: 1200,
       title: i + ".png",
-      reading: randomUUID(),
+      mainImage: randomUUID(),
       thumbnail: randomUUID(),
       tags: [],
       grant: null,
@@ -132,7 +132,7 @@ try {
             items: [
               {
                 id: items[index].stream,
-                purpose: "h264",
+                purpose: "main",
                 mime: "video/mp4",
                 size: 65536,
               },
@@ -153,8 +153,8 @@ try {
         json: {
           items: [
             {
-              id: items[index].reading,
-              purpose: "display",
+              id: items[index].mainImage,
+              purpose: "main",
               mime: "image/png",
               size: image.length,
             },
@@ -162,7 +162,7 @@ try {
         },
       });
     }
-    if (url.endsWith(items[index].reading)) {
+    if (url.endsWith(items[index].mainImage)) {
       seen.add(index);
       count++;
     }
@@ -245,7 +245,8 @@ try {
   // 390×844 下最多 8 张处在加载窗口，另有 2 个未完成请求。
   const memory = await page.evaluate(() => navigator.deviceMemory);
   const idleMiB = memory && memory <= 4 ? 48 : memory && memory >= 8 ? 128 : 80;
-  const maxMounted = 8 + 2 + Math.floor((idleMiB * 1024 ** 2) / (1800 * 1200 * 4));
+  const maxMounted =
+    8 + 2 + Math.floor((idleMiB * 1024 ** 2) / (1800 * 1200 * 4));
   assert.ok(maxImages <= maxMounted && after.nodes < 1600);
   assert.ok(await page.evaluate(() => window.activeImages() > 0));
   // 跨过可复用窗口，确保多轮滚动不会保留旧 URL。
@@ -275,7 +276,7 @@ try {
   for (const item of items) {
     Object.assign(item, {
       kind: "video",
-      reading: null,
+      mainImage: null,
       stream: randomUUID(),
       title: item.title.replace(".png", ".mp4"),
       duration: 30,

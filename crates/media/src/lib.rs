@@ -1,10 +1,12 @@
 //! FFmpeg 仅可读取进程提供的本机媒体流。临时授权通过继承管道传入。
 pub mod cover;
 mod ffmpeg;
+mod iso;
+pub use iso::{iso_media, simple_avif};
 mod picture;
 mod tools;
 pub use ffmpeg::{Info, Source};
-pub use picture::{LARGE_JPEG, Picture, picture, thumbnail};
+pub use picture::{Output, Picture, picture, thumbnail};
 use std::io::Error;
 pub use tools::missing_tools;
 pub type Result<T> = std::result::Result<T, Failure>;

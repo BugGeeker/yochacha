@@ -1,4 +1,3 @@
-use crate::auth::User;
 use crate::http::error::{Error, Result};
 use crate::jobs::Grant;
 use crate::jobs::source::Input;
@@ -38,16 +37,31 @@ struct Task<'a> {
 }
 mod cleanup;
 mod image;
+mod previews;
 mod publish;
+pub(super) use previews::repair;
 mod video;
-pub(in crate::jobs) use cleanup::cleanup;
-pub async fn run(app: &App, a: &str, g: &Grant, previews: bool) -> Result<()> {
-    let row = sqlx::query(
-        "SELECT id,size,wrapped,mime FROM variants WHERE asset=? AND purpose='original'",
-    )
-    .bind(a)
-    .fetch_one(&app.db)
-    .await?;
+struct Outcome {
+    candidate: Option<Object>,
+    notice: Option<&'static str>,
+}
+impl Outcome {
+    fn source(notice: Option<&'static str>) -> Self {
+        Self {
+            candidate: None,
+            notice,
+        }
+    }
+    fn converted(candidate: Object) -> Self {
+        Self {
+            candidate: Some(candidate),
+            notice: None,
+        }
+    }
+}
+
+pub async fn run(app: &App, a: &str, g: &Grant) -> Result<()> {
+    let row=sqlx::query("SELECT v.id,v.size,v.wrapped,v.mime,i.processing FROM variants v JOIN assets a ON v.asset=a.id JOIN imports i ON a.batch=i.id WHERE v.asset=? AND v.purpose='source'").bind(a).fetch_one(&app.db).await?;
     let t = Task {
         app,
         g,
@@ -58,52 +72,108 @@ pub async fn run(app: &App, a: &str, g: &Grant, previews: bool) -> Result<()> {
             wrapped: row.get("wrapped"),
         },
     };
+    let settings = crate::imports::settings::Processing::decode(row.get("processing"))?;
     let mime: &str = row.get("mime");
-    let video = mime.starts_with("video");
-    if previews
-        && matches!(mime, "image/png" | "image/jpeg" | "image/webp")
-        && t.existing("thumb").await?.is_none()
-    {
-        let data = t.image_bytes().await?;
-        let (width, height, thumb) =
-            tokio::task::spawn_blocking(move || yo_media::thumbnail(&data)).await??;
-        t.meta(width, height, 0.).await?;
-        t.save("thumb", "image/webp", &thumb, None).await?;
-        let _gate = app.gate.lock().await;
+    // Interrupted encodes never become a second published file.
+    if let Some(stale) = t.existing("candidate").await? {
+        let mut tx = app.transaction().await?;
         g.check()?;
-        sqlx::query("UPDATE jobs SET state='pending',progress=5,attempt=attempt-1,updated=? WHERE asset=? AND state='running'")
-            .bind(now()).bind(a).execute(&app.db).await?;
-        return Ok(());
+        retire(&mut tx, a, &stale.v).await?;
+        tx.commit().await?;
+        objects::discard(app, &stale.v).await?;
     }
-    let primary = if video {
-        t.video(mime).await?
+    // Check the immutable upload before decoding. A valid output digest cannot
+    // establish that the encoder actually read the bytes accepted by PUT.
+    let source_digest = cleanup::verify(app, g, a, &t.orig).await?;
+    let mut outcome = if mime.starts_with("video/") {
+        t.video(mime, settings.video.unwrap_or_default()).await?
     } else {
-        t.image(mime).await?
+        t.image(mime, settings.image.unwrap_or_default()).await?
     };
-    let compatible = t.existing("h264").await?.is_some();
-    let _gate = app.gate.lock().await;
+    let digest = match &outcome.candidate {
+        Some(candidate) => match cleanup::verify(app, g, a, candidate).await {
+            Ok(digest) => digest,
+            Err(_) => {
+                g.check()?;
+                // Re-probe original dimensions and keep the source only if it also verifies.
+                let source_digest = cleanup::verify(app, g, a, &t.orig).await?;
+                if mime.starts_with("video/") {
+                    t.video(mime, Default::default()).await?;
+                } else {
+                    t.image(mime, Default::default()).await?;
+                }
+                outcome = Outcome::source(Some("转换结果无法验证，已保留原文件"));
+                source_digest
+            }
+        },
+        None => source_digest,
+    };
+    let selected = outcome.candidate.as_ref().unwrap_or(&t.orig);
+    let gate = app.gate.lock().await;
     g.check()?;
     let mut tx = app.transaction().await?;
-    let mut state = "done";
-    if let Some(obj) = primary
-        && yo_domain::recyclable(t.orig.size, Some(obj.size), video, compatible)
-    {
-        sqlx::query("INSERT OR REPLACE INTO cleanup_tasks VALUES(?,?,?,?)")
-            .bind(&t.orig.v)
-            .bind(a)
-            .bind(obj.v)
-            .bind(now())
-            .execute(&mut *tx)
-            .await?;
-        state = "cleanup";
+    let obsolete = sqlx::query_scalar::<_, String>(
+        "SELECT id FROM variants WHERE asset=? AND id!=? AND purpose!='thumb'",
+    )
+    .bind(a)
+    .bind(&selected.v)
+    .fetch_all(&mut *tx)
+    .await?;
+    for id in &obsolete {
+        retire(&mut tx, a, id).await?;
     }
-    sqlx::query("UPDATE jobs SET progress=100,state=?,updated=? WHERE asset=? AND state='running' RETURNING asset").bind(state).bind(now()).bind(a).fetch_one(&mut *tx).await?;
+    sqlx::query(
+        "UPDATE variants SET purpose='main',verified=1 WHERE id=? AND asset=? RETURNING id",
+    )
+    .bind(&selected.v)
+    .bind(a)
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query("INSERT OR IGNORE INTO integrity VALUES(?,?)")
+        .bind(&selected.v)
+        .bind(digest)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE assets SET visible=1 WHERE id=?")
+        .bind(a)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE jobs SET progress=100,state='done',updated=?,notice=?,error=NULL WHERE asset=? AND state='running' RETURNING asset").bind(now()).bind(outcome.notice).bind(a).fetch_one(&mut *tx).await?;
+    sqlx::query("UPDATE collections SET revision=revision+1 WHERE id IN (SELECT collection FROM collection_items WHERE asset=?)").bind(a).execute(&mut *tx).await?;
+    let readers=sqlx::query_scalar::<_,String>("SELECT DISTINCT s.recipient FROM shares s JOIN collection_items i ON i.collection=s.collection WHERE i.asset=?").bind(a).fetch_all(&mut *tx).await?;
+    sqlx::query("INSERT OR REPLACE INTO cover_queue(collection) SELECT i.collection FROM collection_items i JOIN collections c ON c.id=i.collection WHERE i.asset=? AND c.cover IS NULL").bind(a).execute(&mut *tx).await?;
     g.check()?;
     tx.commit().await?;
+    drop(gate);
+    // A short job can start and finish between consecutive SSE samples.
+    {
+        let mut events = app.cover_events.lock().unwrap();
+        for uid in readers.iter().chain(std::iter::once(&g.owner)) {
+            *events.entry(uid.clone()).or_default() += 1;
+        }
+    }
+    for id in obsolete {
+        if objects::discard(app, &id).await.is_err() {
+            tracing::warn!("临时文件将在启动时清理")
+        }
+    }
+    Ok(())
+}
+async fn retire(tx: &mut crate::state::Tx<'_>, asset: &str, id: &str) -> Result<()> {
+    sqlx::query("DELETE FROM variants WHERE id=? AND asset=? RETURNING id")
+        .bind(id)
+        .bind(asset)
+        .fetch_one(&mut **tx)
+        .await?;
+    sqlx::query("INSERT OR IGNORE INTO staging VALUES(?)")
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }
 
-/// 只读取现存版本，不重跑视频编码，也不改变原件清理策略。
+pub(super) use cleanup::migrate_one;
+/// 从主文件重新采样视频海报。
 pub(super) async fn resample(
     app: &App,
     a: &str,
@@ -111,7 +181,12 @@ pub(super) async fn resample(
     old: &str,
     quality: f32,
 ) -> Result<bool> {
-    let rows=sqlx::query("SELECT id,size,wrapped,mime FROM variants WHERE asset=? AND ((purpose IN ('h264','av1') AND verified=1) OR purpose='original') ORDER BY CASE purpose WHEN 'h264' THEN 0 WHEN 'av1' THEN 1 ELSE 2 END").bind(a).fetch_all(&app.db).await?;
+    let rows = sqlx::query(
+        "SELECT id,size,wrapped,mime FROM variants WHERE asset=? AND purpose='main' AND verified=1",
+    )
+    .bind(a)
+    .fetch_all(&app.db)
+    .await?;
     for row in rows {
         g.check()?;
         let t = Task {
@@ -124,7 +199,10 @@ pub(super) async fn resample(
                 wrapped: row.get("wrapped"),
             },
         };
-        let format = if row.get::<&str, _>("mime") == "video/webm" {
+        let format = if matches!(
+            row.get::<&str, _>("mime"),
+            "video/webm" | "video/x-matroska"
+        ) {
             "matroska"
         } else {
             "mov"
@@ -152,41 +230,4 @@ pub(super) async fn resample(
         return Ok(true);
     }
     Err(Failure::Probe.into())
-}
-
-// 旧 JPEG 只补阅读副本和缩略图，不进入原件清理流程。
-pub(super) async fn backfill_jpeg(
-    app: &App,
-    u: &User,
-    row: &sqlx::sqlite::SqliteRow,
-) -> Result<bool> {
-    let a = row.get::<&str, _>("asset");
-    let mut g = Grant::new(
-        &u.id,
-        u.until,
-        objects::asset_key(u, a, row.get("wrapped"))?,
-    );
-    g.cancel = u.cancel.child_token();
-    let t = Task {
-        app,
-        a,
-        g: &g,
-        orig: Object {
-            v: row.get("id"),
-            size: row.get::<i64, _>("size") as u64,
-            wrapped: row.get("file_key"),
-        },
-    };
-    let data = t.image_bytes().await?;
-    let out = tokio::task::spawn_blocking(move || yo_media::picture(data, false)).await??;
-    g.check()?;
-    let changed = out.thumb.len() as i64 * 2 < row.get::<i64, _>("thumb_size");
-    if let Some(bytes) = out.reading {
-        t.save("reading", "image/webp", &bytes, None).await?;
-    }
-    if changed {
-        t.save("thumb", "image/webp", &out.thumb, Some(row.get("thumb")))
-            .await?;
-    }
-    Ok(changed)
 }

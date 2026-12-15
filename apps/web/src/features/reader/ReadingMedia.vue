@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onBeforeUnmount } from "vue";
-import { streamOriginal, mediaUrl } from "../media/variants";
+import { streamMain, mediaUrl, downloadMedia } from "../media/variants";
 import { message } from "../../shared/format";
 import { type Card, type Variant } from "@yochacha/api-client";
 import {
@@ -10,11 +10,10 @@ import {
   type VideoPlayState,
 } from "@yochacha/ui";
 import { videoDuration, videoName } from "../media/videoCaption";
-import { listImageId, useReadingQuality } from "../media/useReadingQuality";
+import { listImageId } from "../media/listImages";
 import ReadingImage from "../media/ReadingImage.vue";
 import { useMediaVariants } from "../media/useMediaVariants";
 const { loadVariants, forget } = useMediaVariants();
-const { quality } = useReadingQuality();
 const props = defineProps<{
   card: Card;
   time: number;
@@ -23,18 +22,18 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ remember: [number]; open: []; size: [string] }>();
 const options = ref<Variant[]>([]),
-  choice = ref(0),
+  unsupported = ref(false),
   error = ref(""),
   attempt = ref(0),
   video = ref<HTMLVideoElement>();
-// 列表已包含已验证的阅读版 ID。加载失败时再查询其他可用版本。
+// 阅读页可直接使用主文件 ID，失败时重新获取最新信息。
 const readingId = computed(() =>
   props.card.kind === "image" && !attempt.value
     ? listImageId(props.card, false)
     : undefined,
 );
 const src = computed(() => {
-  const id = readingId.value ?? options.value[choice.value]?.id;
+  const id = readingId.value ?? options.value[0]?.id;
   return id ? mediaUrl(props.card, id) : "";
 });
 let resume = props.time,
@@ -62,7 +61,16 @@ const showCaption = computed(
 const requested = computed(
   () => phase.value === "loading" || phase.value === "playing",
 );
+async function download() {
+  if (options.value[0])
+    try {
+      await downloadMedia(props.card, options.value[0]);
+    } catch {
+      error.value = "下载失败，请刷新后重试";
+    }
+}
 function retry() {
+  unsupported.value = false;
   refreshed = false;
   error.value = "";
   options.value = [];
@@ -129,26 +137,13 @@ function measured(event: Event) {
     if (resume && resume < el.duration) el.currentTime = resume;
   }
 }
-// 重试或更换编码后接续用户发起的播放，兼容不预载元数据的浏览器。
+// 重试后接续用户发起的播放，兼容不预载元数据的浏览器。
 watch(video, (v) => {
   if (v && requested.value) play();
 });
 watch(
-  [
-    attempt,
-    () => props.card.thumbnail,
-    () => listImageId(props.card, false),
-    () => (props.card.kind === "image" ? quality.value : null),
-  ],
-  async ([, , , mode], previous, cleanup) => {
-    const changed = previous?.[3] !== mode;
-    if (changed) {
-      refreshed = false;
-      if (attempt.value) {
-        attempt.value = 0;
-        return;
-      }
-    }
+  [attempt, () => props.card.thumbnail, () => listImageId(props.card, false)],
+  async (_, __, cleanup) => {
     if (readingId.value) {
       options.value = [];
       error.value = "";
@@ -156,37 +151,16 @@ watch(
     }
     const ctrl = new AbortController();
     cleanup(() => ctrl.abort());
-    if (
-      !changed &&
-      !attempt.value &&
-      src.value &&
-      !error.value &&
-      !["original", "thumb"].includes(
-        options.value[choice.value]?.purpose ?? "",
-      )
-    )
-      return;
     error.value = "";
     try {
-      const card = props.card;
-      const preference = mode ?? "optimized";
       const result = await loadVariants(
-        card,
-        preference,
+        props.card,
         ctrl.signal,
         !!attempt.value,
       );
       if (ctrl.signal.aborted) return;
-      if (!result.length && props.card.kind === "video")
-        throw Error("暂无可用版本");
-
-      choice.value = 0;
-      options.value =
-        card.kind === "image" &&
-        preference === "original" &&
-        result[0]?.purpose === "original"
-          ? result.slice(0, 1)
-          : result;
+      if (!result.length) throw Error("暂无可用文件");
+      options.value = result;
     } catch (e) {
       if (!ctrl.signal.aborted) error.value = message(e);
     }
@@ -198,9 +172,12 @@ function fallback() {
   if (!src.value) return;
   if (video.value?.currentTime) resume = video.value.currentTime;
   if (requested.value) phase.value = "loading";
-  if (choice.value + 1 < options.value.length) {
-    choice.value++;
-  } else if (!refreshed) {
+  if (video.value?.error && [3, 4].includes(video.value.error.code)) {
+    unsupported.value = true;
+    error.value = "当前设备无法播放，请下载视频后查看";
+    return;
+  }
+  if (!refreshed) {
     refreshed = true;
     options.value = [];
     attempt.value++;
@@ -266,7 +243,13 @@ onBeforeUnmount(releaseVideo);
       <span></span>
       <span v-if="duration" class="video-duration">{{ duration }}</span>
     </div>
+    <div v-if="unsupported" class="unsupported" role="alert">
+      <span>{{ $t(error) }}</span>
+      <Button @click="download">{{ $t("下载视频") }}</Button>
+      <Button @click="retry">{{ $t("重试") }}</Button>
+    </div>
     <VideoPlayButton
+      v-else
       :state="state"
       :name="title"
       :visible="!paused"
@@ -286,15 +269,15 @@ onBeforeUnmount(releaseVideo);
     <ReadingImage
       :key="src"
       :src="src"
-      :direct="streamOriginal(options[choice])"
-      :retries="attempt || choice ? 0 : 3"
+      :direct="streamMain(options[0])"
+      :retries="attempt ? 0 : 3"
       :alt="card.title"
       @load="measured"
       @error="fallback"
     />
   </button>
   <button
-    v-else-if="card.kind === 'image' && !card.reading"
+    v-else-if="card.kind === 'image' && !card.mainImage"
     class="muted"
     @click="emit('open')"
   >
@@ -304,6 +287,23 @@ onBeforeUnmount(releaseVideo);
 </template>
 
 <style scoped>
+.unsupported {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  align-content: center;
+  gap: 8px;
+  background: #101113cd;
+  padding: 10px;
+  text-align: center;
+}
+.unsupported span {
+  flex-basis: 100%;
+}
+
 .video-stage {
   position: absolute;
   inset: 0;

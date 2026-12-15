@@ -1,3 +1,4 @@
+import { published } from "../support/api.mjs";
 import { test, expect } from "@playwright/test";
 import { join } from "node:path";
 import { server, client, password, fixture } from "../support/api.mjs";
@@ -36,6 +37,7 @@ test("同页预览、选图、成组排序、批量移出和追加作品", async
     for (const id of batch.items)
       await a("imports/" + batch.id + "/items/" + id, image, "PUT");
     await a("imports/" + batch.id + "/commit", {});
+    await published(a, batch.items.at(-1));
     const cid = (await a("collections")).items[0].id,
       path = "collections/" + cid,
       url = s.base + "/" + path;

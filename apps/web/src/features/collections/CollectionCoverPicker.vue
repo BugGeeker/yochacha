@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Images } from "@yochacha/ui";
-import { listImageUrl } from "../media/useReadingQuality";
+import { listImageUrl } from "../media/listImages";
 import { type Card } from "@yochacha/api-client";
 import { coverPosition } from "../media/coverPosition";
 defineProps<{ current?: Card; manual: boolean; picking: boolean }>();

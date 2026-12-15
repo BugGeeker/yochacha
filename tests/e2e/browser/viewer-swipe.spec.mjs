@@ -1,3 +1,4 @@
+import { published } from "../support/api.mjs";
 import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { server, client, password } from "../support/api.mjs";
@@ -72,6 +73,7 @@ test("灯箱跟手预览、松手翻页、边界回弹与缩放互斥", async ({
     for (const id of batch.items)
       await a("imports/" + batch.id + "/items/" + id, image, "PUT");
     await a("imports/" + batch.id + "/commit", {});
+    await published(a, batch.items.at(-1));
     const path = "collections/" + (await a("collections")).items[0].id;
     await expect
       .poll(

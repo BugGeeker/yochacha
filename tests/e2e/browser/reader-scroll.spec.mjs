@@ -1,3 +1,4 @@
+import { published } from "../support/api.mjs";
 import { test, expect } from "@playwright/test";
 import { server, client, password, fixture } from "../support/api.mjs";
 
@@ -24,6 +25,7 @@ test("连续阅读来回滚动时复用视频封面，保留节点并释放离�
     for (const [i, id] of batch.items.entries())
       await a("imports/" + batch.id + "/items/" + id, i ? image : clip, "PUT");
     await a("imports/" + batch.id + "/commit", {});
+    await published(a, batch.items.at(-1));
     const path = "collections/" + (await a("collections")).items[0].id;
     await expect
       .poll(

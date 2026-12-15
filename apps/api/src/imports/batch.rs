@@ -1,3 +1,4 @@
+use super::settings::Processing;
 use crate::auth::User;
 use crate::gallery;
 use crate::http::error::{Reply, Success, bad, ok};
@@ -23,8 +24,10 @@ pub(super) struct Incomplete {
 
 #[derive(serde::Serialize, utoipa::ToSchema)]
 struct PendingBatch {
+    processing: Processing,
     id: String,
     count: i64,
+    recipients: i64,
     missing: Vec<MissingFile>,
 }
 
@@ -46,6 +49,7 @@ pub(super) struct Item {
 
 #[derive(Deserialize, utoipa::ToSchema)]
 pub(super) struct Begin {
+    processing: Option<Processing>,
     request: String,
     items: Vec<Item>,
 }
@@ -64,6 +68,14 @@ pub(super) async fn begin(State(app): State<App>, u: User, Json(req): Json<Begin
         || req.items.len() > 5000
     {
         return Err(bad("批次需包含 1 到 5000 项"));
+    }
+    let mut settings = req.processing.unwrap_or_default();
+    settings.validate()?;
+    if !req.items.iter().any(|i| i.kind == "image") {
+        settings.image = None;
+    }
+    if !req.items.iter().any(|i| i.kind == "video") {
+        settings.video = None;
     }
     let mut tx = app.transaction().await?;
     u.check()?;
@@ -87,11 +99,15 @@ pub(super) async fn begin(State(app): State<App>, u: User, Json(req): Json<Begin
         }));
     }
     let batch = id();
-    sqlx::query("INSERT INTO imports(id,owner,request,created) VALUES(?,?,?,?)")
+    sqlx::query("UPDATE import_clock SET revision=revision+1")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO imports(id,owner,request,created,processing,revision) SELECT ?,?,?,?,?,revision FROM import_clock")
         .bind(&batch)
         .bind(&u.id)
         .bind(req.request)
         .bind(now())
+        .bind(settings.encode()?)
         .execute(&mut *tx)
         .await?;
     let mut items = Vec::new();
@@ -176,14 +192,20 @@ pub(super) async fn abort(State(app): State<App>, u: User, Path(batch): Path<Str
     responses((status = 200, body = Incomplete))
 )]
 pub(super) async fn incomplete(State(app): State<App>, u: User) -> Reply<Incomplete> {
-    let rows=sqlx::query("SELECT i.id,count(a.id) n FROM imports i JOIN assets a ON a.batch=i.id WHERE i.owner=? AND i.state='open' GROUP BY i.id").bind(&u.id).fetch_all(&app.db).await?;
+    let rows=sqlx::query("SELECT i.id,i.processing,count(a.id) n,
+        (SELECT count(DISTINCT s.recipient) FROM assets t JOIN shares s ON s.collection=substr(t.grouping,10)
+         JOIN collections c ON c.id=s.collection AND c.owner=i.owner
+         WHERE t.batch=i.id AND t.grouping GLOB 'existing:*') recipients
+        FROM imports i JOIN assets a ON a.batch=i.id WHERE i.owner=? AND i.state='open' GROUP BY i.id").bind(&u.id).fetch_all(&app.db).await?;
     let mut batches = Vec::new();
     for r in rows {
         let batch = r.get::<&str, _>("id");
         let missing=sqlx::query_as::<_,(String,String)>("SELECT id,name FROM assets WHERE batch=? AND owner=? AND original_size IS NULL ORDER BY position").bind(batch).bind(&u.id).fetch_all(&app.db).await?;
         batches.push(PendingBatch {
             id: batch.to_owned(),
+            processing: Processing::decode(r.get("processing"))?,
             count: r.get("n"),
+            recipients: r.get("recipients"),
             missing: missing
                 .into_iter()
                 .map(|(id, name)| MissingFile { id, name })

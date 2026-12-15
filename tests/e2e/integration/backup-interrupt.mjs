@@ -1,3 +1,4 @@
+import { published } from "../support/api.mjs";
 // 只在一次性实例中模拟归档、恢复和清理过程被打断。
 import { server, client, fixture, password } from "../support/api.mjs";
 import { DatabaseSync } from "node:sqlite";
@@ -142,6 +143,7 @@ try {
   assert.equal((await a("collections")).items.length, 0);
   assert.equal((await a("imports")).items[0].missing.length, 0);
   await a("imports/" + batch.id + "/commit", {});
+  await published(a, batch.items.at(-1));
   assert.equal((await a("gallery?view=assets")).items.length, 1);
   const temp = await a(admin, { ...proof, mode: "browser", plain: true });
   await waitUntil(

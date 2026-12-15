@@ -187,7 +187,7 @@ pub async fn revoke(app: &App, uid: &str) {
         }
     });
     drop(grants);
-    if sqlx::query("UPDATE jobs SET state='waiting' WHERE state IN ('running','pending','cleanup') AND asset IN (SELECT id FROM assets WHERE owner=?)").bind(uid).execute(&app.db).await.is_err(){tracing::warn!("等待授权状态将在下次调度时修正")}
+    if sqlx::query("UPDATE jobs SET state='waiting' WHERE state IN ('running','pending') AND asset IN (SELECT id FROM assets WHERE owner=?)").bind(uid).execute(&app.db).await.is_err(){tracing::warn!("等待授权状态将在下次调度时修正")}
 }
 
 #[utoipa::path(

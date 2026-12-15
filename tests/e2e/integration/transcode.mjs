@@ -1,74 +1,197 @@
-import { server, client, fixture, importFile, password } from "../support/api.mjs";
-import { setTimeout as sleep } from "node:timers/promises";
+import {
+  server,
+  client,
+  fixture,
+  importFile,
+  published,
+  password,
+} from "../support/api.mjs";
 import { execFileSync } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
+import { join } from "node:path";
 import assert from "node:assert/strict";
-const s = await server(4499, process.env.YO_TEST_START);
+
+const s = await server(4499);
+const db = new DatabaseSync(join(s.data, "library.sqlite"), { readOnly: true });
 try {
-  const r = client(s.base);
+  const r = client(s.base),
+    other = client(s.base);
   const login = { username: "alpha", password: password() };
   await r("setup", { ...login, encrypted: true });
   await r("sessions", login);
   await r("vault/verify-recovery", await r("vault/setup", login));
-  const img = await importFile(r, fixture(), "hello.png", "new:series");
-  const video = await importFile(
-    r,
-    fixture(true),
-    "hello.mp4",
-    "new:series2",
-    "video",
-  );
-  let result;
-  for (let n = 0; n < 100; n++) {
-    await sleep(500);
-    result = await r("jobs");
-    if (n % 8 === 0)
-      console.log(
-        result.items.map((x) => [x.title, x.state, x.progress, x.error]),
-      );
-    if (result.items.every((x) => ["done", "failed"].includes(x.state))) break;
-  }
-  console.log(
-    result.items.map((x) => [x.title, x.state, x.original, x.total, x.error]),
-  );
-  for (const id of [img, video]) {
+  await other("sessions", login);
+  const profile = async () => (await other("status")).processing;
+  const image = fixture(),
+    video = fixture(true);
+  const photo = { kind: "image", name: "still.png", group: "new:series" };
+  const begin = (processing, items = [photo], status = 200) =>
+    r("imports", { request: password(), items, processing }, "POST", status);
+  const put = (b, i, data) =>
+    r("imports/" + b.id + "/items/" + b.items[i], data, "PUT");
+  const commit = (b) => r("imports/" + b.id + "/commit", {});
+  const main = async (id, codec, width) => {
+    const j = await published(r, id);
+    assert.equal(j.notice, null, j.notice);
     const path = "assets/" + id;
-    const variants = (await r(path + "/playback")).items;
-    console.log(variants.map((v) => [v.mime, v.purpose, v.size]));
-    for (const v of variants) {
-      const buf = await r(path + "/variants/" + v.id);
-      assert.equal(buf.length, v.size);
-      if (v.purpose === "original") continue;
-      const codecs = execFileSync(
+    const tracks = (await r(path + "/playback")).items;
+    assert.deepEqual(
+      tracks.map((t) => t.purpose),
+      ["main"],
+    );
+    const rows = db
+      .prepare("SELECT purpose FROM variants WHERE asset=? ORDER BY purpose")
+      .all(id);
+    assert.deepEqual(
+      rows.map((t) => t.purpose),
+      ["main", "thumb"],
+    );
+    const data = await r(path + "/variants/" + tracks[0].id);
+    const streams = JSON.parse(
+      execFileSync(
         "ffprobe",
         [
           "-v",
           "error",
           "-show_entries",
-          "stream=codec_name",
+          "stream=codec_name,width,height",
           "-of",
-          "csv=p=0",
+          "json",
           "pipe:0",
         ],
-        { input: buf },
-      ).toString();
-      console.log("verified", v.purpose, codecs.trim().split("\n"));
-      assert(
-        codecs.includes(
-          v.purpose === "display"
-            ? v.mime === "image/avif"
-              ? "av1"
-              : "webp"
-            : v.purpose,
-        ),
-      );
-    }
-    if (id === video)
-      assert(
-        variants.some((v) => v.purpose === "av1") &&
-          variants.some((v) => v.purpose === "h264"),
-      );
-  }
-  assert(result.items.every((x) => x.state === "done"));
+        { input: data },
+      ),
+    ).streams;
+    console.log(tracks[0].mime, streams, data.length);
+    assert.equal(streams[0].codec_name, codec);
+    assert.equal(streams[0].width, width);
+    if (tracks[0].mime.startsWith("video"))
+      assert.equal(streams[1].codec_name, "aac");
+    return data;
+  };
+  assert.equal((await profile()).image, null);
+  await begin({ image: { format: "original", quality: 0 } }, [photo], 400);
+  await begin({ image: { format: "webp", maxWidth: 16385 } }, [photo], 400);
+  await begin({ video: { format: "av1", resolution: 234 } }, [photo], 400);
+  await begin({ video: { format: "original", quality: "high" } }, [photo], 400);
+  const old = await begin({ image: { format: "original" } });
+  const cancelled = await begin({ image: { format: "webp" } });
+  await r("imports/" + cancelled.id, undefined, "DELETE");
+  const settings = {
+    image: { format: "webp", maxWidth: 302, quality: 79 },
+    video: { format: "av1", resolution: 720, quality: "high" },
+  };
+  const batch = await begin(settings, [
+    photo,
+    { kind: "video", name: "movie.mp4", group: photo.group },
+  ]);
+  await put(batch, 1, video);
+  await put(batch, 0, image);
+  assert.equal((await profile()).image, null);
+  assert.deepEqual(
+    (await r("imports")).items.find((x) => x.id === batch.id).processing,
+    settings,
+  );
+  const src = db
+    .prepare("SELECT id FROM variants WHERE asset=? AND purpose='source'")
+    .get(batch.items[1]).id;
+  const hidden = "assets/" + batch.items[1];
+  await r(hidden + "/playback", undefined, "GET", 404);
+  await commit(batch);
+  await r(hidden + "/variants/" + src, undefined, "GET", 404);
+  assert.deepEqual(await profile(), settings);
+  await put(old, 0, image);
+  await commit(old);
+  assert.deepEqual(await profile(), settings);
+  await main(batch.items[0], "webp", 302);
+  await main(batch.items[1], "av1", 320);
+  assert((await main(old.items[0], "png", 604)).equals(image));
+  const id = await importFile(r, image, "small.png", "", "image", {
+    image: { format: "original", maxWidth: 302, quality: 68 },
+  });
+  await main(id, "png", 302);
+  await commit(batch);
+  assert.equal((await profile()).image.format, "original");
+  assert.deepEqual((await profile()).video, settings.video);
+  const large = execFileSync("ffmpeg", [
+    "-v",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    "testsrc2=size=1200x200",
+    "-frames:v",
+    "1",
+    "-f",
+    "image2pipe",
+    "-c:v",
+    "png",
+    "pipe:1",
+  ]);
+  const avif = await main(
+    await importFile(r, large, "large.png", "", "image", {
+      image: { format: "avif" },
+    }),
+    "av1",
+    1200,
+  );
+  const kept = await main(
+    await importFile(r, avif, "wrong.jpg", "", "image", {
+      image: { format: "avif", maxWidth: 1600 },
+    }),
+    "av1",
+    1200,
+  );
+  assert(kept.equals(avif));
+  const webp = await main(
+    await importFile(r, avif, "still.avif", "", "image", {
+      image: { format: "webp", maxWidth: 1000 },
+    }),
+    "webp",
+    1000,
+  );
+  assert(
+    (
+      await main(
+        await importFile(r, webp, "wrong.avif", "", "image", {
+          image: { format: "webp" },
+        }),
+        "webp",
+        1000,
+      )
+    ).equals(webp),
+  );
+  assert(
+    (
+      await main(
+        await importFile(r, video, "match.mp4", "", "video", {
+          video: { format: "h264", resolution: 1080 },
+        }),
+        "h264",
+        320,
+      )
+    ).equals(video),
+  );
+  await main(
+    await importFile(r, video, "film.mp4", "", "video", {
+      video: { format: "h264", quality: "small" },
+    }),
+    "h264",
+    320,
+  );
+  assert(
+    (
+      await main(
+        await importFile(r, video, "keep.mp4", "", "video"),
+        "h264",
+        320,
+      )
+    ).equals(video),
+  );
+  console.log(
+    "PASS batch settings, cross-session preference, publication, AVIF input, single-file codecs and thumbnails",
+  );
 } finally {
+  db.close();
   await s.close();
 }

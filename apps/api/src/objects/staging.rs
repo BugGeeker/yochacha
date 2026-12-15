@@ -4,7 +4,11 @@ use yo_crypto::Key;
 
 // 只回收本实例登记、尚未发布的不可变版本。启动时尚无并发写入。
 pub async fn recover_staging(app: &App) -> Result<()> {
-    let ids=sqlx::query_scalar::<_,String>("SELECT id FROM staging WHERE id NOT IN (SELECT id FROM variants) AND id NOT IN (SELECT original FROM cleanup_tasks)").fetch_all(&app.db).await?;
+    let ids = sqlx::query_scalar::<_, String>(
+        "SELECT id FROM staging WHERE id NOT IN (SELECT id FROM variants)",
+    )
+    .fetch_all(&app.db)
+    .await?;
     for v in ids {
         discard(app, &v).await?
     }

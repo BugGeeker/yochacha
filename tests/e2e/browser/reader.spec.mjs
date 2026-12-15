@@ -1,3 +1,4 @@
+import { published } from "../support/api.mjs";
 import { test, expect } from "@playwright/test";
 import { server, client, password, fixture } from "../support/api.mjs";
 test("混排作品，滚动释放视频源后点击续播", async ({ page }) => {
@@ -31,6 +32,7 @@ test("混排作品，滚动释放视频源后点击续播", async ({ page }) => 
         "PUT",
       );
     await a("imports/" + batch.id + "/commit", {});
+    await published(a, batch.items.at(-1));
     const path = "collections/" + (await a("collections")).items[0].id;
     await page.goto(s.base + "/" + path);
     await page.getByLabel("用户名", { exact: true }).fill(login.username);

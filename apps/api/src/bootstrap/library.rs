@@ -28,9 +28,10 @@ pub(crate) async fn open_library(
         .await?;
     let mut tx = db.begin().await?;
     migrate(&mut tx).await?;
-    sqlx::query("UPDATE jobs SET state='waiting' WHERE state IN ('running','pending','cleanup')")
+    sqlx::query("UPDATE jobs SET state='waiting' WHERE state IN ('running','pending')")
         .execute(&mut *tx)
         .await?;
+    sqlx::query("INSERT OR IGNORE INTO preview_repairs(asset) SELECT m.asset FROM variants m WHERE m.purpose='main' AND NOT EXISTS (SELECT 1 FROM variants t WHERE t.asset=m.asset AND t.purpose='thumb')").execute(&mut *tx).await?;
     tx.commit().await?;
     let app = App(Arc::new(Inner {
         cdn: crate::media::cdn::Service::load(&data, secure),

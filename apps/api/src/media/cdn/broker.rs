@@ -98,7 +98,7 @@ pub(super) async fn lookup(data: &[u8]) -> Result<Vec<u8>> {
         "SELECT v.size,v.purpose,v.mime FROM variants v
          JOIN assets a ON a.id=v.asset JOIN settings s ON s.id=1
          WHERE v.id=? AND s.encrypted=1 AND a.visible=1 AND v.wrapped IS NOT NULL
-         AND (v.verified=1 OR v.purpose='original')",
+         AND v.verified=1 AND v.purpose IN ('main','thumb')",
     )
     .bind(v)
     .fetch_one(&app.db)

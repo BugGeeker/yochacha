@@ -204,7 +204,10 @@ pub async fn remove(
                         .read_only(true),
                 )
                 .await?;
-            let ids=sqlx::query_scalar::<_,String>("SELECT id FROM variants UNION SELECT id FROM staging UNION SELECT original FROM cleanup_tasks").fetch_all(&db).await?;
+            let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+                .fetch_one(&db)
+                .await?;
+            let ids=sqlx::query_scalar::<_,String>(if version<7 {"SELECT id FROM variants UNION SELECT id FROM staging UNION SELECT original FROM cleanup_tasks"}else{"SELECT id FROM variants UNION SELECT id FROM staging"}).fetch_all(&db).await?;
             db.close().await;
             for name in ids {
                 let path = c.objects.join(uuid(&name)?.simple().to_string());

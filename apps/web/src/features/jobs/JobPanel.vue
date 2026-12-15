@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { processingSummary } from "../../shared/processing";
 import { locale } from "../../locale";
 import {
   listImports,
@@ -13,6 +14,7 @@ import {
   type Job,
   type CoverStatus,
   retryJob,
+  discardUnpublished,
   pauseJob,
   retryCovers,
   authorizeBatch,
@@ -27,28 +29,57 @@ const emit = defineEmits<{ close: []; refresh: [] }>();
 const { busy, run, error } = useAction();
 const text = {
   pending: "排队中",
-  running: "优化中",
+  running: "处理中…",
   waiting: "等待授权",
-  cleanup: "验证完成，等待清理",
+
   failed: "未完成",
   done: "已完成",
 };
 const covers = ref<CoverStatus>();
 const jobs = ref<Job[]>([]),
   open = ref<PendingBatch[]>([]);
-async function load() {
-  const response = await listJobs();
+const confirming = ref("");
+const notices = ref(0);
+const total = ref(0);
+const offset = ref(0);
+const onlyNotices = ref(false);
+const pageSize = 500;
+async function load(
+  start = offset.value,
+  filtered = onlyNotices.value,
+): Promise<void> {
+  const response = await listJobs({
+    query: { offset: start, notices: filtered },
+  });
+  if (!response.items.length && (start || filtered)) {
+    return load(0, filtered && response.notices > 0);
+  }
+  onlyNotices.value = filtered;
+  notices.value = response.notices;
+  total.value = filtered ? response.notices : response.total;
+  offset.value = start;
   jobs.value = response.items;
   covers.value = response.covers;
   open.value = (await listImports()).items;
 }
+function showPage(start: number, filtered = onlyNotices.value) {
+  void run(() => load(start, filtered));
+}
 onMounted(() => run(load));
+let refreshPending = false;
 watch(
   () => props.pulse,
   () => {
-    void run(load);
+    if (busy.value) refreshPending = true;
+    else void run(load);
   },
 );
+watch(busy, (active) => {
+  if (!active && refreshPending) {
+    refreshPending = false;
+    if (!error.value) void run(load);
+  }
+});
 function resume(
   batch: string,
   asset: { id: string; name: string },
@@ -94,6 +125,11 @@ function update(action: () => Promise<unknown>) {
             ><Trash2 />{{ $t("放弃该批次") }}</Button
           >
         </div>
+        <small>{{ processingSummary(b.processing) }}</small>
+        <p v-if="b.recipients" class="notice">
+          {{ $t("已共享给") }} {{ b.recipients }}
+          {{ $t("人。接收者也可下载自动保留的原文件。") }}
+        </p>
         <label v-for="m in b.missing" :key="m.id" class="field"
           >{{ $t("重新选择") }} {{ m.name
           }}<input
@@ -113,7 +149,7 @@ function update(action: () => Promise<unknown>) {
         class="job"
       >
         <div class="row">
-          <strong>{{ $t("封面与视频海报") }}</strong>
+          <strong>{{ $t("文件校验与预览") }}</strong>
           <small>{{
             covers.pending
               ? $t("评估中 · 剩余 ") + covers.pending + $t(" 项")
@@ -126,9 +162,10 @@ function update(action: () => Promise<unknown>) {
           $t("优先处理新导入的作品。锁定后等待授权，下次解锁时继续。")
         }}</small>
         <div v-if="covers.failed" class="row">
-          <small>{{ covers.failed }} {{ $t("项未完成，已保留原预览") }}</small
+          <small
+            >{{ covers.failed }} {{ $t("项未完成，请检查文件后重试") }}</small
           ><Button :disabled="busy" @click="update(() => retryCovers())">{{
-            $t("重试评估")
+            $t("重试")
           }}</Button>
         </div>
       </article>
@@ -139,6 +176,29 @@ function update(action: () => Promise<unknown>) {
       >
         {{ $t("暂时没有任务") }}
       </p>
+      <div v-if="notices" class="row">
+        <strong class="notice">{{ $t("处理提示") }} · {{ notices }}</strong>
+        <Button
+          variant="ghost"
+          :aria-pressed="onlyNotices"
+          :disabled="busy"
+          @click="showPage(0, !onlyNotices)"
+          >{{ onlyNotices ? $t("全部") : $t("仅看提示") }}</Button
+        >
+      </div>
+      <div v-if="total > pageSize" class="row">
+        <Button
+          :disabled="busy || offset === 0"
+          @click="showPage(offset - pageSize)"
+          >{{ $t("上一页") }}</Button
+        >
+        <small>{{ offset + 1 }}–{{ offset + jobs.length }} / {{ total }}</small>
+        <Button
+          :disabled="busy || offset + jobs.length >= total"
+          @click="showPage(offset + pageSize)"
+          >{{ $t("下一页") }}</Button
+        >
+      </div>
       <article v-for="j in jobs" :key="j.id" class="job">
         <div class="row">
           <strong>{{ j.title }}</strong><small>{{ $t(text[j.state]) }}</small>
@@ -152,17 +212,9 @@ function update(action: () => Promise<unknown>) {
           >{{ $t("原始") }} {{ bytes(j.original) }} {{ $t("· 当前媒体合计") }}
           {{ bytes(j.total) }}</small
         >
-        <small v-if="j.av1 || j.h264"
-          >AV1 {{ j.av1 ? bytes(j.av1) : $t("待生成") }} · H.264
-          {{ j.h264 ? bytes(j.h264) : $t("待生成") }}</small
-        >
-        <small v-if="j.reading"
-          >{{ $t("阅读版") }} {{ bytes(j.reading) }}</small
-        >
-        <small v-if="j.display"
-          >{{ $t("显示版") }} {{ bytes(j.display) }}</small
-        >
-        <template v-if="['running', 'pending', 'cleanup'].includes(j.state)">
+        <small v-if="j.mime">{{ j.mime.split("/")[1]?.toUpperCase() }}</small>
+        <p v-if="j.notice" class="notice">{{ $t(j.notice) }}</p>
+        <template v-if="['running', 'pending'].includes(j.state)">
           <small
             >{{ $t("授权至") }}
             {{ new Date(j.expires * 1000).toLocaleString(locale) }}</small
@@ -189,7 +241,38 @@ function update(action: () => Promise<unknown>) {
           @click="update(() => retryJob({ asset: j.id }))"
           >{{ $t("重试") }}</Button
         >
+        <template v-if="j.state === 'failed' || j.state === 'waiting'">
+          <Button
+            v-if="confirming !== j.id"
+            variant="ghost"
+            :disabled="busy"
+            @click="confirming = j.id"
+            ><Trash2 />{{ $t("放弃此文件") }}</Button
+          >
+          <div v-else class="stack">
+            <small class="notice">{{
+              $t("将永久删除此项未发布的文件。此操作无法撤销。")
+            }}</small>
+            <div class="row">
+              <Button :disabled="busy" @click="confirming = ''">{{
+                $t("取消")
+              }}</Button>
+              <Button
+                variant="danger"
+                :disabled="busy"
+                @click="update(() => discardUnpublished({ asset: j.id }))"
+                >{{ $t("确认放弃") }}</Button
+              >
+            </div>
+          </div>
+        </template>
       </article>
     </div>
   </Modal>
 </template>
+<style scoped>
+.notice {
+  color: #f2c98d;
+  font-size: 13px;
+}
+</style>

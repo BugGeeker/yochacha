@@ -45,6 +45,7 @@
   ["GET", "/api/assets/{id}/playback", "playback"],
   ["GET", "/api/assets/{id}/variants/{version}", "variant"],
   ["GET", "/api/jobs", "listJobs"],
+  ["DELETE", "/api/jobs/{asset}", "discardUnpublished"],
   ["POST", "/api/jobs/covers/retry", "retryCovers"],
   ["POST", "/api/jobs/{asset}/retry", "retryJob"],
   ["POST", "/api/jobs/{asset}/pause", "pauseJob"],

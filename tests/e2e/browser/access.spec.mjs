@@ -96,7 +96,7 @@ test("短密码登录、更换凭据与恢复后仍能读取原有加密媒体",
     await a("sessions", { ...login, password: "新" });
     const p = "assets/" + asset;
     const original = (await a(p + "/playback")).items.find(
-      (v) => v.purpose === "original",
+      (v) => v.purpose === "main",
     );
     expect(await a(p + "/variants/" + original.id)).toEqual(src);
   } finally {
@@ -111,12 +111,7 @@ test("普通库接受短密码，拒绝空密码和超过上限的密码", async
   const login = { username: "admin", password: "x" };
   try {
     for (const password of ["", "文".repeat(257)])
-      await a(
-        "setup",
-        { ...login, password, encrypted: false },
-        "POST",
-        400,
-      );
+      await a("setup", { ...login, password, encrypted: false }, "POST", 400);
     await a("setup", { ...login, encrypted: false });
     await a("sessions", login);
     const member = { username: "viewer", password: "a" };
@@ -194,7 +189,7 @@ test("在账号安全中改名，保留加密媒体和原恢复密钥", async ({
     expect(current.admin).toBe(true);
     const path = "assets/" + asset;
     const original = (await a(path + "/playback")).items.find(
-      (v) => v.purpose === "original",
+      (v) => v.purpose === "main",
     );
     expect(await a(path + "/variants/" + original.id)).toEqual(bytes);
   } finally {
