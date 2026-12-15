@@ -1,6 +1,7 @@
 """Validate Yochacha's signed fnpack archive before uploading it."""
 import base64
 import hashlib
+import io
 import json
 from pathlib import PurePosixPath
 import subprocess
@@ -52,6 +53,20 @@ def verify(package, fingerprint, version, platform):
     for item in inventory["files"]:
         require(sums.pop(item["path"]) == item["sha256"], "Invalid package checksum")
     require(not sums, "Unsigned files")
+    require(b"docker" not in (files["config/resource"] + files["manifest"]).lower(),
+            "Unexpected Docker dependency")
+    with tarfile.open(fileobj=io.BytesIO(files["app.tgz"]), mode="r:gz") as app:
+        require(all("docker" not in PurePosixPath(name).parts for name in app.getnames()),
+                "Unexpected Docker payload")
+        require(app.getmember("web/index.html").size and app.getmember("start.sh").mode & 0o111,
+                "Missing web UI or launcher")
+        for name in ("yochacha", "yo-origin", "bin/ffmpeg", "bin/ffprobe"):
+            entry = app.getmember(name)
+            require(entry.isfile() and entry.mode & 0o111, "Invalid executable " + name)
+            header = app.extractfile(entry).read(20)
+            require(header[:6] == b"\x7fELF\x02\x01" and
+                    int.from_bytes(header[18:20], "little") == (62 if platform == "x86" else 183),
+                    "Wrong ELF architecture for " + name)
     lines = files["manifest"].decode().splitlines()
     for key, value in [("appname", "yochacha"), ("version", version), ("platform", platform)]:
         require([line.split("=", 1)[1].strip() for line in lines

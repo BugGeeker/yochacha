@@ -1,6 +1,6 @@
 # 统一发布
 
-版本号取自根目录 Cargo.toml。四个内置媒体工具的原生包、一个媒体源码包、两种 FPK、主镜像与可选的回源镜像使用同一源码提交和版本。Windows 使用 Docker Desktop 的 Linux 容器。
+版本号取自根目录 Cargo.toml。四个内置媒体工具的原生包、一个媒体源码包、两种 FPK、一个多架构镜像使用同一源码提交和版本。Windows 使用 Docker Desktop 的 Linux 容器。
 
 ## 本地候选构建
 
@@ -28,7 +28,7 @@ scripts/pack-fpk.sh "$version" --nosign
 
 媒体工具从 `scripts/media/sources.lock` 指定的源码构建，逐一校验 SHA-256。x264、SVT-AV1 和 dav1d 静态链接到 FFmpeg 和 FFprobe。每个原生包随附组件许可证。发布时同时上传同版本的 `media-sources.tar.gz`。可将其解压目录作为 `YO_MEDIA_SOURCES` 重用，避免重复下载。修改版本或编译选项后重新构建全部平台的工具并验证。CI 在目标平台运行 `scripts/media/test-native.sh <平台>`，用故意失败的系统工具替身验证启动脚本的路径优先级，并测试加密导入与转码。
 
-无签名 FPK 仅供调试。安装前将候选主镜像预载到飞牛主机，镜像标签须与包内 Compose 完全一致。正式包使用已配置开发者证书的 fnpack，或将私钥和证书的绝对路径作为第二、第三个参数。请勿将密钥放入工作区。文件输出到 dist。
+无签名 FPK 仅供调试。打包前需将对应版本的两份 Linux 原生归档放入 dist。正式包使用已配置开发者证书的 fnpack，或将私钥和证书的绝对路径作为第二、第三个参数。请勿将密钥放入工作区。文件输出到 dist。
 
 ## 验收
 
@@ -49,6 +49,6 @@ scripts/pack-fpk.sh "$version" --nosign
 
 在仅允许 main 分支的 `release` 环境中保存 `DOCKERHUB_TOKEN`，使用 kcilnk 的读写令牌，禁止删除权限。常规检查和 PR 不需要令牌。
 
-发布 GitHub 正式版后，Sync published release to Docker Hub 会从 main 调度 Publish Docker Hub。工作流检查版本、源码提交、amd64 与 arm64 平台，将 GHCR 版本镜像按摘要复制到 `kcilnk/yochacha` 和 `kcilnk/yochacha-origin`，再匿名核对摘要。仅当前最新正式版更新 `latest`。遇到已有但内容不同的版本会停止。
+发布 GitHub 正式版后，Sync published release to Docker Hub 会从 main 调度 Publish Docker Hub。工作流检查版本、源码提交、amd64 与 arm64 平台，将 GHCR 版本镜像按摘要复制到 `kcilnk/yochacha`，再匿名核对摘要。仅当前最新正式版更新 `latest`。遇到已有但内容不同的版本会停止。
 
-补发时从 main 运行 `gh workflow run dockerhub.yml -r main -f tag=v0.1.0`，替换为对应的已发布标签。若通过工作流自己的 GITHUB_TOKEN 发布正式版，需在同一流程里显式调用 dockerhub.yml，避免依赖二次事件触发。
+补发时从 main 运行 `gh workflow run dockerhub.yml -r main -f tag=v0.1.1`，替换为对应的已发布标签。若通过工作流自己的 GITHUB_TOKEN 发布正式版，需在同一流程里显式调用 dockerhub.yml，避免依赖二次事件触发。

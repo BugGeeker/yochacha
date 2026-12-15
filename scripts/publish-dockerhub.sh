@@ -23,7 +23,7 @@ verify_public() {
   exit 1
 }
 
-images=(yochacha yochacha-origin)
+images=(yochacha)
 for name in "${images[@]}"; do
   source="ghcr.io/kci-lnk/$name"
   inspect "$source:$version" > "$work/$name"

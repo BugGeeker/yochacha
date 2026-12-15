@@ -1,8 +1,5 @@
 {
-    "defaults":
-    {
-        "run-as": "package"
-    },
-    "username": "docker-yochacha",
-    "groupname": "docker-yochacha"
+  "defaults": { "run-as": "package" },
+  "username": "yochacha",
+  "groupname": "yochacha"
 }

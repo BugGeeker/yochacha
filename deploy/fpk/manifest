@@ -1,9 +1,12 @@
 appname = yochacha
 version = VERSION
 display_name = Yochacha 私匣
-desc = 自托管私人图库。使用 Docker 服务，配置 HTTPS 反向代理至 127.0.0.1:4380 后访问。
+desc = 自托管图片与视频收藏库。原生运行，内置媒体处理工具。请配置 HTTPS 反向代理至本机 127.0.0.1:4380。
 platform = PLATFORM
 source = thirdparty
 maintainer = kci-lnk
 distributor = kci-lnk
-install_dep_apps = docker
+distributor_url = https://github.com/kci-lnk/yochacha
+ctl_stop = true
+service_port = 4380
+checkport = true

@@ -70,9 +70,11 @@ try {
     "origin",
     "sh",
     "-ec",
-    "test -S /ipc/publish && test ! -e /data && test ! -w /objects && test ! -e /run/secrets/distribution",
+    "test -S /ipc/publish && test ! -e /data/setup-token && test ! -w /data && ! grep -q ' /data ' /proc/self/mountinfo && test ! -w /objects && test ! -e /run/secrets/distribution",
   );
   await a("sessions", owner);
+  const imageId = (service) => compose(true, "images", "-q", service).trim();
+  assert(imageId("gallery") && imageId("gallery") === imageId("origin"));
   const state = await a("admin/cdn");
   assert(state.available);
   const config = {

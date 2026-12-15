@@ -8,9 +8,10 @@ services:
     volumes:
       - ipc:/ipc
   origin:
-    build:
-      context: .
-      target: origin
+    image: "${YOCHACHA_IMAGE:-${COMPOSE_PROJECT_NAME}-gallery}"
+    entrypoint: ["/usr/local/bin/yo-origin"]
+    healthcheck:
+      disable: true
     depends_on:
       gallery:
         condition: service_healthy

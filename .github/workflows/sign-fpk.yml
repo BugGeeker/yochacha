@@ -34,8 +34,30 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           test -z "$TAG" || test "v$version" = "$TAG"
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          git restore --source="$ref" -- deploy/fpk LICENSE
+          if [ -n "$TAG" ]; then
+            git restore --source="$ref" -- deploy/fpk LICENSE
+          fi
           git rev-parse "$ref^{commit}"
+      - name: Download tested Linux packages from this run
+        if: inputs.tag == ''
+        uses: actions/download-artifact@v4
+        with:
+          pattern: linux-*
+          merge-multiple: true
+          path: dist
+      - name: Verify published Linux packages for a tagged rebuild
+        if: inputs.tag != ''
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" -p "yochacha-$VERSION-linux-*.tar.gz" -p SHA256SUMS -D dist
+          cd dist
+          for arch in amd64 arm64; do
+            file="yochacha-$VERSION-linux-$arch.tar.gz"
+            expected=$(awk -v name="$file" '$2 == name {print $1}' SHA256SUMS)
+            echo "$expected  $file" | sha256sum -c -
+          done
       - name: Install verified fnpack
         run: |
           curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \

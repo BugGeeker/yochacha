@@ -11,11 +11,11 @@
 | Linux、NAS | Docker，amd64 / arm64 | 主镜像自带 |
 | Windows amd64 | Docker Desktop，Linux 容器模式 | 主镜像自带 |
 | Linux、macOS | amd64 / arm64 原生包 | 内置精简版 FFmpeg 和 FFprobe |
-| 飞牛 fnOS | amd64 / arm64 的 Docker 型 FPK | 需 Docker 服务和对应版本镜像 |
+| 飞牛 fnOS | amd64 / arm64 原生签名 FPK | 内置媒体工具，无需 Docker |
 
 ### Docker Hub 镜像
 
-主镜像为 `kcilnk/yochacha`，可选的[独立回源](cdn/README.md)为 `kcilnk/yochacha-origin`。两者均提供 amd64 与 arm64。推荐固定数字版本，例如 `docker pull kcilnk/yochacha:0.1.0`。需要跟随最新正式版时使用 `latest`。
+主服务与可选的[独立回源](cdn/README.md)共用 `kcilnk/yochacha`，提供 amd64 与 arm64。推荐固定数字版本，例如 `docker pull kcilnk/yochacha:0.1.1`。需要跟随最新正式版时使用 `latest`。
 
 v0.1.0 的原始附件仍指向 GHCR。已有 Compose 用户可以将镜像前缀 `ghcr.io/kci-lnk/` 改为 `kcilnk/`，保留项目名、挂载、端口和环境变量，再执行 `docker compose pull` 与 `docker compose up -d --wait`。同一版本在两个仓库的镜像摘要一致。
 
@@ -48,7 +48,9 @@ docker compose exec gallery cat /data/setup-token
 
 ### 飞牛 fnOS
 
-在应用中心安装 Docker 服务，再安装与 CPU 匹配的已签名 FPK。包会拉取对应版本的主镜像，使用独立命名卷 `yochacha-fnos-library`。设置 HTTPS 反向代理至 NAS 本机 `127.0.0.1:4380`，在 NAS 可信终端用 `docker exec yochacha-fnos cat /data/setup-token` 读取初始令牌。升级前备份，并确认未移除持久卷。未签名包仅供本地调试。
+在应用中心手动安装与 CPU 匹配的签名 FPK。应用以专用用户运行，内置 FFmpeg 和 FFprobe，无需 Docker 或联网拉取镜像。设置 HTTPS 反向代理至 NAS 本机 `127.0.0.1:4380`，在 NAS 可信终端用 `cat /var/apps/yochacha/var/data/setup-token` 读取初始令牌。升级前备份应用数据目录 `/var/apps/yochacha/var/data`。
+
+**从 v0.1.0 Docker 型 FPK 迁移** 请先导出完整加密备份并妥善保管恢复密钥，停止旧应用并卸载，保留原数据卷 `yochacha-fnos-library`。安装原生版后恢复备份并验证图库。原生版不会自动接管旧卷，切勿直接覆盖升级。
 
 ## 备份、升级与回滚
 

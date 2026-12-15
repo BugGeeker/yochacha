@@ -21,13 +21,6 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,id=yo
 FROM scratch AS binaries
 COPY --from=api /bin/yochacha /bin/yo-origin /
 
-FROM debian:trixie-slim AS origin
-COPY LICENSE /usr/share/doc/yochacha/LICENSE
-COPY --from=api /bin/yo-origin /usr/local/bin/yo-origin
-USER 10001:10001
-EXPOSE 4381
-ENTRYPOINT ["/usr/local/bin/yo-origin"]
-
 FROM debian:trixie-slim AS gallery
 COPY LICENSE /usr/share/doc/yochacha/LICENSE
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg curl && \
@@ -35,7 +28,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg curl && 
     for codec in libsvtav1 libx264 aac png; do ffmpeg -hide_banner -encoders | grep -w "$codec" >/dev/null || exit 1; done
 COPY --from=web /src/apps/web/dist /web
 COPY --from=web /src/packages/ui/src/shadcn-vue/LICENSE /web/licenses/shadcn-vue.txt
-COPY --from=api /bin/yochacha /usr/local/bin/yochacha
+COPY --from=api /bin/yochacha /bin/yo-origin /usr/local/bin/
 USER 10001:10001
 ENV YOCHACHA_BIND=0.0.0.0:4380 YOCHACHA_DATA=/data YOCHACHA_WEB=/web
 EXPOSE 4380

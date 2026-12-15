@@ -43,7 +43,7 @@
 
 ## 快速开始
 
-从 [Docker Hub](https://hub.docker.com/r/kcilnk/yochacha) 拉取预构建镜像。主镜像包含媒体工具和内置回源。只有需要进程隔离时才需部署[独立回源镜像](https://hub.docker.com/r/kcilnk/yochacha-origin)。
+从 [Docker Hub](https://hub.docker.com/r/kcilnk/yochacha) 拉取预构建镜像。一个镜像包含主服务、媒体工具和回源程序。默认运行一个容器，需要[独立回源](deploy/cdn/README.md)时可用同一镜像启动第二个容器。
 
 在空目录运行以下命令，仅供本机访问。需要 Docker 和 Compose，Windows 请使用 Docker Desktop 的 Linux 容器。
 
@@ -51,7 +51,7 @@
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/kci-lnk/yochacha/main/compose.release.yaml -o compose.yaml
-printf 'YOCHACHA_VERSION=0.1.0\nYOCHACHA_SECURE=0\n' > .env
+printf 'YOCHACHA_VERSION=0.1.1\nYOCHACHA_SECURE=0\n' > .env
 docker compose up -d --wait
 docker compose exec gallery cat /data/setup-token
 ```
@@ -61,7 +61,7 @@ docker compose exec gallery cat /data/setup-token
 
 ```powershell
 Invoke-WebRequest https://raw.githubusercontent.com/kci-lnk/yochacha/main/compose.release.yaml -OutFile compose.yaml
-@("YOCHACHA_VERSION=0.1.0", "YOCHACHA_SECURE=0") | Set-Content -Encoding ascii .env
+@("YOCHACHA_VERSION=0.1.1", "YOCHACHA_SECURE=0") | Set-Content -Encoding ascii .env
 docker compose up -d --wait
 docker compose exec gallery cat /data/setup-token
 ```
@@ -82,7 +82,7 @@ docker compose exec gallery cat /data/setup-token
 | Linux、NAS | Docker，amd64 / arm64 | 主镜像自带 |
 | Windows amd64 | Docker Desktop，Linux 容器模式 | 主镜像自带 |
 | Linux、macOS | amd64 / arm64 原生包 | 内置精简版 FFmpeg 和 FFprobe |
-| 飞牛 fnOS | amd64 / arm64 的 Docker 型 FPK | 需 Docker 服务和对应版本镜像 |
+| 飞牛 fnOS | amd64 / arm64 原生签名 FPK | 内置媒体工具，无需 Docker |
 
 首次使用推荐上方的 Docker Hub 镜像。预构建制品以 [Releases](https://github.com/kci-lnk/yochacha/releases) 中已发布的版本为准。查看[安装步骤、数据目录与升级说明](deploy/install.md)。
 

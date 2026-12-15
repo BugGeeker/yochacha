@@ -36,12 +36,11 @@ jobs:
           test "$TAG" = "v$(awk -F'"' '/^version = /{print $2;exit}' Cargo.toml)"
       - name: Build and smoke test
         run: |
-          for service in gallery origin; do
-            docker build --target "$service" -t "local-$service" \
+          docker build --target gallery -t local-gallery \
               --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
               --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
               --label "org.opencontainers.image.version=${TAG#v}" .
-          done
+          docker run --rm --entrypoint test local-gallery -x /usr/local/bin/yo-origin
           docker run -d --name smoke -e YOCHACHA_LOCAL_SETUP=1 local-gallery
           docker exec smoke curl --retry 15 --retry-connrefused -fsS http://127.0.0.1:4380/api/health
           docker rm -f smoke
@@ -51,12 +50,8 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          for service in gallery origin; do
-            image="$IMAGE"
-            if [ "$service" = origin ]; then image="$IMAGE-origin"; fi
-            docker tag "local-$service" "$image:build-$GITHUB_RUN_ID-$ARCH"
-            docker push "$image:build-$GITHUB_RUN_ID-$ARCH"
-          done
+          docker tag local-gallery "$IMAGE:build-$GITHUB_RUN_ID-$ARCH"
+          docker push "$IMAGE:build-$GITHUB_RUN_ID-$ARCH"
   publish:
     needs: build
     runs-on: ubuntu-24.04
@@ -66,15 +61,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          for image in "$IMAGE" "$IMAGE-origin"; do
-            if docker buildx imagetools inspect "$image:${TAG#v}" >/dev/null 2>&1; then
-              echo "Version already published for $image"
-              exit 1
-            fi
-          done
-          for image in "$IMAGE" "$IMAGE-origin"; do
-            docker buildx imagetools create -t "$image:${TAG#v}" \
-              "$image:build-$GITHUB_RUN_ID-amd64" "$image:build-$GITHUB_RUN_ID-arm64"
-            docker buildx imagetools inspect "$image:${TAG#v}" --raw | jq -e \
-              '[.manifests[].platform | .os + "/" + .architecture] | sort == ["linux/amd64","linux/arm64"]'
-          done
+          if docker buildx imagetools inspect "$IMAGE:${TAG#v}" >/dev/null 2>&1; then
+            echo "Version already published for $IMAGE"
+            exit 1
+          fi
+          docker buildx imagetools create -t "$IMAGE:${TAG#v}" \
+            "$IMAGE:build-$GITHUB_RUN_ID-amd64" "$IMAGE:build-$GITHUB_RUN_ID-arm64"
+          docker buildx imagetools inspect "$IMAGE:${TAG#v}" --raw | jq -e \
+            '[.manifests[].platform | .os + "/" + .architecture] | sort == ["linux/amd64","linux/arm64"]'

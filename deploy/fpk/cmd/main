@@ -1,6 +1,56 @@
 #!/bin/bash
+set -eu
+umask 077
+app=${TRIM_APPDEST:?}
+var=${TRIM_PKGVAR:?}
+pidfile="$var/yochacha.pid"
+pid=
+running() {
+    [[ -r "$pidfile" ]] && read -r pid < "$pidfile" &&
+        [[ "$pid" =~ ^[1-9][0-9]+$ ]] &&
+        [[ "/proc/$pid/exe" -ef "$app/yochacha" ]]
+}
+healthy() {
+    curl --noproxy '*' --fail --silent --max-time 2 http://127.0.0.1:4380/api/health >/dev/null
+}
+stop_service() {
+    if running; then
+        kill -TERM "$pid" || return 1
+        for ((i=0; i<150; i++)); do
+            running || break
+            sleep 0.2
+        done
+        if running; then return 1; fi
+    fi
+    rm -f "$pidfile"
+}
 case "$1" in
-  start|stop) exit 0 ;;
-  status) [ "$(docker inspect -f '{{.State.Health.Status}}' yochacha-fnos 2>/dev/null)" = healthy ] || exit 3 ;;
-  *) exit 1 ;;
+    status) running && healthy || exit 3; exit 0 ;;
+    start|stop) ;;
+    *) exit 1 ;;
 esac
+exec 9>"$var/service.lock"
+flock -w 40 9
+if [[ "$1" == stop ]]; then
+    stop_service
+    exit 0
+fi
+if running; then healthy; exit; fi
+export YOCHACHA_DATA="$var/data"
+export YOCHACHA_BIND=127.0.0.1:4380
+export YOCHACHA_SECURE=1
+export YOCHACHA_LOCAL_SETUP=1
+mkdir -p "$YOCHACHA_DATA"
+cd "$app"
+if [[ -f "$var/service.log" ]]; then mv -f "$var/service.log" "$var/service.log.old"; fi
+nohup "$app/start.sh" </dev/null >"$var/service.log" 2>&1 9>&- &
+pid=$!
+echo "$pid" > "$pidfile"
+for ((i=0; i<150; i++)); do
+    kill -0 "$pid" 2>/dev/null || break
+    if running && healthy && running; then exit 0; fi
+    sleep 0.2
+done
+stop_service
+echo "Yochacha failed to start. Check $var/service.log" >&2
+exit 1

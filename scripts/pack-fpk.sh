@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 version=${1:?provide a numeric version}
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
-out="$PWD/dist"
+out="${FPK_DIST:-$PWD/dist}"
 mkdir -p "$out"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -19,10 +19,18 @@ for arch in amd64 arm64; do
   if [[ "$arch" == arm64 ]]; then platform=arm; fi
   root="$tmp/$arch"
   cp -R deploy/fpk "$root"
-  mkdir -p "$root/wizard"
-  cp LICENSE "$root/app/"
+  mkdir -p "$root/wizard" "$root/app"
   sed "s/VERSION/$version/g;s/PLATFORM/$platform/g" deploy/fpk/manifest > "$root/manifest"
-  sed "s/VERSION/$version/g" deploy/fpk/app/docker/docker-compose.yaml > "$root/app/docker/docker-compose.yaml"
-  (cd "$root" && fnpack build "$@")
+  name="yochacha-$version-linux-$arch"
+  tar -xzf "$out/$name.tar.gz" -C "$tmp"
+  for item in yochacha yo-origin start.sh bin web licenses LICENSE; do
+    cp -R "$tmp/$name/$item" "$root/app/"
+  done
+  test -s "$root/app/web/index.html"
+  for exe in yochacha yo-origin bin/ffmpeg bin/ffprobe; do
+    file "$root/app/$exe" | grep -E 'ELF 64-bit' | grep -Eq "$(if [[ $arch == amd64 ]]; then echo 'x86[-_]64'; else echo 'aarch64|arm64'; fi)"
+  done
+  chmod 755 "$root/app/"{start.sh,yochacha,yo-origin,bin/ffmpeg,bin/ffprobe} "$root"/cmd/*
+  (cd "$root" && COPYFILE_DISABLE=1 fnpack build "$@")
   mv "$root/yochacha.fpk" "$out/yochacha-$version-fnos-$arch.fpk"
 done

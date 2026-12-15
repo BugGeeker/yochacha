@@ -1,5 +1,6 @@
 #!/bin/bash
-
-### This script is called before the user upgrades the application.
-
+if [[ -f /var/apps/yochacha/target/docker/docker-compose.yaml ]]; then
+  echo "请先导出完整备份并保留旧卷，卸载 Docker 型应用后安装原生版并恢复备份。" >&2
+  exit 1
+fi
 exit 0

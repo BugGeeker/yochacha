@@ -70,6 +70,8 @@ YOCHACHA_CDN_SITES=https://cdn.example.com,https://origin.example.com
 YOCHACHA_CDN_ORIGIN_PORT=4381
 YOCHACHA_CDN_SECRET_FILE=./distribution.key
 ```
+使用发行镜像时，在 .env 同时指定 `YOCHACHA_VERSION=0.1.1` 和 `YOCHACHA_IMAGE=kcilnk/yochacha:0.1.1`，将下方的 compose.yaml 换成 compose.release.yaml 并移除 --build。主站和独立回源共用一个镜像。
+
 
 ```sh
 docker compose -f compose.yaml -f compose.cdn.yaml config --quiet
