@@ -1,69 +1,107 @@
 # 部署与升级
 
-[返回项目首页](../README.md) · [首次设置](usage.md) · [备份与恢复](backup.md)
+[项目首页](../README.md) · [使用指南](usage.md) · [备份与恢复](backup.md) · [CDN 加速](cdn/README.md)
 
-首次安装推荐通过 [Docker Hub](https://hub.docker.com/r/kcilnk/yochacha) 部署，参见[快速开始](../README.md#快速开始)。预构建镜像、原生包与 FPK 的安装步骤适用于已有对应制品的用户。可用版本以 [GitHub Releases](https://github.com/kci-lnk/yochacha/releases) 为准。
+首次安装建议用 **[Docker Compose 快速开始](../README.md#快速开始)**。已有图库请直接看[备份、升级与回滚](#备份升级与回滚)。
+
+> [!WARNING]
+> 空实例允许任何能打开页面的人创建首位管理员或发起恢复。请先限制访问，在可信网络中完成初始化。**已有图库却出现安装向导时，立即停服检查挂载，切勿重新初始化。**
 
 ## 选择安装方式
 
-> **首次启动前请限制访问。** 从 v0.1.3 开始，任何能访问空实例的人都可以创建首位管理员或发起备份恢复。请在可信网络中完成初始化，再开放公网访问。旧版未初始化实例升级后同样适用。已有图库继续使用原账号登录。
-
-| 环境 | 交付方式 | 媒体工具 |
+| 设备 | 安装方式 | 默认数据位置 |
 | --- | --- | --- |
-| Linux、NAS | Docker，amd64 / arm64 | 主镜像自带 |
-| Windows amd64 | Docker Desktop，Linux 容器模式 | 主镜像自带 |
-| Linux、macOS | amd64 / arm64 原生包 | 内置精简版 FFmpeg 和 FFprobe |
-| 飞牛 fnOS ≥ 1.2.1200 | amd64 / arm64 原生签名 FPK | 安装和配置向导可选端口，内置媒体工具，无需 Docker |
+| Linux、NAS、Docker Desktop（Linux 容器） | [Docker Hub 镜像](#docker-hub-镜像) | Compose 卷 `library`，挂载到 `/data` |
+| Linux、macOS | [原生包](#linux-与-macos-原生包) | 运行用户的 `$HOME/.yochacha` |
+| 飞牛 fnOS ≥ 1.2.1200 | [签名 FPK](#飞牛-fnos) | `/var/apps/yochacha/var/data` |
+| 本地开发或试用源码 | [从源码构建 Docker 镜像](#从源码构建-docker-镜像) | Compose 卷 `library` |
 
-### Docker Hub 镜像
+发行包和镜像均自带 FFmpeg 与 FFprobe。Intel / AMD 64 位选 `amd64`，Apple 芯片或 64 位 ARM 选 `arm64`。原生包和 FPK 从 [GitHub Releases](https://github.com/kci-lnk/yochacha/releases) 下载，核对同一版本的 `SHA256SUMS`。
 
-主服务与可选的[独立回源](cdn/README.md)共用 `kcilnk/yochacha`，提供 amd64 与 arm64。推荐固定数字版本，例如 `docker pull kcilnk/yochacha:0.1.8`。需要跟随最新正式版时使用 `latest`。
+## Docker Hub 镜像
 
-v0.1.0 的原始附件仍指向 GHCR。已有 Compose 用户可以将镜像前缀 `ghcr.io/kci-lnk/` 改为 `kcilnk/`，保留项目名、挂载、端口和环境变量，再执行 `docker compose pull` 与 `docker compose up -d --wait`。同一版本在两个仓库的镜像摘要一致。
+[快速开始](../README.md#启动服务)会把发行附件 `compose.release.yaml` 保存为 `compose.yaml`。以下命令均在这个目录执行。若保留了原文件名，请使用 `docker compose -f compose.release.yaml`。仓库根目录的 `compose.yaml` 用于构建源码。
 
-### 从源码构建 Docker 镜像
+| `.env` 变量 | 用途 |
+| --- | --- |
+| `YOCHACHA_VERSION` | 必填。用 [kcilnk/yochacha 的公开标签](https://hub.docker.com/r/kcilnk/yochacha/tags)，数字版不带 `v`。建议固定版本，`latest` 会随正式发布移动 |
+| `YOCHACHA_PORT` | 宿主机端口，默认 `4380`。容器内仍为 `4380`，宿主机仅绑定 `127.0.0.1` |
+| `YOCHACHA_SECURE` | 模板默认 `1`，适用于 HTTPS。本机 HTTP 调试设为 `0` |
 
-在源码根目录执行。首次构建会下载依赖。下列命令用于本机访问，默认只监听回环地址。
+源码版本、Git 标签和已发布镜像可能不同步。遇到 `manifest unknown` 时核对公开标签和 `docker compose config --images` 的输出。请勿为了拉取成功而把已有图库切换到旧版。
 
 ```sh
-YOCHACHA_SECURE=0 docker compose up -d --build --wait
+docker compose ps
+curl -fsS http://127.0.0.1:4380/api/health
 ```
 
-Windows 用户在 Docker Desktop 启用 Linux 容器后，在源码目录打开 PowerShell。
+看到 `healthy` 和 `{"status":"ok"}` 后，打开 [本机私匣](http://127.0.0.1:4380)完成[首次设置](usage.md#初始设置与使用)。改过端口时同步替换地址。启动异常可用 `docker compose logs --tail 100 gallery` 检查。
 
-```powershell
-$env:YOCHACHA_SECURE = "0"
+- 暂停与恢复使用 `docker compose stop` 和 `docker compose start`。**不要执行 `docker compose down -v`**，它会删除命名卷。
+- [Compose 项目名](https://docs.docker.com/compose/how-tos/project-name/)默认取自目录名。迁移目录前记下项目名和实际卷名，启动时沿用原项目名，避免挂到空卷。
+- 模板只传入已声明的环境变量。自定义媒体或备份路径时，还需在 `gallery.environment` 中声明对应变量，并挂载可写目录。容器服务用户为 `10001:10001`。
+
+## Linux 与 macOS 原生包
+
+1. 下载 `yochacha-版本-平台-架构.tar.gz`，完整解压。保留 `bin/`、`web/` 和启动脚本，进入解压后的目录。
+2. 运行 `./start.sh`，打开 [http://127.0.0.1:4380](http://127.0.0.1:4380)。脚本在前台运行，优先使用包内媒体工具。
+3. 如需自定义路径或端口，首次启动时即可使用下面的命令。以后每次启动都要沿用相同设置。
+
+```sh
+YOCHACHA_DATA="$HOME/yochacha-data" YOCHACHA_BIND=127.0.0.1:4480 ./start.sh
+```
+
+默认媒体目录为数据目录下的 `objects/`，可通过 `YOCHACHA_MEDIA` 指定其他位置。换运行用户时请核对 `$HOME`、实际路径和权限。Linux 包依赖 glibc 等系统库，macOS 包使用系统库和框架。媒体组件许可和构建参数在 `licenses/media/`，日常使用无需下载 `media-sources.tar.gz`。
+
+## 飞牛 fnOS
+
+1. 在应用中心手动安装与 CPU 匹配的 `yochacha-版本-fnos-架构.fpk`。向导中选择未占用的 HTTP 端口，范围为 `1024–65535`，默认 `4380`。
+2. 从飞牛桌面打开「Yochacha 私匣」，或在浏览器访问 `http://NAS地址:所选端口/`。应用以专用用户运行，无需 Docker。
+3. 修改端口前先完成上传。在应用中心打开配置向导，保存后运行中的服务会重启，已停止的服务保持停止。重新打开桌面入口并更新书签、代理和防火墙。启动失败可查看 `/var/apps/yochacha/var/service.log`。
+
+> [!IMPORTANT]
+> FPK 默认监听所有 IPv4 网卡，双栈环境还可能接受 IPv6 连接。请同时检查两类防火墙规则。应用不会自动配置端口映射。
+
+使用 HTTPS 反代时，在 NAS 上创建标记文件 `touch /var/apps/yochacha/var/https-only` 并重启应用。之后从 HTTPS 地址登录，桌面图标的 HTTP 直连无法维持安全会话。
+
+**旧 Docker 型 FPK 迁移**　先导出完整加密备份，离线保存并试恢复。停止旧应用，确认卸载时保留 `yochacha-fnos-library` 卷。安装原生 FPK 后从备份恢复，核对数据再处理旧卷。原生版不会自动接管 Docker 卷。
+
+## 从源码构建 Docker 镜像
+
+在源码根目录的 `.env` 中为本机 HTTP 设置 `YOCHACHA_SECURE=0`，再运行以下命令。请为测试实例选用独立的项目名和端口。
+
+```sh
+docker compose config --quiet
 docker compose up -d --build --wait
 ```
 
-打开 [本机私匣](http://127.0.0.1:4380)。使用已发布镜像时，将两条 Compose 命令中的 `docker compose` 换成 `docker compose -f compose.release.yaml`，去掉 `--build`，并将 `YOCHACHA_VERSION` 设置为目标版本号（不含 v）。拉取新版前执行完整备份，保持项目名和卷名一致。重建容器后核对数据，不要使用 `down -v` 删除数据卷。
+## 远程访问
 
-远程访问需配置 HTTPS 反向代理并保持 `YOCHACHA_SECURE=1`。数据存在命名卷 `library` 的 `/data`。
-
-### Linux 与 macOS 原生包
-
-下载对应架构的 `tar.gz`，完整解压并运行 `./start.sh`。启动脚本优先使用随包提供的 `bin/ffmpeg` 和 `bin/ffprobe`，无需另外安装媒体工具。保留 bin 和 web 目录。Linux 版按 Debian 12 环境构建，依赖系统 glibc、libm 和 zlib。macOS 版使用系统库和框架。首次启动后在网页创建管理员。默认数据目录为 `$HOME/.yochacha`，可通过 `YOCHACHA_DATA` 覆盖。升级时先停止旧进程并沿用数据目录。
-
-精简工具用于画廊的 MP4、MOV、WebM 和 AVIF 处理，支持 AV1、H.264、AAC 转码与 PNG 封面提取。部分容器里的罕见编码可能无法生成预览。各组件的许可和构建参数见 `licenses/media/`，同版本 `media-sources.tar.gz` 提供对应的第三方源码，仅重新编译时需要。源码开发仍需安装完整 FFmpeg 和 FFprobe 7.1 或更新版本，包含 `-/headers`、`libsvtav1`、`libx264`、`aac` 和 `png`。
-
-### 飞牛 fnOS
-
-v0.1.5 起需要 **fnOS 1.2.1200 或更高版本**。在应用中心手动安装与 CPU 匹配的签名 FPK。安装和升级向导可填写 HTTP 服务端口，默认为 4380，请选择 1024–65535 内未占用的端口。应用以专用用户运行，内置 FFmpeg 和 FFprobe，无需 Docker 或联网拉取镜像。安装后点击飞牛桌面上的 **Yochacha 私匣**，浏览器将打开所选端口，例如 `http://NAS主机地址:4380/`。在首次访问页面创建管理员。升级前停服备份应用数据目录 `/var/apps/yochacha/var/data`。原生 FPK 覆盖升级并保留此目录后，服务首次启动时会在事务中依次执行缺失的数据库迁移。例如 v0.1.7 的数据库从 v8 依次升级到 v9、v10、v11、v12、v13，无需手动运行 SQL。迁移失败会回滚该事务并阻止启动，请保留数据和日志排查。升级成功后如需回退旧程序，请使用升级前的备份。
-
-安装后可在应用中心的私匣配置向导修改端口。请先完成上传，记录原端口。修改后运行中的服务会重启，已停止的服务保持停止。请从桌面重新打开应用，同步更新浏览器书签、反向代理和防火墙规则。若提示端口占用，重新配置为空闲端口或改回原值。升级时请确认向导内的端口。
-
-服务将在所有 IPv4 网卡上监听所选端口，支持双栈的 Linux 系统还会监听 IPv6。应用不限制客户端来源网段。本机反向代理请指向 `127.0.0.1:所选端口`。升级前请检查防火墙规则，尤其是直连公网的 IPv6 地址。
-
-**公网访问** 请配置 HTTPS 反向代理并限制后端端口的直接访问。应用不会自动开放防火墙或配置端口映射。默认 HTTP 直连模式下 Cookie 不带 Secure。使用 HTTPS 站点时，可在 NAS 上执行 `touch /var/apps/yochacha/var/https-only` 并重启应用，启用 Secure Cookie。此时请使用 HTTPS 站点地址登录，桌面图标的 HTTP 直连无法保持会话。CDN 与浏览器备份完整性校验也需要安全上下文。
-
-**从 v0.1.0 Docker 型 FPK 迁移** 请先导出完整加密备份并妥善保管恢复密钥，停止旧应用并卸载，保留原数据卷 `yochacha-fnos-library`。安装原生版后恢复备份并验证图库。原生版不会自动接管旧卷，切勿直接覆盖升级。
+1. 在可信主机上配置 HTTPS 反向代理，转发到 `127.0.0.1:4380` 或实际端口。容器中的回环地址指向容器自身，分容器部署请使用私有网络。
+2. 保留 Host、Cookie、Range 和流式响应，允许大文件上传，关闭代理缓存与请求、响应落盘缓冲。限制后端端口直连。
+3. Compose 在 `.env` 中设 `YOCHACHA_SECURE=1` 并运行 `docker compose up -d --wait`。原生包用 `YOCHACHA_SECURE=1 ./start.sh` 启动。该选项控制 Cookie，TLS 证书仍需由代理提供。
+4. 从 HTTPS 地址验证登录、上传和视频拖动。仅当加密库需要分发媒体时再配置 [CDN](cdn/README.md)，登录和管理请求始终走主站。
 
 ## 备份、升级与回滚
 
-升级时请同时更新服务端与随包提供的网页，保留原数据目录和媒体目录。数据库会在启动时按版本依次迁移。升级完成后请刷新已打开的页面，再继续导入或编辑。旧页面调用的部分接口已变更。对于升级前尚未传完的批次，在「处理任务」里继续补传。没有保存处理选项的旧批次会保留原文件。
+1. **保留退路。** 记下当前程序版本、部署目录、项目名、卷和外部挂载。先做[完整备份](backup.md)，需要原样回滚时再做[停机备份](backup.md#停机备份)。保留旧镜像或安装包，给数据库迁移预留空间。
+2. **更新程序和网页。** 按下表选择原来的安装方式。一个数据目录只能由一个主服务进程使用。
+3. **验证后再开放访问。** 启动时自动迁移数据库，无需手动运行 SQL。刷新网页，用原账号登录，检查作品数量、共享、封面和视频。在「处理任务」补传或重新授权未完成的导入。
 
-在「设置 → 备份与恢复」创建完整备份，离线保存备份密码和恢复密钥。当前数据库 v13 可恢复 v4 至 v13 的 YCB1 归档。请先在空实例验证恢复结果，回滚时用旧程序与升级前备份恢复到新卷。参阅[备份和恢复](backup.md)。
+| 安装方式 | 如何更新 |
+| --- | --- |
+| 发行镜像 | 比对目标版 Compose 附件，保留本地配置。修改 `.env` 中的 `YOCHACHA_VERSION`，运行下方命令 |
+| 源码 Compose | 切到目标源码，重新执行 `docker compose up -d --build --wait` |
+| 原生包 | 停止旧进程，将新包解压到独立目录，用原用户、数据目录和媒体路径启动 |
+| 原生 FPK | 停服备份应用数据，在应用中心覆盖升级，确认端口和数据目录 |
 
-## 可选的加密媒体 CDN
+```sh
+docker compose config --images
+docker compose pull gallery
+docker compose up -d --wait
+docker compose ps
+```
 
-默认直连。加密库管理员可以在「设置 → CDN 加速」填写加速域名与回源域名，首次保存时自动生成密钥。内置回源复用主服务端口，另有独立回源模式。请按[部署说明](cdn/README.md)配置 HTTPS、反向代理及边缘鉴权，测试通过后再启用。主站保持独立 HTTPS，不将登录和管理请求转发给媒体 CDN。
+使用[独立回源](cdn/README.md#独立回源)时，主站与回源必须使用同一镜像版本，每次操作都要加载两个 Compose 文件。
+
+**升级失败时**，保留数据与日志，检查挂载、权限和磁盘空间。需要回退时停止新版，用旧程序和升级前备份在[独立空卷恢复](backup.md#恢复及升级回滚)。旧程序不能直接打开已升级的数据库。

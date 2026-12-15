@@ -44,13 +44,16 @@
 
 ### 启动服务
 
-安装 Docker 和 Compose 后，在**空目录**中运行以下命令。默认只允许本机访问。
+安装 Docker 和 Compose 后，在**空目录**中运行以下命令。默认只允许本机访问。已有图库请按[升级步骤](deploy/install.md#备份升级与回滚)操作。
+
+示例固定使用已发布的版本。换版本时只改第一行，先确认 [Docker Hub 标签](https://hub.docker.com/r/kcilnk/yochacha/tags)和 [Release 附件](https://github.com/kci-lnk/yochacha/releases)均可用。
 
 **Linux / macOS**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/kci-lnk/yochacha/main/compose.release.yaml -o compose.yaml
-printf 'YOCHACHA_VERSION=0.1.8\nYOCHACHA_SECURE=0\n' > .env
+yo_version=0.1.7
+curl -fsSL "https://github.com/kci-lnk/yochacha/releases/download/v$yo_version/compose.release.yaml" -o compose.yaml
+printf 'YOCHACHA_VERSION=%s\nYOCHACHA_SECURE=0\n' "$yo_version" > .env
 docker compose up -d --wait
 ```
 
@@ -60,8 +63,9 @@ docker compose up -d --wait
 请先在 Docker Desktop 中启用 Linux 容器。
 
 ```powershell
-Invoke-WebRequest https://raw.githubusercontent.com/kci-lnk/yochacha/main/compose.release.yaml -OutFile compose.yaml
-@("YOCHACHA_VERSION=0.1.8", "YOCHACHA_SECURE=0") | Set-Content -Encoding ascii .env
+$yoVersion = "0.1.7"
+Invoke-WebRequest "https://github.com/kci-lnk/yochacha/releases/download/v$yoVersion/compose.release.yaml" -OutFile compose.yaml
+@("YOCHACHA_VERSION=$yoVersion", "YOCHACHA_SECURE=0") | Set-Content -Encoding ascii .env
 docker compose up -d --wait
 ```
 
@@ -80,7 +84,7 @@ docker compose up -d --wait
 
 - **停止服务**　运行 `docker compose stop`。图库保存在 `library` 数据卷中，**请勿执行 `docker compose down -v`**，这会删除数据卷。
 - **远程访问**　先配置 HTTPS 反向代理，将 `.env` 中的 `YOCHACHA_SECURE` 改为 `1`，再运行 `docker compose up -d --wait`。
-- **升级迁移**　先做[完整备份](deploy/backup.md)，再查看[部署与升级](deploy/install.md)和[单文件迁移及回滚说明](deploy/backup.md#单文件迁移)。
+- **升级迁移**　先做[完整备份](deploy/backup.md)，再按[部署与升级](deploy/install.md#备份升级与回滚)操作。需要回退时请看[离线恢复](deploy/backup.md#恢复及升级回滚)。
 
 | 分类 | 使用指南 |
 | --- | --- |
@@ -117,7 +121,7 @@ pnpm test:dev
 pnpm test:restore
 ```
 
-构建流程、验收清单与签名要求见[发布说明](deploy/release.md)。
+构建流程、验收清单与签名要求见[发布手册](deploy/release.md)。
 
 </details>
 
