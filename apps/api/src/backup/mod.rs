@@ -8,6 +8,7 @@ use tokio::fs::{self, File};
 use uuid::Uuid;
 mod archive;
 mod export;
+mod reset;
 mod restore;
 mod upload;
 
@@ -90,4 +91,6 @@ pub(crate) fn routes() -> OpenApiRouter<App> {
         .routes(routes!(restore::start))
         .routes(routes!(listing::restore_status))
         .routes(routes!(restore::remove))
+        .routes(routes!(reset::prepare))
+        .routes(routes!(reset::confirm))
 }

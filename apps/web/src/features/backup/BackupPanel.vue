@@ -9,6 +9,7 @@ import {
   removeLibrary,
   type Preview,
 } from "@yochacha/api-client";
+import ResetLibrary from "./ResetLibrary.vue";
 import TaskList from "./TaskList.vue";
 import ExportOptions from "./ExportOptions.vue";
 import RestorePreview from "./RestorePreview.vue";
@@ -335,6 +336,7 @@ function remove(id: string) {
         </div>
       </div>
     </template>
+    <ResetLibrary v-if="!setup" :disabled="busy" />
   </div>
 </template>
 <style scoped>

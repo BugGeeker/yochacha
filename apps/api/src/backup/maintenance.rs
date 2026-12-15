@@ -17,6 +17,10 @@ pub async fn maintenance(State(app): State<App>, req: Request, next: Next) -> Re
         return next.run(req).await;
     }
     let c = &app.backup;
+    // Confirmation acquires exclusive access itself after pausing the workers.
+    if !c.paused() && path == "/api/admin/backups/reset/confirm" && req.method() == "POST" {
+        return next.run(req).await;
+    }
     if !c.paused() {
         let _access = c.access.read().await;
         if !c.paused() {
@@ -29,7 +33,11 @@ pub async fn maintenance(State(app): State<App>, req: Request, next: Next) -> Re
         } else {
             None
         };
-        return Json(auth::Status::maintenance(restore)).into_response();
+        return Json(auth::Status::maintenance(
+            restore,
+            c.reset_failed.load(std::sync::atomic::Ordering::SeqCst),
+        ))
+        .into_response();
     }
     Error(StatusCode::SERVICE_UNAVAILABLE, "正在恢复画廊").into_response()
 }

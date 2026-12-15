@@ -1715,6 +1715,38 @@
         ],
         "type": "object"
       },
+      "ResetConfirmation": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "confirm"
+        ],
+        "type": "object"
+      },
+      "ResetRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "phrase": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "password",
+          "phrase"
+        ],
+        "type": "object"
+      },
       "Revision": {
         "properties": {
           "ok": {
@@ -1944,6 +1976,12 @@
               {
                 "$ref": "#/components/schemas/Processing"
               }
+            ]
+          },
+          "resetFailed": {
+            "type": [
+              "boolean",
+              "null"
             ]
           },
           "restore": {
@@ -2783,6 +2821,134 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TaskId"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "tags": [
+          "备份与恢复"
+        ]
+      }
+    },
+    "/api/admin/backups/reset/confirm": {
+      "post": {
+        "operationId": "confirmReset",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Yochacha",
+            "required": true,
+            "schema": {
+              "enum": [
+                "1"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetConfirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "tags": [
+          "备份与恢复"
+        ]
+      }
+    },
+    "/api/admin/backups/reset/prepare": {
+      "post": {
+        "operationId": "prepareReset",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Yochacha",
+            "required": true,
+            "schema": {
+              "enum": [
+                "1"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Id"
                 }
               }
             },

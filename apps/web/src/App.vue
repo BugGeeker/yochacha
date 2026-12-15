@@ -34,7 +34,10 @@ const {
   <main v-if="restoring" class="center stack">
     <Mark />
     <h1>{{ $t("画廊维护中") }}</h1>
-    <p>{{ $t("恢复完成后会自动返回。") }}</p>
+    <p v-if="status?.resetFailed" role="alert">
+      {{ $t("清盘未完成，请检查存储权限后重启服务继续清理") }}
+    </p>
+    <p v-else>{{ $t("维护完成后会自动返回。") }}</p>
     <Meter
       v-if="task?.total"
       :label="progress(task)"

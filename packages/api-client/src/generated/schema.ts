@@ -111,6 +111,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/backups/reset/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirmReset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/backups/reset/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["prepareReset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/cdn": {
         parameters: {
             query?: never;
@@ -1395,6 +1427,14 @@ export interface components {
             recovery: string;
             username: string;
         };
+        ResetConfirmation: {
+            confirm: boolean;
+            id: string;
+        };
+        ResetRequest: {
+            password: string;
+            phrase: string;
+        };
         Revision: {
             ok: boolean;
             /** Format: int64 */
@@ -1444,6 +1484,7 @@ export interface components {
             parallelism?: number | null;
             performance?: null | components["schemas"]["Performance"];
             processing?: null | components["schemas"]["Processing"];
+            resetFailed?: boolean | null;
             restore?: null | components["schemas"]["Task"];
             setup: boolean;
             siteLocale?: string | null;
@@ -1857,6 +1898,70 @@ export interface operations {
                 };
                 content?: never;
             };
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    confirmReset: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Yochacha": "1";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetConfirmation"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    prepareReset: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Yochacha": "1";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Id"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             500: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };

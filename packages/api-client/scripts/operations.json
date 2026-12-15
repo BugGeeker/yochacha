@@ -66,6 +66,8 @@
   ["POST", "/api/admin/restores/{id}/start", "startRestore"],
   ["GET", "/api/admin/restores/{id}", "restoreStatus"],
   ["POST", "/api/admin/libraries/{id}/remove", "removeLibrary"],
+  ["POST", "/api/admin/backups/reset/prepare", "prepareReset"],
+  ["POST", "/api/admin/backups/reset/confirm", "confirmReset"],
   ["GET", "/api/admin/cdn", "cdnSettings"],
   ["POST", "/api/admin/cdn", "saveCdn"],
   ["POST", "/api/admin/cdn/probe", "probeCdn"],

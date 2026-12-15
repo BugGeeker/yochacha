@@ -71,6 +71,8 @@ pub(crate) struct Status {
     #[schema(nullable = false)]
     maintenance: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    reset_failed: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     restore: Option<Option<Task>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
@@ -150,9 +152,10 @@ pub(super) async fn status(State(app): State<App>, h: HeaderMap) -> Result<Json<
 }
 
 impl Status {
-    pub(crate) fn maintenance(restore: Option<Task>) -> Self {
+    pub(crate) fn maintenance(restore: Option<Task>, reset_failed: bool) -> Self {
         Self {
             maintenance: Some(true),
+            reset_failed: reset_failed.then_some(true),
             restore: Some(restore),
             ..Default::default()
         }

@@ -192,10 +192,25 @@ pub async fn remove(
         .bind(&g)
         .fetch_one(&c.db)
         .await?;
+    erase_library(c, &g).await?;
+    sqlx::query("DELETE FROM libraries WHERE id=? AND state='old'")
+        .bind(&g)
+        .execute(&c.db)
+        .await?;
+    ok()
+}
+
+pub(super) async fn erase_library(c: &Control, g: &str) -> Result<()> {
+    if g == c.generation {
+        return Err(denied());
+    }
     if g == "base" {
         // 旧布局与控制库共用根目录，只删除旧库明确登记的对象。
         let dbfile = c.root.join("library.sqlite");
-        if dbfile.exists() {
+        if fs::try_exists(&dbfile).await? {
+            if !fs::symlink_metadata(&dbfile).await?.is_file() {
+                return Err(invalid());
+            }
             let db = SqlitePoolOptions::new()
                 .max_connections(1)
                 .connect_with(
@@ -207,7 +222,14 @@ pub async fn remove(
             let version: i64 = sqlx::query_scalar("PRAGMA user_version")
                 .fetch_one(&db)
                 .await?;
-            let ids=sqlx::query_scalar::<_,String>(if version<7 {"SELECT id FROM variants UNION SELECT id FROM staging UNION SELECT original FROM cleanup_tasks"}else{"SELECT id FROM variants UNION SELECT id FROM staging"}).fetch_all(&db).await?;
+            let objects = if version < 7 {
+                "SELECT id FROM variants UNION SELECT id FROM staging UNION SELECT original FROM cleanup_tasks"
+            } else {
+                "SELECT id FROM variants UNION SELECT id FROM staging"
+            };
+            let ids = sqlx::query_scalar::<_, String>(objects)
+                .fetch_all(&db)
+                .await?;
             db.close().await;
             for name in ids {
                 let path = c.objects.join(uuid(&name)?.simple().to_string());
@@ -215,6 +237,7 @@ pub async fn remove(
                     fs::remove_file(path).await?
                 }
             }
+            crate::backup::sync_dir(&c.objects).await?;
             for name in ["library.sqlite-shm", "library.sqlite-wal", "library.sqlite"] {
                 let path = c.root.join(name);
                 if fs::try_exists(&path).await? {
@@ -223,13 +246,9 @@ pub async fn remove(
             }
         }
     } else {
-        discard(c, &g).await?
+        discard(c, g).await?
     }
-    sqlx::query("DELETE FROM libraries WHERE id=? AND state='old'")
-        .bind(&g)
-        .execute(&c.db)
-        .await?;
-    ok()
+    Ok(())
 }
 
 mod recovery;

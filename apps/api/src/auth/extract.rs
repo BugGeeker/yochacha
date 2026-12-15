@@ -28,6 +28,9 @@ pub struct User {
 }
 
 impl User {
+    pub(crate) fn reset_scope(&self) -> String {
+        digest(&format!("reset/{}", self.token))
+    }
     pub(crate) fn probe_scope(&self) -> String {
         digest(&format!("cdn/probe/{}", self.token))
     }

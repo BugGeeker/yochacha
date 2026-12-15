@@ -26,6 +26,8 @@ pub struct Control {
     pub access: Arc<RwLock<()>>,
     pub unlink: Arc<RwLock<()>>,
     pub(super) live: Arc<Mutex<HashMap<String, Option<Zeroizing<String>>>>>,
+    pub(super) reset_failed: Arc<AtomicBool>,
+    pub(super) reset: Arc<Mutex<Option<super::reset::Challenge>>>,
     pub(super) maintenance: Arc<AtomicBool>,
     pub(super) operation: Arc<Mutex<()>>,
     pub(super) leases: Arc<RwLock<()>>,
@@ -57,6 +59,8 @@ impl Control {
     pub(super) fn for_library(&self, g: String) -> Self {
         Self {
             generation: g,
+            reset_failed: Default::default(),
+            reset: Default::default(),
             maintenance: Default::default(),
             access: Default::default(),
             unlink: Default::default(),
@@ -137,9 +141,12 @@ impl Control {
             unlink: Default::default(),
             live: Default::default(),
             operation: Default::default(),
+            reset_failed: Default::default(),
+            reset: Default::default(),
             maintenance: Default::default(),
             leases: Default::default(),
         };
+        super::reset::resume(&ctrl).await?;
         restore::recover(&ctrl).await?;
         Ok(ctrl)
     }

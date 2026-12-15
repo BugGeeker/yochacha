@@ -23,6 +23,7 @@ export function useMaintenance(
     const check = async () => {
       try {
         const state = await getStatus();
+        if (state.resetFailed) status.value = state;
         if (!state.maintenance) {
           clearInterval(interval);
           interval = 0;
