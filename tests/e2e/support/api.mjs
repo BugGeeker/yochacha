@@ -27,7 +27,9 @@ export async function server(port = 4498, initialBinary) {
       },
       stdio: ["ignore", "ignore", "inherit"],
     });
-    for (let i = 0; i < 100; i++) {
+    // Intel macOS binaries may need a cold translation pass on Apple silicon.
+    const attempts = process.env.YO_TEST_START ? 1200 : 100;
+    for (let i = 0; i < attempts; i++) {
       await sleep(75);
       if (child.exitCode !== null) throw Error("服务启动失败");
       if (

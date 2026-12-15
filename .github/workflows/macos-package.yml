@@ -1,0 +1,56 @@
+name: Rebuild tagged macOS package
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag (vX.Y.Z)
+        required: true
+        type: string
+      platform:
+        type: choice
+        options: [macos-amd64, macos-arm64]
+        required: true
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    env:
+      PLATFORM: ${{ inputs.platform }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select tagged source and current test harness
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git merge-base --is-ancestor "refs/tags/$TAG" HEAD
+          git checkout --detach "refs/tags/$TAG"
+          test "$TAG" = "v$(awk -F'"' '/^version = /{print $2;exit}' Cargo.toml)"
+          git restore --source="$GITHUB_SHA" -- tests/e2e/support/api.mjs
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22.22.3
+      - name: Build package
+        run: |
+          brew install nasm pkgconf meson ninja cmake ffmpeg
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm --filter @yochacha/web build
+          target=x86_64-apple-darwin
+          if [ "$PLATFORM" = macos-arm64 ]; then target=aarch64-apple-darwin; fi
+          scripts/media/build.sh "$PLATFORM"
+          rustup target add "$target"
+          cargo build --locked --release --bins --target "$target"
+          scripts/pack-native.sh "$PLATFORM" "target/$target/release"
+      - name: Test bundled tools and encrypted imports
+        run: scripts/media/test-native.sh "$PLATFORM"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: ${{ inputs.platform }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
