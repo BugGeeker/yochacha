@@ -44,6 +44,9 @@ enum VideoPosition {
 #[serde(rename_all = "camelCase")]
 #[derive(Default)]
 pub(crate) struct Status {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    version: Option<&'static str>,
     processing: Option<Processing>,
     #[serde(skip_serializing_if = "Option::is_none")]
     cdn: Option<bool>,
@@ -118,6 +121,7 @@ pub(super) async fn status(State(app): State<App>, h: HeaderMap) -> Result<Json<
         _ => None,
     };
     Ok(Json(Status {
+        version: current.as_ref().map(|_| env!("CARGO_PKG_VERSION")),
         processing,
         locale,
         site_locale: Some(row.get("locale")),

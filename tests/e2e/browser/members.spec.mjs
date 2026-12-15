@@ -16,7 +16,15 @@ test("默认普通库、任务图标、成员搜索和管理员改名", async ({
     await field("密码").fill(login.password);
     await button("创建画廊").click();
     await expect(button("处理任务")).toBeVisible();
-    await expect(page.locator(".brand").first()).toHaveText("Yochacha");
+    const { version } = await (
+      await page.request.get(s.base + "/api/status")
+    ).json();
+    expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+    const brand = page.locator(".sidebar .brand").first();
+    await expect(brand).toHaveText("Yochacha v" + version);
+    expect(
+      await brand.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBeTruthy();
     await button("处理任务").click();
     const history = button("查看历史记录");
     await expect(history).toBeVisible();

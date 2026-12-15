@@ -57,7 +57,7 @@ const visibleLinks = computed(() =>
 </script>
 <template>
   <aside class="sidebar" :class="{ mobile }" @click="emit('hide')">
-    <Mark />
+    <Mark :version="status.version" />
     <nav>
       <small>{{ $t("媒体库") }}</small>
       <button

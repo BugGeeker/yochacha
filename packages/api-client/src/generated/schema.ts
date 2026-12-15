@@ -1430,6 +1430,7 @@ export interface components {
             setup: boolean;
             siteLocale?: string | null;
             user: null | components["schemas"]["Account"];
+            version?: string;
             videoPosition?: components["schemas"]["VideoPosition"];
         };
         /** @enum {string} */
