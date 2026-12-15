@@ -1,6 +1,6 @@
 services:
   gallery:
-    image: ghcr.io/kci-lnk/yochacha:${YOCHACHA_VERSION:?Set YOCHACHA_VERSION}
+    image: kcilnk/yochacha:${YOCHACHA_VERSION:?Set YOCHACHA_VERSION}
     init: true
     restart: unless-stopped
     ports:

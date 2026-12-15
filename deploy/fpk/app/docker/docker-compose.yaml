@@ -1,6 +1,6 @@
 services:
   gallery:
-    image: ghcr.io/kci-lnk/yochacha:VERSION
+    image: kcilnk/yochacha:VERSION
     container_name: yochacha-fnos
     restart: unless-stopped
     init: true

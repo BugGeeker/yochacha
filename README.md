@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/kci-lnk/yochacha/actions/workflows/ci.yml"><img src="https://github.com/kci-lnk/yochacha/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-635d9d" alt="AGPL-3.0"></a>
-  <a href="deploy/install.md"><img src="https://img.shields.io/badge/Docker-amd64%20%2F%20arm64-2463a7" alt="Docker amd64 / arm64"></a>
+  <a href="https://hub.docker.com/r/kcilnk/yochacha"><img src="https://img.shields.io/docker/pulls/kcilnk/yochacha?label=Docker%20Hub" alt="Docker amd64 / arm64"></a>
 </p>
 
 <p align="center">
@@ -43,17 +43,16 @@
 
 ## 快速开始
 
-安装 Git 和带 Compose 的 Docker。以下命令从源码构建，默认只供本机访问。Windows 请在 Docker Desktop 中使用 Linux 容器。
+从 [Docker Hub](https://hub.docker.com/r/kcilnk/yochacha) 拉取预构建镜像。主镜像包含媒体工具和内置回源。只有需要进程隔离时才需部署[独立回源镜像](https://hub.docker.com/r/kcilnk/yochacha-origin)。
 
-```sh
-git clone https://github.com/kci-lnk/yochacha.git
-cd yochacha
-```
+在空目录运行以下命令，仅供本机访问。需要 Docker 和 Compose，Windows 请使用 Docker Desktop 的 Linux 容器。
 
 **Linux / macOS**
 
 ```sh
-YOCHACHA_SECURE=0 docker compose up -d --build --wait
+curl -fsSL https://raw.githubusercontent.com/kci-lnk/yochacha/main/compose.release.yaml -o compose.yaml
+printf 'YOCHACHA_VERSION=0.1.0\nYOCHACHA_SECURE=0\n' > .env
+docker compose up -d --wait
 docker compose exec gallery cat /data/setup-token
 ```
 
@@ -61,8 +60,9 @@ docker compose exec gallery cat /data/setup-token
 <summary><strong>Windows PowerShell</strong></summary>
 
 ```powershell
-$env:YOCHACHA_SECURE = "0"
-docker compose up -d --build --wait
+Invoke-WebRequest https://raw.githubusercontent.com/kci-lnk/yochacha/main/compose.release.yaml -OutFile compose.yaml
+@("YOCHACHA_VERSION=0.1.0", "YOCHACHA_SECURE=0") | Set-Content -Encoding ascii .env
+docker compose up -d --wait
 docker compose exec gallery cat /data/setup-token
 ```
 
@@ -84,7 +84,7 @@ docker compose exec gallery cat /data/setup-token
 | Linux、macOS | amd64 / arm64 原生包 | 内置精简版 FFmpeg 和 FFprobe |
 | 飞牛 fnOS | amd64 / arm64 的 Docker 型 FPK | 需 Docker 服务和对应版本镜像 |
 
-首次使用推荐上方的源码构建方式。预构建制品以 [Releases](https://github.com/kci-lnk/yochacha/releases) 中已发布的版本为准。查看[安装步骤、数据目录与升级说明](deploy/install.md)。
+首次使用推荐上方的 Docker Hub 镜像。预构建制品以 [Releases](https://github.com/kci-lnk/yochacha/releases) 中已发布的版本为准。查看[安装步骤、数据目录与升级说明](deploy/install.md)。
 
 ## 常用操作
 

@@ -51,8 +51,38 @@ jobs:
           printf '%s' "${DOCKERHUB_TOKEN:?}" | docker login docker.io -u kcilnk --password-stdin
       - name: Copy both platforms and verify Docker Hub digests
         run: bash scripts/publish-dockerhub.sh
+      - name: Update Docker Hub repository descriptions
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == "$TAG" ]]; then
+            python3 scripts/dockerhub-description.py
+          fi
       - name: Remove registry credentials
         if: always()
         run: |
           docker logout docker.io
           docker logout ghcr.io
+  smoke:
+    needs: publish
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Start the public Docker Hub image without registry credentials
+        env:
+          TAG: ${{ inputs.tag }}
+          YOCHACHA_SECURE: '0'
+        run: |
+          export YOCHACHA_VERSION="${TAG#v}"
+          export COMPOSE_FILE=compose.release.yaml
+          trap 'docker compose down -v' EXIT
+          docker compose up -d --wait --pull always --wait-timeout 120
+          docker compose exec -T gallery test -s /data/setup-token
+          curl -fsS http://127.0.0.1:4380/api/health | jq -e '.status == "ok"'

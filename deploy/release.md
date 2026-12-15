@@ -44,3 +44,11 @@ scripts/pack-fpk.sh "$version" --nosign
 从 main 运行 Release candidate 并开启 draft 时自动签名。普通 CI、外部 PR 和不生成草稿的候选构建不读取签名凭据。已有标签的补包可从 main 运行 Sign fnOS packages，输入 `vX.Y.Z`。工作流仅使用标签中的飞牛模板和许可证，打包及验签脚本来自 main。补包后重新计算发行附件的 SHA256SUMS。独立发布版本镜像可使用 Publish tagged containers，发布前确认版本未占用，避免与草稿流程重复执行。
 
 全部平台验收后，在 main 对同一提交手动运行 Release candidate 并开启 draft。通过环境审核后，工作流生成签名 FPK 和 SHA256SUMS、创建发行草稿并上传版本镜像。失败后检查草稿和镜像，避免覆盖已发布的版本。下载附件并运行 `shasum -a 256 -c SHA256SUMS`。复验签名安装、镜像双架构清单与安装文档。确认全部通过后统一开放源码、镜像和发行版，再从未登录环境验证下载。发布后回滚使用先前版本与升级前备份。
+
+## Docker Hub 自动发布
+
+在仅允许 main 分支的 `release` 环境中保存 `DOCKERHUB_TOKEN`，使用 kcilnk 的读写令牌，禁止删除权限。常规检查和 PR 不需要令牌。
+
+发布 GitHub 正式版后，Sync published release to Docker Hub 会从 main 调度 Publish Docker Hub。工作流检查版本、源码提交、amd64 与 arm64 平台，将 GHCR 版本镜像按摘要复制到 `kcilnk/yochacha` 和 `kcilnk/yochacha-origin`，再匿名核对摘要。仅当前最新正式版更新 `latest`。遇到已有但内容不同的版本会停止。
+
+补发时从 main 运行 `gh workflow run dockerhub.yml -r main -f tag=v0.1.0`，替换为对应的已发布标签。若通过工作流自己的 GITHUB_TOKEN 发布正式版，需在同一流程里显式调用 dockerhub.yml，避免依赖二次事件触发。

@@ -2,7 +2,7 @@
 
 [返回项目首页](../README.md) · [首次设置](usage.md) · [备份与恢复](backup.md)
 
-当前可从源码构建 Docker 镜像。预构建镜像、原生包与 FPK 的安装步骤适用于已有对应制品的用户。可用版本以 [GitHub Releases](https://github.com/kci-lnk/yochacha/releases) 为准。
+首次安装推荐通过 [Docker Hub](https://hub.docker.com/r/kcilnk/yochacha) 部署，参见[快速开始](../README.md#快速开始)。预构建镜像、原生包与 FPK 的安装步骤适用于已有对应制品的用户。可用版本以 [GitHub Releases](https://github.com/kci-lnk/yochacha/releases) 为准。
 
 ## 选择安装方式
 
@@ -13,7 +13,13 @@
 | Linux、macOS | amd64 / arm64 原生包 | 内置精简版 FFmpeg 和 FFprobe |
 | 飞牛 fnOS | amd64 / arm64 的 Docker 型 FPK | 需 Docker 服务和对应版本镜像 |
 
-### Docker 快速启动
+### Docker Hub 镜像
+
+主镜像为 `kcilnk/yochacha`，可选的[独立回源](cdn/README.md)为 `kcilnk/yochacha-origin`。两者均提供 amd64 与 arm64。推荐固定数字版本，例如 `docker pull kcilnk/yochacha:0.1.0`。需要跟随最新正式版时使用 `latest`。
+
+v0.1.0 的原始附件仍指向 GHCR。已有 Compose 用户可以将镜像前缀 `ghcr.io/kci-lnk/` 改为 `kcilnk/`，保留项目名、挂载、端口和环境变量，再执行 `docker compose pull` 与 `docker compose up -d --wait`。同一版本在两个仓库的镜像摘要一致。
+
+### 从源码构建 Docker 镜像
 
 在源码根目录执行。首次构建会下载依赖。下列命令用于本机访问，默认只监听回环地址。
 
