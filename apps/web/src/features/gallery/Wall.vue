@@ -147,7 +147,9 @@ watch(
           :to="(c.grant ? '/shared/' : '/collections/') + c.id"
           >{{ c.title }}</RouterLink
         >
-        <span v-else></span>
+        <span v-else class="truncate" dir="auto" :title="c.filename ?? c.title">
+          {{ c.filename ?? c.title }}
+        </span>
         <button
           v-if="broken.get(c.id) === listImageId(c) && !!listImageId(c)"
           @click="broken.delete(c.id)"

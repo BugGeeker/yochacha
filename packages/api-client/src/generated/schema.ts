@@ -972,6 +972,7 @@ export interface components {
             creatorId?: string | null;
             /** Format: double */
             duration: number | null;
+            filename?: string | null;
             grant: string | null;
             /** Format: int64 */
             height: number | null;
@@ -2300,7 +2301,9 @@ export interface operations {
     };
     deleteCollection: {
         parameters: {
-            query?: never;
+            query?: {
+                deleteExclusiveAtRevision?: number;
+            };
             header: {
                 "X-Yochacha": "1";
             };

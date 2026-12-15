@@ -104,7 +104,7 @@ test("封面选择与移动端回顶、刷新和历史位置", async ({ page }) 
                 nodes[i].getBoundingClientRect().bottom,
             ),
         );
-      expect(gaps).toEqual(Array(29).fill(0));
+      expect(gaps).toEqual(Array(29).fill(width <= 600 ? 4 : 8));
       await expect
         .poll(() =>
           page

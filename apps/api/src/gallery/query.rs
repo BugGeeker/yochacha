@@ -27,7 +27,7 @@ const CARDS:&str="WITH cards AS (
  FROM collection_cards c LEFT JOIN creators p ON p.id=c.creator AND p.owner=c.owner
  WHERE c.owner=?1 AND NOT ?2 AND (?9='' OR c.creator=?9)
 )
-SELECT d.*,m.width,m.height,m.duration,CASE WHEN ?9='' THEN 0 ELSE d.issue END sort_issue,
+SELECT d.*,CASE WHEN d.kind!='collection' THEN m.name END filename,m.width,m.height,m.duration,CASE WHEN ?9='' THEN 0 ELSE d.issue END sort_issue,
  v.id thumbnail,f.x fx,f.y fy,
  (SELECT id FROM variants WHERE asset=d.cover AND purpose='original' AND mime LIKE 'image/%' LIMIT 1) original_image, (SELECT id FROM variants WHERE asset=d.cover AND purpose IN ('display','reading') AND verified=1 ORDER BY purpose LIMIT 1) reading,
  COALESCE((SELECT group_concat(name) FROM tags WHERE owner=?1 AND target=d.id),'') tags

@@ -20,6 +20,8 @@ pub(super) fn focus(r: &SqliteRow) -> Option<[f64; 2]> {
 pub(super) struct Card {
     pub(super) id: String,
     pub(super) kind: Kind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) filename: Option<String>,
     pub(super) title: String,
     #[schema(required)]
     pub(super) author: Option<String>,
@@ -91,6 +93,7 @@ pub(super) fn item(r: &SqliteRow, grant: Option<&str>) -> Card {
     Card {
         id: r.get("id"),
         kind: r.get("kind"),
+        filename: if private { r.get("filename") } else { None },
         title: r.get("title"),
         count: r.get("n"),
         cover: r.get("cover"),

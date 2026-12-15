@@ -1,5 +1,6 @@
 use crate::state::App;
 use utoipa_axum::{router::OpenApiRouter, routes};
+mod dissolve;
 mod membership;
 mod metadata;
 mod shares;
@@ -9,7 +10,7 @@ pub(crate) use metadata::new_collection;
 pub(crate) fn routes() -> OpenApiRouter<App> {
     OpenApiRouter::new()
         .routes(routes!(metadata::create))
-        .routes(routes!(metadata::edit, metadata::remove_collection))
+        .routes(routes!(metadata::edit, dissolve::remove_collection))
         .routes(routes!(metadata::edit_asset))
         .routes(routes!(membership::membership))
         .routes(routes!(membership::order))

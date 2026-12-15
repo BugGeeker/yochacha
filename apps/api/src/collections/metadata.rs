@@ -169,33 +169,6 @@ pub(super) async fn edit_asset(
     ok()
 }
 
-#[utoipa::path(
-    delete,
-    path = "/collections/{id}",
-    operation_id = "deleteCollection",
-    params(("id" = String, Path)),
-    responses((status = 200, body = Success))
-)]
-pub(super) async fn remove_collection(
-    State(app): State<App>,
-    u: User,
-    Path(cid): Path<String>,
-) -> Reply {
-    let mut tx = app.transaction().await?;
-    sqlx::query("DELETE FROM collections WHERE id=? AND owner=? RETURNING id")
-        .bind(&cid)
-        .bind(&u.id)
-        .fetch_one(&mut *tx)
-        .await?;
-    sqlx::query("DELETE FROM tags WHERE owner=? AND target=?")
-        .bind(u.id)
-        .bind(cid)
-        .execute(&mut *tx)
-        .await?;
-    tx.commit().await?;
-    ok()
-}
-
 #[test]
 fn distinguishes_cover_commands() {
     use serde_json::json;

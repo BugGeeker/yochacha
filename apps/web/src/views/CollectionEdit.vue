@@ -373,7 +373,11 @@ watch(panel, async (next) => {
               @auto="pick(null)"
               @preview="preview(currentCover)"
             />
-            <button class="disband inline" @click="panel = 'dissolve'">
+            <button
+              class="disband inline"
+              :disabled="dirty"
+              @click="panel = 'dissolve'"
+            >
               <Trash2 />{{ $t("解散作品集") }}
             </button>
           </fieldset>
@@ -554,7 +558,11 @@ watch(panel, async (next) => {
           {{ $t("上传会直接加入作品集。请先保存当前更改。") }}
         </p>
         <p v-else-if="panel === 'dissolve'">
-          {{ $t("解散后会立即停止共享。作品仍保留在「全部媒体」中。") }}
+          {{
+            $t(
+              "解散后将停止共享。仅属于此作品集的照片和视频将从图库中永久删除，其他作品集中的媒体会保留。此操作无法撤销。",
+            )
+          }}
         </p>
         <p v-else>{{ $t("本页尚未保存的资料、封面和作品变更将丢失。") }}</p>
         <footer class="row">
@@ -579,7 +587,7 @@ watch(panel, async (next) => {
             variant="danger"
             :loading="busy"
             @click="destroy"
-            >{{ $t("确认解散并停止共享") }}</Button
+            >{{ $t("确认解散并删除独有媒体") }}</Button
           >
           <Button
             v-else-if="panel === 'reload'"

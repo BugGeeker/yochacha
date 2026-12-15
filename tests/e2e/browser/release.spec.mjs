@@ -64,7 +64,9 @@ test("初始化语言、站点回退、跨设备账号偏好和管理权限", as
       headers: { "accept-language": "en-US" },
     });
     expect(localized.headers()["content-language"]).toBe("ko-KR");
-    expect((await localized.json()).message).toBe("콘텐츠를 사용할 수 없습니다");
+    expect((await localized.json()).message).toBe(
+      "콘텐츠를 사용할 수 없습니다",
+    );
     await second.goto(s.base);
     await expect(second.locator("html")).toHaveAttribute("lang", "ko-KR");
     await second.locator(".identity").click();
@@ -157,7 +159,7 @@ test("首次登录缩略图自动重试并保留无障碍名称", async ({ page 
       "aria-label",
       /sample/,
     );
-    await expect(page.locator(".tile")).not.toContainText("sample");
+    await expect(page.locator(".tile .row")).toContainText("sample.png");
   } finally {
     await s.close();
   }

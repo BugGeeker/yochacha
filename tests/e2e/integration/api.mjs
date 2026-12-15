@@ -160,6 +160,35 @@ async function run(encrypted) {
           false,
         );
       }
+    await a(path, { title: "Renamed" }, "PATCH");
+    const group = "collections/" + album.id;
+    const exclusive = await importFile(a, src, "exclusive.png", "");
+    const unrelated = await importFile(a, src, "unrelated.png", "");
+    const before = await a(group);
+    assert.equal(before.items[0].filename, "x.png");
+    assert.equal(before.items[0].title, "Renamed");
+    await a(
+      group + "/items",
+      { items: [asset, exclusive], revision: before.revision },
+      "PUT",
+    );
+    const deletion = group + "?deleteExclusiveAtRevision=";
+    await a(deletion + before.revision, undefined, "DELETE", 409);
+    const current = await a(group);
+    assert.equal(current.items.length, 2);
+    await b(deletion + current.revision, undefined, "DELETE", 404);
+    const versions = await a("assets/" + exclusive + "/playback");
+    await a(deletion + current.revision, undefined, "DELETE");
+    await a("assets/" + exclusive + "/playback", undefined, "GET", 404);
+    const files = await readdir(join(service.data, "objects"));
+    for (const version of versions.items)
+      assert(!files.includes(version.id.replaceAll("-", "")));
+    assert.equal((await a("collections/" + dup.id)).items[0].id, asset);
+    const all = (await a("gallery?view=assets")).items;
+    assert.deepEqual(all.map((x) => x.id).sort(), [asset, unrelated].sort());
+    assert.equal(all.find((x) => x.id === asset).filename, "x.png");
+    await a("collections/" + dup.id, undefined, "DELETE");
+    await a(path + "/playback");
     console.log(
       "PASS",
       encrypted ? "encrypted" : "plain",

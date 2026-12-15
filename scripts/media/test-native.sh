@@ -26,4 +26,7 @@ export PATH="$TEST_BIN:$PATH"
 exec "$TEST_ROOT/start.sh"
 START
 chmod +x "$tmp/server"
+if [[ $platform == linux-* ]]; then
+  node tests/e2e/performance/image-memory.mjs "$root/start.sh"
+fi
 TEST_BIN="$tmp/trap" TEST_ROOT="$root" YO_TEST_START="$tmp/server" node tests/e2e/integration/transcode.mjs

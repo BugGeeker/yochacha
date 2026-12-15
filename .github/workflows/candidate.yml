@@ -81,7 +81,6 @@ jobs:
           sudo apt-get install -y ffmpeg
           scripts/media/linux.sh ${{ matrix.arch }}
           docker buildx build --target binaries --output type=local,dest=bin .
-          node tests/e2e/performance/image-memory.mjs bin/yochacha
           scripts/pack-native.sh ${{ matrix.platform }} bin
           version=$(awk -F'"' '/^version = /{print $2;exit}' Cargo.toml)
           docker build --target gallery -t yochacha-gallery:candidate \

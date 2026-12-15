@@ -178,7 +178,11 @@ export function useCollectionEditor(id: string) {
   async function dissolve() {
     let done = false;
     await run(async () => {
-      await deleteCollection({ id });
+      if (!detail.value) return;
+      await deleteCollection({
+        id,
+        query: { deleteExclusiveAtRevision: detail.value.revision },
+      });
       detail.value = undefined;
       done = true;
     });

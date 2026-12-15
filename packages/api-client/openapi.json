@@ -185,6 +185,12 @@
               "null"
             ]
           },
+          "filename": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "grant": {
             "type": [
               "string",
@@ -3790,6 +3796,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "deleteExclusiveAtRevision",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
             }
           },
           {
