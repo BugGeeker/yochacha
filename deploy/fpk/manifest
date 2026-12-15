@@ -1,7 +1,7 @@
 appname = yochacha
 version = VERSION
 display_name = Yochacha 私匣
-desc = 自托管图片与视频收藏库。原生运行，内置媒体处理工具。支持桌面打开和公网访问，公网推荐配置 HTTPS 反向代理。
+desc = Yochacha 私匣是您的私人收藏库。收藏喜欢的画师每一期的作品集，按画师和期号整理图片与视频，随时从上次看到的地方继续欣赏。
 platform = PLATFORM
 source = thirdparty
 maintainer = kci-lnk
