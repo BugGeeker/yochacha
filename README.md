@@ -24,7 +24,7 @@
   <a href="#从源码开发">参与开发</a>
 </p>
 
----
+[![Yochacha 私匣作品集视图，按创作者与期号展示绘画和摄影作品](deploy/images/yochacha-collections.webp)](deploy/images/yochacha-collections.webp)
 
 私匣运行在自己的电脑、服务器或 NAS 上。把「创作者 / 作品集 / 文件」这样的目录拖入浏览器，确认分组后，就能在手机上连续浏览整期作品。每个成员有自己的图库，也可以把某一期只读分享给指定成员。
 
