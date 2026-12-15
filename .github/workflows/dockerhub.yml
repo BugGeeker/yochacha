@@ -51,13 +51,6 @@ jobs:
           printf '%s' "${DOCKERHUB_TOKEN:?}" | docker login docker.io -u kcilnk --password-stdin
       - name: Copy both platforms and verify Docker Hub digests
         run: bash scripts/publish-dockerhub.sh
-      - name: Update Docker Hub repository descriptions
-        env:
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == "$TAG" ]]; then
-            python3 scripts/dockerhub-description.py
-          fi
       - name: Remove registry credentials
         if: always()
         run: |
