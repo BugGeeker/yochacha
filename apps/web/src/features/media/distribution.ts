@@ -13,17 +13,21 @@ if (typeof navigator !== "undefined")
         "加速线路暂时不可用，受影响的分片已切换到主站直连。";
   });
 export const distributed = (path: string) => prefix.value + path;
-export async function worker() {
+export function workerIssue() {
+  if (!window.isSecureContext)
+    return "当前连接无法启动 CDN 解密。局域网访问请使用受信任的 HTTPS，本机调试可用 http://127.0.0.1。";
   if (
-    !window.isSecureContext ||
     !navigator.serviceWorker ||
     !AbortSignal.any ||
     !AbortSignal.timeout ||
     typeof WebAssembly === "undefined"
   )
-    throw Error(
-      "请使用 HTTPS 和支持 Service Worker、WebAssembly 与请求取消的浏览器",
-    );
+    return "请使用 HTTPS 和支持 Service Worker、WebAssembly 与请求取消的浏览器";
+  return "";
+}
+export async function worker() {
+  const issue = workerIssue();
+  if (issue) throw Error(issue);
   await navigator.serviceWorker.register("/media-worker.js", {
     updateViaCache: "none",
   });

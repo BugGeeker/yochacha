@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from "vue";
 import { Button, TextField } from "@yochacha/ui";
 import { cdnSettings, saveCdn, type CdnSettings } from "@yochacha/api-client";
 import { useAction } from "../../shared/useAction";
-import { readyWorker } from "../media/distribution";
+import { readyWorker, workerIssue } from "../media/distribution";
 defineProps<{ encrypted: boolean }>();
 const emit = defineEmits<{ refresh: [] }>();
 const { run, busy, error } = useAction();
@@ -22,6 +22,7 @@ const flags = [
   ["fallback", "网络故障时允许主站直连"],
 ] as const;
 const gallery = location.origin;
+const browserIssue = workerIssue();
 let hideTimer: number | undefined;
 function hideSecrets() {
   clearTimeout(hideTimer);
@@ -136,12 +137,18 @@ const sample = computed(
           )
         }}
       </p>
+      <p v-if="browserIssue" role="status">{{ $t(browserIssue) }}</p>
       <p v-if="!state.available">
         {{
-          $t("请按部署指南启用独立回源容器，检查部署密钥、套接字和允许的域名。")
+          $t(
+            "服务器尚未启用 CDN 回源。请按部署指南配置密钥、套接字和回源服务。",
+          )
         }}
       </p>
       <template v-else>
+        <p v-if="new Set(state.sites).size < 2">
+          {{ $t("请在 YOCHACHA_CDN_SITES 中分别配置加速地址和回源地址。") }}
+        </p>
         <h3>{{ $t("1 · 选择服务与域名") }}</h3>
         <small>{{
           $t(
@@ -348,7 +355,7 @@ const sample = computed(
           >
           <h3>{{ $t("4 · 测试并启用") }}</h3>
           <div class="inline">
-            <Button :disabled="busy || dirty" @click="test">{{
+            <Button :disabled="busy || dirty || !!browserIssue" @click="test">{{
               $t("测试连接")
             }}</Button>
             <Button

@@ -2,7 +2,7 @@ import { server, client, fixture, importFile, password } from "../support/api.mj
 import { setTimeout as sleep } from "node:timers/promises";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
-const s = await server(4499);
+const s = await server(4499, process.env.YO_TEST_START);
 try {
   const r = client(s.base);
   const login = { username: "alpha", password: password() };

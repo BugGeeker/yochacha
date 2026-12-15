@@ -285,3 +285,31 @@ test("移动端个人菜单控件等高，五种语言的设置导航保持单�
     await s.close();
   }
 });
+
+test("加密库分别说明回源未部署和浏览器连接不安全", async ({ page }) => {
+  const s = await server(4532);
+  const login = { username: "owner", password: password() };
+  const headers = { "x-yochacha": "1" };
+  try {
+    await client(s.base)("setup", { ...login, token: s.token, encrypted: true });
+    const post = (path, data) =>
+      page.request.post(s.base + "/api/" + path, { headers, data });
+    await post("sessions", login);
+    const { recovery } = await (await post("vault/setup", login)).json();
+    await post("vault/verify-recovery", { recovery });
+    const open = async () => {
+      await page.goto(s.base + "/settings");
+      await page.locator(".settings-tabs button").last().click();
+      await expect(page.getByText(/服务器尚未启用 CDN 回源/)).toBeVisible();
+    };
+    await open();
+    await expect(page.getByText(/当前连接无法启动 CDN 解密/)).toHaveCount(0);
+    await page.addInitScript(() =>
+      Object.defineProperty(window, "isSecureContext", { value: false }),
+    );
+    await open();
+    await expect(page.getByText(/当前连接无法启动 CDN 解密/)).toBeVisible();
+  } finally {
+    await s.close();
+  }
+});

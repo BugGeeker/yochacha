@@ -28,13 +28,21 @@ jobs:
         with:
           name: web
           path: apps/web/dist
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22.22.3
       - if: runner.os == 'macOS'
         run: |
+          brew install nasm pkgconf meson ninja cmake ffmpeg
+          scripts/media/build.sh ${{ matrix.platform }}
           rustup target add ${{ matrix.target }}
           cargo build --locked --release --bins --target ${{ matrix.target }}
           scripts/pack-native.sh ${{ matrix.platform }} target/${{ matrix.target }}/release
       - if: runner.os == 'Linux'
         run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          scripts/media/linux.sh ${{ matrix.arch }}
           docker buildx build --target binaries --output type=local,dest=bin .
           scripts/pack-native.sh ${{ matrix.platform }} bin
           for service in gallery origin; do
@@ -43,6 +51,9 @@ jobs:
           docker run -d --name smoke -e YOCHACHA_LOCAL_SETUP=1 yochacha-gallery:candidate
           docker exec smoke curl --retry 15 --retry-connrefused -fsS http://127.0.0.1:4380/api/health
           docker rm -f smoke
+      - run: scripts/media/test-native.sh ${{ matrix.platform }}
+      - if: matrix.platform == 'linux-arm64'
+        run: scripts/media/package-sources.sh
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.platform }}
@@ -72,7 +83,10 @@ jobs:
         run: |
           version=$(awk -F'"' '/^version = /{print $2;exit}' Cargo.toml)
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          test "$(find dist -name '*.tar.gz' | wc -l)" -eq 4
+          for platform in linux-arm64 linux-amd64 macos-arm64 macos-amd64; do
+            test -f "dist/yochacha-$version-$platform.tar.gz"
+          done
+          test -f "dist/yochacha-$version-media-sources.tar.gz"
           curl --proto '=https' -fsSL "$FNPACK_URL" -o "$RUNNER_TEMP/fnpack"
           echo "$FNPACK_SHA256  $RUNNER_TEMP/fnpack" | sha256sum -c -
           chmod 700 "$RUNNER_TEMP/fnpack"

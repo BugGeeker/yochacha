@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | Linux、NAS | Docker，amd64 / arm64 | 主镜像自带 |
 | Windows amd64 | Docker Desktop，Linux 容器模式 | 主镜像自带 |
-| Linux、macOS | amd64 / arm64 精简包 | 自行安装 |
+| Linux、macOS | amd64 / arm64 原生包 | 内置精简版 FFmpeg 和 FFprobe |
 | 飞牛 fnOS | amd64 / arm64 的 Docker 型 FPK | 需 Docker 服务和对应版本镜像 |
 
 ### Docker 快速启动
@@ -34,9 +34,12 @@ docker compose exec gallery cat /data/setup-token
 
 远程访问需配置 HTTPS 反向代理并保持 `YOCHACHA_SECURE=1`。数据存在命名卷 `library` 的 `/data`。初始化令牌只在新实例创建时使用，请在可信终端读取，勿上传或分享。
 
-### Linux 与 macOS 精简包
+### Linux 与 macOS 原生包
 
-解压对应架构的 tar.gz，在终端进入目录，确认服务进程的 PATH 中有 `ffmpeg` 和 `ffprobe`。建议使用 FFmpeg 和 FFprobe 7.1 或更新版本。FFprobe 需支持从标准输入加载请求头（`-/headers`）。FFmpeg 需支持 `libsvtav1`、`libx264`、`aac` 和 `png`。运行 `./start.sh`，在另一终端执行 `cat "$HOME/.yochacha/setup-token"`。默认数据目录为 `$HOME/.yochacha`，可通过 `YOCHACHA_DATA` 覆盖。升级时先停止旧进程并沿用数据目录。
+下载对应架构的 `tar.gz`，完整解压并运行 `./start.sh`。启动脚本优先使用随包提供的 `bin/ffmpeg` 和 `bin/ffprobe`，无需另外安装媒体工具。保留 bin 和 web 目录。Linux 版按 Debian 12 环境构建，依赖系统 glibc、libm 和 zlib。macOS 版使用系统库和框架。首次启动后，在另一终端执行 `cat "$HOME/.yochacha/setup-token"`。默认数据目录为 `$HOME/.yochacha`，可通过 `YOCHACHA_DATA` 覆盖。升级时先停止旧进程并沿用数据目录。
+
+精简工具用于画廊的 MP4、MOV、WebM 和 AVIF 处理，支持 AV1、H.264、AAC 转码与 PNG 封面提取。部分容器里的罕见编码可能无法生成预览。各组件的许可和构建参数见 `licenses/media/`，同版本 `media-sources.tar.gz` 提供对应的第三方源码，仅重新编译时需要。源码开发仍需安装完整 FFmpeg 和 FFprobe 7.1 或更新版本，包含 `-/headers`、`libsvtav1`、`libx264`、`aac` 和 `png`。
+
 
 ### 飞牛 fnOS
 

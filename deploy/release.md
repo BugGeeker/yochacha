@@ -1,25 +1,32 @@
 # 统一发布
 
-版本号取自根目录 Cargo.toml。四个精简包、两种 FPK、主镜像与可选的回源镜像使用同一源码提交和版本。Windows 使用 Docker Desktop 的 Linux 容器。
+版本号取自根目录 Cargo.toml。四个内置媒体工具的原生包、一个媒体源码包、两种 FPK、主镜像与可选的回源镜像使用同一源码提交和版本。Windows 使用 Docker Desktop 的 Linux 容器。
 
 ## 本地候选构建
 
-先按 README 安装依赖并完成全部检查。每次打包前重新构建前端。以下示例在 Apple Silicon 上执行，要求 Docker Buildx 能运行两种 Linux 架构。
+先按 README 安装依赖并完成全部检查。每次打包前重新构建前端。以下示例在 Apple Silicon 上执行，要求 Docker Buildx 能运行两种 Linux 架构。macOS 编译还需 Xcode 命令行工具、CMake、Meson、Ninja、NASM 和 pkg-config。宿主机完整 FFmpeg 仅用于生成测试素材和独立验证输出。
 
 ```sh
 pnpm --filter @yochacha/web build
 cargo build --release --locked --bins
+scripts/media/package-sources.sh
+scripts/media/build.sh macos-arm64
 scripts/pack-native.sh macos-arm64
+scripts/media/test-native.sh macos-arm64
 rustup target add x86_64-apple-darwin
 cargo build --release --locked --bins --target x86_64-apple-darwin
+scripts/media/build.sh macos-amd64
 scripts/pack-native.sh macos-amd64 target/x86_64-apple-darwin/release
 docker buildx build --target binaries --platform linux/amd64,linux/arm64 --output type=local,dest=target/linux .
 for arch in amd64 arm64; do
+  scripts/media/linux.sh "$arch"
   scripts/pack-native.sh linux-$arch target/linux/linux_$arch
 done
 version=$(awk -F'"' '/^version = /{print $2;exit}' Cargo.toml)
 scripts/pack-fpk.sh "$version" --nosign
 ```
+
+媒体工具从 `scripts/media/sources.lock` 指定的源码构建，逐一校验 SHA-256。x264、SVT-AV1 和 dav1d 静态链接到 FFmpeg 和 FFprobe。每个原生包随附组件许可证。发布时同时上传同版本的 `media-sources.tar.gz`。可将其解压目录作为 `YO_MEDIA_SOURCES` 重用，避免重复下载。修改版本或编译选项后重新构建全部平台的工具并验证。CI 在目标平台运行 `scripts/media/test-native.sh <平台>`，用故意失败的系统工具替身验证启动脚本的路径优先级，并测试加密导入与转码。
 
 无签名 FPK 仅供调试。安装前将候选主镜像预载到飞牛主机，镜像标签须与包内 Compose 完全一致。正式包使用已配置开发者证书的 fnpack，或将私钥和证书的绝对路径作为第二、第三个参数。请勿将密钥放入工作区。文件输出到 dist。
 

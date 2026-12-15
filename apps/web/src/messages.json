@@ -1,4 +1,22 @@
 {
+  "当前连接无法启动 CDN 解密。局域网访问请使用受信任的 HTTPS，本机调试可用 http://127.0.0.1。": [
+    "目前連線無法啟動 CDN 解密。區域網路存取請使用受信任的 HTTPS，本機偵錯可用 http://127.0.0.1。",
+    "CDN decryption is unavailable on this connection. Use trusted HTTPS over the LAN or http://127.0.0.1 on the server itself.",
+    "この接続では CDN の復号を開始できません。LAN では信頼された HTTPS、サーバー上では http://127.0.0.1 を使用してください。",
+    "이 연결에서는 CDN 복호화를 시작할 수 없습니다. LAN에서는 신뢰할 수 있는 HTTPS를, 서버 자체에서는 http://127.0.0.1을 사용하세요."
+  ],
+  "服务器尚未启用 CDN 回源。请按部署指南配置密钥、套接字和回源服务。": [
+    "伺服器尚未啟用 CDN 回源。請依部署指南設定金鑰、通訊端與回源服務。",
+    "The CDN origin is not enabled on this server. Follow the deployment guide to configure the key, socket and origin service.",
+    "サーバーで CDN オリジンが有効になっていません。導入ガイドに従って鍵、ソケット、オリジンサービスを設定してください。",
+    "서버에서 CDN 원본 서비스가 활성화되지 않았습니다. 배포 가이드에 따라 키, 소켓 및 원본 서비스를 설정하세요."
+  ],
+  "请在 YOCHACHA_CDN_SITES 中分别配置加速地址和回源地址。": [
+    "請在 YOCHACHA_CDN_SITES 中分別設定加速位址和回源位址。",
+    "Set distinct edge and origin URLs in YOCHACHA_CDN_SITES.",
+    "YOCHACHA_CDN_SITES に異なるエッジとオリジンの URL を指定してください。",
+    "YOCHACHA_CDN_SITES에 서로 다른 엣지 주소와 원본 주소를 설정하세요."
+  ],
   "第": ["第", "No.", "第", "제"],
   "期": ["期", "issue", "号", "호"],
   "项": ["項", "items", "件", "개"],

@@ -12,6 +12,14 @@ root="$temp/$name"
 mkdir -p "$root/licenses"
 bin=${2:-target/release}
 cp "$bin/yochacha" "$bin/yo-origin" "$root/"
+media="target/media/$target"
+mkdir -p "$root/bin"
+for tool in ffmpeg ffprobe; do
+  test -x "$media/bin/$tool" || { echo "Missing $media/bin/$tool (see deploy/release.md)" >&2; exit 1; }
+  cp "$media/bin/$tool" "$root/bin/"
+done
+cmp scripts/media/sources.lock "$media/licenses/sources.lock"
+cp -R "$media/licenses" "$root/licenses/media"
 cp LICENSE README.md compose.release.yaml "$root/"
 mkdir -p "$root/deploy/cdn"
 cp deploy/*.md "$root/deploy/"
@@ -23,6 +31,10 @@ cat > "$root/start.sh" <<'START'
 #!/bin/sh
 set -eu
 base=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+for tool in ffmpeg ffprobe; do
+  test -x "$base/bin/$tool" || { echo "Missing $base/bin/$tool" >&2; exit 1; }
+done
+export PATH="$base/bin:$PATH"
 export YOCHACHA_WEB="$base/web"
 export YOCHACHA_DATA="${YOCHACHA_DATA:-$HOME/.yochacha}"
 umask 077
