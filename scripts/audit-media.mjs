@@ -7,7 +7,7 @@ const db = new DatabaseSync(path, { readOnly: true });
 try {
   db.exec("PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; BEGIN");
   const { user_version: schema } = db.prepare("PRAGMA user_version").get();
-  if (schema < 4 || schema > 7) throw Error("仅支持数据库 v4 至 v7");
+  if (schema < 4 || schema > 8) throw Error("仅支持数据库 v4 至 v8");
   const inventory = db
     .prepare(
       "SELECT purpose,count(*) objects,sum(size) bytes FROM variants GROUP BY purpose ORDER BY purpose",
@@ -25,7 +25,7 @@ try {
     "utf8",
   );
   const candidates =
-    schema === 7
+    schema >= 7
       ? "SELECT asset,selected FROM legacy_media"
       : sql.split("INSERT INTO legacy_media(asset,selected)")[1].split(";")[0];
   const estimate = db
@@ -37,7 +37,7 @@ try {
     )
     .get();
   const failed =
-    schema === 7
+    schema >= 7
       ? db
           .prepare("SELECT asset FROM legacy_media WHERE failed=1")
           .all()

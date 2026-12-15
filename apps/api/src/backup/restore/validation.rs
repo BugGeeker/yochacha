@@ -146,3 +146,21 @@ async fn archive_must_match_declared_schema() {
         .unwrap();
     assert!(check_schema(&pool, 4).await.is_err());
 }
+
+#[tokio::test]
+async fn v7_backup_can_upgrade_and_matches_a_fresh_library() {
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    migrate_to(&mut tx, 7).await.unwrap();
+    tx.commit().await.unwrap();
+    check_schema(&pool, 7).await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    migrate(&mut tx).await.unwrap();
+    tx.commit().await.unwrap();
+    check_schema(&pool, SCHEMA).await.unwrap();
+    assert!(check_schema(&pool, 7).await.is_err());
+}

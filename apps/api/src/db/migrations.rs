@@ -2,17 +2,11 @@ use crate::state::Tx;
 #[cfg(test)]
 use sqlx::{Row, SqlitePool};
 
-pub(crate) const SCHEMA: i64 = 7;
+pub(crate) const SCHEMA: i64 = 8;
 pub(crate) async fn migrate(
     tx: &mut Tx<'_>,
 ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    migrate_to(tx, SCHEMA).await?;
-    // Derived indexes only. Existing v7 libraries can add these without a data migration.
-    sqlx::raw_sql("CREATE INDEX IF NOT EXISTS active_jobs ON jobs(asset,state,progress) WHERE state!='done';
-       CREATE INDEX IF NOT EXISTS open_imports ON imports(owner,created DESC,id) WHERE state='open';
-       CREATE INDEX IF NOT EXISTS unfinished_covers ON cover_analysis(thumb,phase) WHERE phase!='ready';")
-        .execute(&mut **tx).await?;
-    Ok(())
+    migrate_to(tx, SCHEMA).await
 }
 
 pub(crate) async fn migrate_to(
@@ -30,6 +24,7 @@ pub(crate) async fn migrate_to(
         include_str!("../../migrations/005_smart_covers.sql"),
         include_str!("../../migrations/006_locales.sql"),
         include_str!("../../migrations/007_single_file.sql"),
+        include_str!("../../migrations/008_task_indexes.sql"),
     ];
     if !(0..=SCHEMA).contains(&target) || !(0..=target).contains(&version) {
         return Err("数据库版本较新".into());
