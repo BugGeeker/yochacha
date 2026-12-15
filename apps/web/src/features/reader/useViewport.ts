@@ -7,6 +7,7 @@ import {
   nextTick,
 } from "vue";
 import type { Card } from "@yochacha/api-client";
+import { skinTone } from "../../skinTone";
 export function useViewport(
   props: Readonly<{ items: Card[]; album?: Card; more: boolean }>,
   load: () => void,
@@ -27,6 +28,8 @@ export function useViewport(
         for (const e of entries) {
           const { reading: id, kind } = (e.target as HTMLElement).dataset;
           if (!id || tracked.get(id) !== e.target) continue;
+          if (set === visible && kind === "image" && skinTone.value === "off")
+            continue;
           if (e.isIntersecting) set.add(id);
           else set.delete(id);
           if (set === near && e.isIntersecting && kind === "video") {
@@ -70,6 +73,19 @@ export function useViewport(
   const layout = new ResizeObserver(progress);
   const tracked = new Map<string, Element>();
   watch(
+    () => skinTone.value !== "off",
+    (enabled) => {
+      for (const [id, node] of tracked) {
+        if (node.getAttribute("data-kind") !== "image") continue;
+        if (enabled) viewport.observe(node);
+        else {
+          viewport.unobserve(node);
+          visible.delete(id);
+        }
+      }
+    },
+  );
+  watch(
     () => props.items,
     async (items) => {
       await nextTick();
@@ -90,7 +106,7 @@ export function useViewport(
         if (!el || tracked.has(id)) return;
         tracked.set(id, el);
         preload.observe(el);
-        if (kind === "video") viewport.observe(el);
+        if (kind === "video" || skinTone.value !== "off") viewport.observe(el);
       });
       progress();
     },

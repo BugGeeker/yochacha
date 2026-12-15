@@ -79,6 +79,7 @@ export class ReadingImages {
     current.users++;
     let released = false;
     return {
+      blob: current.pending,
       ready: current.pending.then((blob) => {
         if (released || current.controller.signal.aborted) return;
         current.bytes = blob.size;

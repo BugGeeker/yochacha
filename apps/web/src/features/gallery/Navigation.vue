@@ -1,8 +1,19 @@
 <script setup lang="ts">
+import {
+  skinTone,
+  skinTones,
+  chooseSkinTone,
+  skinToneError,
+  type SkinTone,
+} from "../../skinTone";
 import CompactSelect from "../../shared/CompactSelect.vue";
 import { locale, languages, saveLocale } from "../../locale";
 const expanded = ref(false),
   failure = ref("");
+function selectSkinTone(event: Event) {
+  const select = event.target as HTMLSelectElement;
+  void chooseSkinTone(select.value as SkinTone);
+}
 async function selectLanguage(event: Event) {
   const input = event.target as HTMLSelectElement;
   try {
@@ -115,6 +126,21 @@ const visibleLinks = computed(() =>
             </select></CompactSelect
           ></label
         >
+        <label class="row preference skin-tone">
+          {{ $t("肤色优化") }}
+          <CompactSelect :text="$t(skinTones[skinTone])">
+            <select
+              :aria-label="$t('肤色优化')"
+              :value="skinTone"
+              @change="selectSkinTone"
+            >
+              <option v-for="(name, key) in skinTones" :key="key" :value="key">
+                {{ $t(name) }}
+              </option>
+            </select>
+          </CompactSelect>
+        </label>
+        <small v-if="skinToneError" role="alert">{{ $t("保存失败") }}</small>
         <small v-if="failure" role="alert">{{ $t(failure) }}</small>
         <button
           @click="

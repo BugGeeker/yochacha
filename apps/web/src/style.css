@@ -4,6 +4,7 @@
 @import "./features/viewer/viewer.css";
 @import "./features/gallery/responsive.css";
 @import "./features/reader/reader.css";
+@import "./features/media/skinTone.css";
 @media (max-width: 870px) and (prefers-reduced-motion: no-preference) {
   .modal,
   .viewer[open],

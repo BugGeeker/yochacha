@@ -1,3 +1,4 @@
+import { applySkinTone, toneVersion } from "../../skinTone";
 import {
   prepare,
   useDistribution,
@@ -34,6 +35,7 @@ export function useSession() {
   const unsubscribe = onExpired(end);
   async function refresh() {
     const ticket = ++seq;
+    const toneTicket = toneVersion();
     try {
       // Only retry transport failures on the read-only status request.
       // A newer refresh or logout invalidates both retries and late failures.
@@ -57,6 +59,7 @@ export function useSession() {
       if (next.maintenance) maintenance();
       if (next.user || next.setup) renamed.value = false;
       applyStatus(next);
+      applySkinTone(next, toneTicket);
       status.value = next;
       failure.value = "";
       if (!next.user) masked.value = false;
@@ -74,6 +77,7 @@ export function useSession() {
     void router.replace("/");
     seq++;
     useDistribution("");
+    applySkinTone();
     status.value = undefined;
     masked.value = false;
     void refresh();

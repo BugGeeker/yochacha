@@ -8,6 +8,8 @@ import { message } from "../../shared/format";
 import { type Variant, type Card } from "@yochacha/api-client";
 import { ChevronLeft, ChevronRight, X, Button, RefreshCw } from "@yochacha/ui";
 import { useViewerSwipe } from "./useViewerSwipe";
+import { skinTone } from "../../skinTone";
+import { vToneVideo } from "../media/toneVideo";
 import ReadingImage from "../media/ReadingImage.vue";
 const downloadError = ref(false);
 function preview(item: Card, position: number) {
@@ -48,6 +50,7 @@ async function download() {
   }
 }
 let previousOverflow = "";
+const videoReady = ref(false);
 const loaded = ref(false),
   settled = ref(false),
   revision = ref(0);
@@ -142,6 +145,7 @@ watch(
     downloadError.value = false;
     settled.value = false;
 
+    videoReady.value = false;
     loaded.value = false;
     stop();
     error.value = "";
@@ -217,9 +221,10 @@ onBeforeUnmount(() => {
         >
           <ReadingImage
             v-if="posterId"
+            :tone="position === 0 && !settled && !videoReady ? skinTone : 'off'"
             :hidden="
               position === 0 &&
-              (settled || (!!src && !error && item.kind === 'video'))
+              (settled || (videoReady && !error && item.kind === 'video'))
             "
             class="viewer-preview"
             :style="
@@ -243,6 +248,14 @@ onBeforeUnmount(() => {
             v-else-if="src && card?.kind === 'video'"
             :key="src"
             ref="video"
+            v-tone-video="skinTone"
+            :class="{
+              'awaiting-video':
+                !videoReady && poster && !error && skinTone !== 'off',
+            }"
+            @pointerdown="videoReady = true"
+            @focus="videoReady = true"
+            @loadeddata="videoReady = true"
             :poster="poster || undefined"
             controls
             playsinline
@@ -256,6 +269,8 @@ onBeforeUnmount(() => {
             v-else-if="src"
             :key="src"
             :src="src"
+            :tone="skinTone"
+            :original-format="current?.mime"
             :direct="streamMain(current)"
             :alt="card?.title"
             draggable="false"

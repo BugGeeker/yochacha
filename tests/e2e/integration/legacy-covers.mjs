@@ -67,7 +67,7 @@ for (const encrypted of [false, true]) {
     const expected = versions();
     assert.equal(expected.split("\n").length, 2);
     await s.restart();
-    assert.equal(sql("pragma user_version"), "10");
+    assert.equal(sql("pragma user_version"), "11");
     await sleep(600);
     assert.equal(
       sql("select count(*) from cover_analysis where phase='scan'"),

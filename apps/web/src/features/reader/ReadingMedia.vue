@@ -11,6 +11,8 @@ import {
 } from "@yochacha/ui";
 import { videoDuration, videoName } from "../media/videoCaption";
 import { listImageId } from "../media/listImages";
+import { skinTone } from "../../skinTone";
+import { vToneVideo } from "../media/toneVideo";
 import ReadingImage from "../media/ReadingImage.vue";
 import { useMediaVariants } from "../media/useMediaVariants";
 const { loadVariants, forget } = useMediaVariants();
@@ -19,6 +21,7 @@ const props = defineProps<{
   time: number;
   paused: boolean;
   near: boolean;
+  visible: boolean;
 }>();
 const emit = defineEmits<{ remember: [number]; open: []; size: [string] }>();
 const main = ref<Variant>(),
@@ -218,6 +221,7 @@ onBeforeUnmount(releaseVideo);
       v-if="src && !error"
       :key="src"
       ref="video"
+      v-tone-video="visible && !showPoster ? skinTone : 'off'"
       :class="{ 'cover-frame': !poster && !controls }"
       playsinline
       :controls="controls"
@@ -233,6 +237,7 @@ onBeforeUnmount(releaseVideo);
     />
     <ReadingImage
       v-if="poster"
+      :tone="visible && showPoster ? skinTone : 'off'"
       class="video-poster cover-frame"
       :src="poster"
       alt=""
@@ -268,6 +273,8 @@ onBeforeUnmount(releaseVideo);
     <ReadingImage
       :key="src"
       :src="src"
+      :tone="visible ? skinTone : 'off'"
+      :original-format="main?.mime ?? card.filename ?? card.title"
       :direct="streamMain(main)"
       :retries="attempt ? 0 : 3"
       :alt="card.title"

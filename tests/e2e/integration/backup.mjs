@@ -79,6 +79,11 @@ for (const encrypted of [false, true]) {
     await guest("sessions", member);
     if (encrypted)
       await guest("vault/verify-recovery", await guest("vault/setup", member));
+    assert.equal((await a("status")).skinTone, "off");
+    assert.equal((await guest("status")).skinTone, "off");
+    await guest("me/skin-tone", { skinTone: "natural" }, "PATCH");
+    await a("me/skin-tone", { skinTone: "sakura" }, "PATCH");
+    assert.equal((await guest("status")).skinTone, "natural");
     const grant = await a("collections/" + album.id + "/shares", {
       username: member.username,
     });
@@ -215,7 +220,7 @@ for (const encrypted of [false, true]) {
       token,
     );
     const plan = await b(preview, source, "POST", 200, token);
-    assert.equal(plan.manifest.schema, 10);
+    assert.equal(plan.manifest.schema, 11);
     assert.equal(plan.manifest.assets, 2);
     await b(
       "admin/restores/" + plan.id + "/start",
@@ -228,6 +233,7 @@ for (const encrypted of [false, true]) {
     await target.restart();
     const receiver = client(target.base);
     await receiver("sessions", member);
+    assert.equal((await receiver("status")).skinTone, "natural");
     await receiver(downloads + "/" + ticket.id, undefined, "GET", 404);
     await guest(downloads + "/" + ticket.id);
     const shared = await receiver(cpath + "?grant=" + grant.id);
@@ -264,6 +270,7 @@ for (const encrypted of [false, true]) {
     );
     await receiver("admin/backups", undefined, "GET", 403);
     await b("sessions", login);
+    assert.equal((await b("status")).skinTone, "sakura");
     const restoredAlbum = await b(cpath);
     assert.equal(restoredAlbum.orderMode, "manual");
     assert.equal(restoredAlbum.cover, asset);

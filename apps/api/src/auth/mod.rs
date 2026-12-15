@@ -25,6 +25,7 @@ pub(crate) fn routes() -> OpenApiRouter<App> {
     OpenApiRouter::new()
         .routes(routes!(status::status))
         .routes(routes!(status::language))
+        .routes(routes!(status::skin_tone))
         .routes(routes!(setup::setup))
         .routes(routes!(session::login))
         .routes(routes!(session::logout))

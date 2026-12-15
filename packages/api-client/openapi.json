@@ -1975,6 +1975,27 @@
         ],
         "type": "object"
       },
+      "SkinTone": {
+        "enum": [
+          "off",
+          "natural",
+          "peach",
+          "sakura"
+        ],
+        "type": "string"
+      },
+      "SkinTonePreference": {
+        "additionalProperties": false,
+        "properties": {
+          "skinTone": {
+            "$ref": "#/components/schemas/SkinTone"
+          }
+        },
+        "required": [
+          "skinTone"
+        ],
+        "type": "object"
+      },
       "Start": {
         "properties": {
           "admin": {
@@ -2101,6 +2122,9 @@
               "string",
               "null"
             ]
+          },
+          "skinTone": {
+            "$ref": "#/components/schemas/SkinTone"
           },
           "user": {
             "oneOf": [
@@ -6786,6 +6810,70 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/Recovery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "tags": [
+          "账号与会话"
+        ]
+      }
+    },
+    "/api/me/skin-tone": {
+      "patch": {
+        "operationId": "setSkinTone",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Yochacha",
+            "required": true,
+            "schema": {
+              "enum": [
+                "1"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkinTonePreference"
               }
             }
           },

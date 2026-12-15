@@ -25,6 +25,7 @@ const publicFeatures = new Set([
   "media/listImages.ts",
   "media/useRetainedImages.ts",
   "media/ReadingImage.vue",
+  "media/toneVideo.ts",
   "media/useReadingImage.ts",
   "media/useMediaVariants.ts",
 ]);

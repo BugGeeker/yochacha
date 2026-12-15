@@ -851,6 +851,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/skin-tone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["setSkinTone"];
+        trace?: never;
+    };
     "/api/me/username": {
         parameters: {
             query?: never;
@@ -1520,6 +1536,11 @@ export interface components {
         Shares: {
             items: components["schemas"]["Share"][];
         };
+        /** @enum {string} */
+        SkinTone: "off" | "natural" | "peach" | "sakura";
+        SkinTonePreference: {
+            skinTone: components["schemas"]["SkinTone"];
+        };
         Start: {
             admin: string;
             adminPassword: string;
@@ -1546,6 +1567,7 @@ export interface components {
             restore?: components["schemas"]["Task"] | null;
             setup: boolean;
             siteLocale?: string | null;
+            skinTone?: components["schemas"]["SkinTone"];
             user: components["schemas"]["Account"] | null;
             version?: string;
             videoPosition?: components["schemas"]["VideoPosition"];
@@ -3699,6 +3721,38 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Recovery"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    setSkinTone: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Yochacha": "1";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkinTonePreference"];
             };
         };
         responses: {

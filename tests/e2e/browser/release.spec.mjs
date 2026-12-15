@@ -70,7 +70,9 @@ test("初始化语言、站点回退、跨设备账号偏好和管理权限", as
     await second.goto(s.base);
     await expect(second.locator("html")).toHaveAttribute("lang", "ko-KR");
     await second.locator(".identity").click();
-    await second.locator(".profile select").selectOption("zh-CN");
+    await second
+      .locator(".profile .preference:not(.skin-tone) select")
+      .selectOption("zh-CN");
     await expect.poll(async () => (await a("status")).locale).toBe("zh-CN");
     await second.reload();
     await expect(
@@ -257,9 +259,10 @@ test("移动端个人菜单控件等高，五种语言的设置导航保持单�
     const profile = page.locator(".profile");
     await expect(profile).toBeVisible();
     await expect(profile.locator(".quality-field")).toHaveCount(0);
-    expect(
-      (await profile.locator("select").boundingBox()).height,
-    ).toBeGreaterThanOrEqual(44);
+    await expect(profile.locator("select")).toHaveCount(2);
+    for (const control of await profile.locator("select").all()) {
+      expect((await control.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    }
     for (const locale of ["zh-TW", "en-US", "ja-JP", "ko-KR", "zh-CN"]) {
       await page.request.patch(s.base + "/api/me/language", {
         headers: { "x-yochacha": "1" },

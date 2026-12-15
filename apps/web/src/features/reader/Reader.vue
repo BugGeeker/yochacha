@@ -64,6 +64,7 @@ const { idle, remember } = useRetainedImages(
           "
           :key="item.grant ?? item.id"
           :near="near.has(item.id)"
+          :visible="!covered && visible.has(item.id)"
           :card="item"
           :time="times.get(item.id) ?? 0"
           @remember="times.set(item.id, $event)"

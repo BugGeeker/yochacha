@@ -236,6 +236,11 @@ async fn historical_schemas_upgrade_to_a_fresh_library_layout() {
             migrate(&mut tx).await.unwrap();
             tx.commit().await.unwrap();
             check_schema(&pool, SCHEMA).await.unwrap();
+            let tone = sqlx::query_scalar::<_, String>("SELECT skin_tone FROM users WHERE id='u'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(tone, "off", "v{version}");
             let group = sqlx::query_scalar::<_, String>(
                 "SELECT a.grouping FROM assets a JOIN imports i ON i.id=a.batch
                  JOIN users u ON i.owner=u.id WHERE u.username='owner' AND i.state='open'",

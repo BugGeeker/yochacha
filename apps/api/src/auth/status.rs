@@ -40,6 +40,37 @@ enum VideoPosition {
     Last,
 }
 
+#[derive(utoipa::ToSchema, serde::Serialize, serde::Deserialize, sqlx::Type)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(type_name = "TEXT", rename_all = "lowercase")]
+enum SkinTone {
+    Off,
+    Natural,
+    Peach,
+    Sakura,
+}
+
+#[derive(utoipa::ToSchema, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct SkinTonePreference {
+    skin_tone: SkinTone,
+}
+
+#[utoipa::path(patch,path="/me/skin-tone",operation_id="setSkinTone",request_body=SkinTonePreference,responses((status=200,body=crate::http::error::Success)))]
+pub(super) async fn skin_tone(
+    State(app): State<App>,
+    u: super::User,
+    Json(req): Json<SkinTonePreference>,
+) -> crate::http::error::Reply {
+    u.check()?;
+    sqlx::query("UPDATE users SET skin_tone=? WHERE id=?")
+        .bind(req.skin_tone)
+        .bind(&u.id)
+        .execute(&app.db)
+        .await?;
+    crate::http::error::ok()
+}
+
 #[derive(utoipa::ToSchema, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 #[derive(Default)]
@@ -61,6 +92,9 @@ pub(crate) struct Status {
     setup: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     site_locale: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    skin_tone: Option<SkinTone>,
     #[serde(skip_serializing_if = "Option::is_none")]
     locale: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -115,12 +149,11 @@ pub(super) async fn status(State(app): State<App>, h: HeaderMap) -> Result<Json<
         }));
     };
     let current = lookup(&app, &h).await;
-    let locale = if let Some(u) = current.as_ref() {
-        sqlx::query_scalar::<_, Option<String>>("SELECT locale FROM users WHERE id=?")
+    let preferences = if let Some(u) = current.as_ref() {
+        sqlx::query("SELECT locale, skin_tone FROM users WHERE id=?")
             .bind(&u.id)
             .fetch_optional(&app.db)
             .await?
-            .flatten()
     } else {
         None
     };
@@ -137,7 +170,8 @@ pub(super) async fn status(State(app): State<App>, h: HeaderMap) -> Result<Json<
         parallelism: admin.then(|| app.resources.cores),
         version: current.as_ref().map(|_| env!("CARGO_PKG_VERSION")),
         processing,
-        locale,
+        locale: preferences.as_ref().and_then(|p| p.get("locale")),
+        skin_tone: preferences.filter(|_| member).map(|p| p.get("skin_tone")),
         site_locale: Some(row.get("locale")),
         cdn_revision: ready.and_then(|_| app.cdn.worker_revision()),
         cdn: (member && app.cdn.enabled() && row.get::<bool, _>("encrypted"))

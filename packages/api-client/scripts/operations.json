@@ -10,6 +10,7 @@
   ["DELETE", "/api/admin/users/{id}", "deleteMember"],
   ["PATCH", "/api/admin/settings", "updateSettings"],
   ["POST", "/api/me/password", "changePassword"],
+  ["PATCH", "/api/me/skin-tone", "setSkinTone"],
   ["PATCH", "/api/me/username", "renameUser"],
   ["POST", "/api/me/security", "updateSecurity"],
   ["POST", "/api/me/security/confirm", "confirmSecurity"],

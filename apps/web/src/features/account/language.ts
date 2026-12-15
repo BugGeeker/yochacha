@@ -1,1 +1,1 @@
-export { setLanguage } from "@yochacha/api-client";
+export { setLanguage, setSkinTone } from "@yochacha/api-client";

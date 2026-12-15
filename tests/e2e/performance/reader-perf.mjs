@@ -52,12 +52,14 @@ try {
   }
   const a = client(service.base),
     login = { username: "test", password: password() };
-  await a("setup", { locale: "en-US", ...login, encrypted: false });
+  await a("setup", { locale: "zh-CN", ...login, encrypted: false });
   await a("sessions", login);
+  await a("me/skin-tone", { skinTone: "peach" }, "PATCH");
   const { id } = await a("collections", { title: "临时画廊" });
   const path = "/collections/" + id,
     detail = await a("collections/" + id);
   const page = await browser.newPage({
+    locale: "zh-CN",
     viewport: { width: 390, height: 844 },
     hasTouch: true,
     isMobile: true,
@@ -113,7 +115,12 @@ try {
   });
   await page.route("**/api" + path, (r) => {
     details++;
-    return r.fulfill({ json: { ...detail, items } });
+    return r.fulfill({
+      json: {
+        ...detail,
+        items,
+      },
+    });
   });
   const seen = new Set(),
     posters = new Set();
@@ -122,48 +129,30 @@ try {
   let count = 0,
     maxImages = 0;
   await page.route("**/api/assets/**", (r) => {
-    const url = r.request().url();
+    const url = new URL(r.request().url()).pathname;
     const index = items.findIndex((i) => url.includes(i.id));
-    if (items[index]?.kind === "video") {
-      if (url.endsWith("/playback")) {
-        playback++;
-        return r.fulfill({
-          json: {
-            items: [
-              {
-                id: items[index].stream,
-                purpose: "main",
-                mime: "video/mp4",
-                size: 65536,
-              },
-            ],
-          },
-        });
-      }
-      if (!url.endsWith(items[index].thumbnail)) {
+    const item = items[index];
+    if (url.endsWith("/playback")) {
+      playback++;
+      const video = item.kind === "video";
+      return r.fulfill({
+        json: {
+          id: video ? item.stream : item.mainImage,
+          purpose: "main",
+          mime: video ? "video/mp4" : "image/png",
+          size: video ? 65536 : image.length,
+        },
+      });
+    }
+    if (item.kind === "video") {
+      if (!url.endsWith(item.thumbnail)) {
         streamRequests++;
         return r.abort();
       }
       posters.add(index);
       posterRequests++;
-    }
-    if (url.endsWith("/playback")) {
-      playback++;
-      return r.fulfill({
-        json: {
-          items: [
-            {
-              id: items[index].mainImage,
-              purpose: "main",
-              mime: "image/png",
-              size: image.length,
-            },
-          ],
-        },
-      });
-    }
-    if (url.endsWith(items[index].mainImage)) {
-      seen.add(index);
+    } else if (url.endsWith(item.mainImage)) {
+      seen.add(r.request().url());
       count++;
     }
     return r.fulfill({
@@ -195,11 +184,18 @@ try {
     );
     return {
       nodes: dom,
+      toneLayers: await page.locator(".reader .tone-image").count(),
       heap: stats.JSHeapUsedSize,
       scriptMs: Math.round(stats.ScriptDuration * 1000),
       layoutMs: Math.round(stats.LayoutDuration * 1000),
     };
   };
+  if (
+    await page.evaluate(
+      () => !!document.createElement("canvas").getContext("webgl"),
+    )
+  )
+    await page.locator(".reader .tone-image").first().waitFor();
   const before = await measure();
   const reading = await assets();
   const visit = async (i) => {
@@ -255,18 +251,22 @@ try {
     for (let i = 0; i < 500; i += 25) await visit(i);
     const active = await page.evaluate(() => window.activeImages());
     assert.ok(active <= maxMounted);
-    samples.push({ active, ...(await measure()) });
+    const metrics = await measure();
+    assert.ok(metrics.toneLayers <= 5);
+    samples.push({ active, ...metrics });
   }
   console.log(JSON.stringify({ samples }));
   // 首次打开异步导入面板时仍能接收 drop 事件中的文件，不提交导入。
-  await page.locator(".studio").evaluate((el) => {
+  await page.locator(".studio").evaluate((el, png) => {
     const dataTransfer = new DataTransfer();
-    dataTransfer.items.add(new File([""], "test.png", { type: "image/png" }));
+    dataTransfer.items.add(new File([png], "test.png", { type: "image/png" }));
     el.dispatchEvent(
       new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true }),
     );
-  });
-  await page.getByText(/独立文件.*1 项/).waitFor({ timeout: 5000 });
+  }, new Uint8Array(image));
+  await page
+    .getByRole("button", { name: "导入 1 项", exact: true })
+    .waitFor({ timeout: 5000 });
   await page.keyboard.press("Shift+Escape");
   await page.getByText("画廊已隐藏").waitFor();
   assert.equal(await page.evaluate(() => window.activeImages()), 0);

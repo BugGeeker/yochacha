@@ -47,6 +47,7 @@ test("灯箱跟手预览、松手翻页、边界回弹与缩放互斥", async ({
       login = { username: "viewer", password: password() };
     await a("setup", { locale: "en-US", ...login, encrypted: false });
     await a("sessions", login);
+    await a("me/skin-tone", { skinTone: "peach" }, "PATCH");
     const image = execFileSync("ffmpeg", [
       "-v",
       "error",
@@ -94,13 +95,34 @@ test("灯箱跟手预览、松手翻页、边界回弹与缩放互斥", async ({
     const at = async (i) => {
       await expect(page).toHaveURL(url(i));
       await expect(img).toHaveAttribute("alt", items[i].title);
-      await expect(img).toHaveCSS("opacity", "1");
+      const visible = page.locator(
+        ".frame img:not([data-toned]), .frame .tone-image",
+      );
+      await expect(visible).toBeVisible();
+      await expect(visible).toHaveCSS("opacity", "1");
+      await expect
+        .poll(() =>
+          img.evaluate((source) => {
+            if (!source.hasAttribute("data-toned"))
+              return !source.classList.contains("pending");
+            const layer = source.nextElementSibling;
+            if (!layer?.matches(".tone-image")) return false;
+            const a = source.getBoundingClientRect(),
+              b = layer.getBoundingClientRect();
+            return ["x", "y", "width", "height"].every(
+              (k) => Math.abs(a[k] - b[k]) < 1,
+            );
+          }),
+        )
+        .toBe(true);
       await expect.poll(left).toBe(0);
     };
     await at(1);
     await page
       .locator(".viewer")
-      .evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+      .evaluate((el) =>
+        Promise.allSettled(el.getAnimations().map((a) => a.finished)),
+      );
     const touch = await touchDriver(page, browserName);
     await touch("touchStart", 240);
     await touch("touchMove", 215, 340);

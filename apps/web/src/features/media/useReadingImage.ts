@@ -9,6 +9,7 @@ export function useReadingImage(
 ) {
   const pool = inject(readingImages, undefined);
   const url = ref("");
+  const blob = ref<Blob>();
   let discard: (() => void) | undefined;
 
   const revision = ref(0);
@@ -40,6 +41,7 @@ export function useReadingImage(
     ([src, direct, cache], _, cleanup) => {
       discard = undefined;
       cleanup(cancel);
+      blob.value = undefined;
       if (!src || !cache || direct || src.includes("?grant=")) {
         url.value = src;
         return;
@@ -52,9 +54,11 @@ export function useReadingImage(
         active = false;
         lease.release();
       });
-      void lease.ready
-        .then((value) => {
-          if (active && value) url.value = value;
+      void Promise.all([lease.ready, lease.blob])
+        .then(([value, data]) => {
+          if (!active || !value) return;
+          blob.value = data;
+          url.value = value;
         })
         .catch(() => {
           if (active) failed();
@@ -62,5 +66,5 @@ export function useReadingImage(
     },
     { immediate: true },
   );
-  return { url, failed };
+  return { url, failed, blob };
 }
