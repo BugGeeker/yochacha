@@ -9,7 +9,10 @@ let browser;
 try {
   browser = await chromium.launch({ channel: "chrome" });
   const html = await fetch(service.base);
-  assert.equal(html.headers.get("cache-control"), "no-store");
+  assert.equal(
+    html.headers.get("cache-control"),
+    "private, max-age=60, must-revalidate",
+  );
   const index = await html.text();
   const health = await fetch(service.base + "/api/health");
   assert.equal(health.headers.get("cache-control"), "no-store");

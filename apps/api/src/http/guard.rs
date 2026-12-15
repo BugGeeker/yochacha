@@ -2,6 +2,25 @@ use crate::http::error::denied;
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
 
+fn fingerprinted(path: &str) -> bool {
+    let Some((stem, ext)) = path
+        .strip_prefix("/assets/")
+        .and_then(|f| f.rsplit_once('.'))
+    else {
+        return false;
+    };
+    let bytes = stem.as_bytes();
+    matches!(
+        ext,
+        "js" | "css" | "woff2" | "woff" | "svg" | "png" | "jpg" | "webp" | "avif" | "wasm"
+    ) && !stem.contains('/')
+        && bytes.len() > 9
+        && bytes[bytes.len() - 9] == b'-'
+        && bytes[bytes.len() - 8..]
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
 pub(super) async fn guard(
     axum::extract::State(app): axum::extract::State<crate::state::App>,
     req: axum::extract::Request,
@@ -14,40 +33,50 @@ pub(super) async fn guard(
     {
         return denied().into_response();
     }
-    // 仅对 Vite 带内容指纹的静态文件启用长期缓存。
-    let worker = req.uri().path() == "/media-worker.js";
-    let bundle = req
-        .uri()
-        .path()
-        .strip_prefix("/assets/")
-        .is_some_and(|file| {
-            let Some(stem) = file
-                .strip_suffix(".js")
-                .or_else(|| file.strip_suffix(".css"))
-            else {
-                return false;
-            };
-            let bytes = stem.as_bytes();
-            !stem.contains('/')
-                && bytes.len() > 9
-                && bytes[bytes.len() - 9] == b'-'
-                && bytes[bytes.len() - 8..]
-                    .iter()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-        });
+    let path = req.uri().path();
+    let worker = path == "/media-worker.js";
+    let icon = path == "/favicon.svg";
+    let bundle = fingerprinted(path);
+    let page = !path.starts_with("/assets/") && !path.starts_with("/api/") && !worker && !icon;
     let mut r = next.run(req).await;
-    let cacheable = bundle
-        && r.status().is_success()
-        && r.headers()
-            .get(header::CONTENT_TYPE)
-            .and_then(|h| h.to_str().ok())
-            .is_some_and(|t| {
-                matches!(t, "text/javascript" | "application/javascript" | "text/css")
-            });
+    let mime = r
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|h| h.to_str().ok())
+        .and_then(|s| s.split(';').next())
+        .unwrap_or("");
+    // Missing assets can return the SPA shell. Never mark that fallback immutable.
+    let static_cache = if !r.status().is_success() {
+        None
+    } else if bundle
+        && matches!(
+            mime,
+            "text/javascript"
+                | "application/javascript"
+                | "text/css"
+                | "font/woff2"
+                | "font/woff"
+                | "image/svg+xml"
+                | "image/png"
+                | "image/jpeg"
+                | "image/webp"
+                | "image/avif"
+                | "application/wasm"
+        )
+    {
+        Some("public, max-age=31536000, immutable")
+    } else if icon && mime == "image/svg+xml" {
+        Some("public, max-age=86400")
+    } else if page && mime == "text/html" {
+        Some("private, max-age=60, must-revalidate")
+    } else {
+        None
+    };
     let preview = r
         .extensions()
         .get::<crate::media::PrivatePreview>()
         .is_some();
+    let r_status = r.status();
     let h = r.headers_mut();
     if preview {
         h.insert(header::VARY, "Cookie".parse().unwrap());
@@ -55,12 +84,15 @@ pub(super) async fn guard(
             header::CACHE_CONTROL,
             "private, no-cache, must-revalidate".parse().unwrap(),
         );
-    } else if cacheable {
+    } else if let Some(policy) = static_cache {
         h.insert(header::VARY, "Accept-Encoding".parse().unwrap());
         h.insert(
             header::CACHE_CONTROL,
-            "public, max-age=31536000, immutable".parse().unwrap(),
+            header::HeaderValue::from_static(policy),
         );
+    } else if r_status == axum::http::StatusCode::NOT_MODIFIED && (page || icon || bundle) {
+        // Keep the policy of the cached representation on Last-Modified validation.
+        h.insert(header::VARY, "Accept-Encoding".parse().unwrap());
     } else {
         h.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
     }

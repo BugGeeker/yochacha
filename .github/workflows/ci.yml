@@ -29,6 +29,7 @@ jobs:
           path: target
           key: rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'Cargo.toml') }}
       - run: pnpm check
+      - run: node tests/e2e/integration/static-cache.mjs
       - run: pnpm test:integration
       - run: pnpm test:e2e
       - run: pnpm test:cdn
