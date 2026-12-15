@@ -1,7 +1,7 @@
 appname = yochacha
 version = VERSION
 display_name = Yochacha 私匣
-desc = 自托管图片与视频收藏库。原生运行，内置媒体处理工具。从桌面打开局域网服务，仅在可信内网使用 HTTP。
+desc = 自托管图片与视频收藏库。原生运行，内置媒体处理工具。支持桌面打开和公网访问，公网推荐配置 HTTPS 反向代理。
 platform = PLATFORM
 source = thirdparty
 maintainer = kci-lnk

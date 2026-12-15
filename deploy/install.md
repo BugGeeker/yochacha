@@ -48,11 +48,11 @@ docker compose exec gallery cat /data/setup-token
 
 ### 飞牛 fnOS
 
-在应用中心手动安装与 CPU 匹配的签名 FPK。应用以专用用户运行，内置 FFmpeg 和 FFprobe，无需 Docker 或联网拉取镜像。安装后点击飞牛桌面上的 **Yochacha 私匣**，浏览器将打开 `http://NAS局域网地址:4380/`。在 NAS 可信终端用 `cat /var/apps/yochacha/var/data/setup-token` 读取初始令牌。升级前备份应用数据目录 `/var/apps/yochacha/var/data`。
+在应用中心手动安装与 CPU 匹配的签名 FPK。应用以专用用户运行，内置 FFmpeg 和 FFprobe，无需 Docker 或联网拉取镜像。安装后点击飞牛桌面上的 **Yochacha 私匣**，浏览器将打开 `http://NAS主机地址:4380/`。在 NAS 可信终端用 `cat /var/apps/yochacha/var/data/setup-token` 读取初始令牌。升级前备份应用数据目录 `/var/apps/yochacha/var/data`。
 
-**从 v0.1.1 升级** 服务改为监听 NAS 的私有 IPv4 地址，优先选择默认路由网卡。用 `cat /var/apps/yochacha/var/lan-address` 查看启动时选中的地址。已有反向代理请将上游从回环地址改成该地址的 4380 端口。多网卡设备请使用选中的地址访问，地址变更后重启应用。找不到私有地址时应用会停止启动。
+**从 v0.1.1 升级** 服务将在所有 IPv4 网卡上监听 4380，支持双栈的 Linux 系统还会监听 IPv6。应用不限制客户端来源网段。原有本机反向代理可继续使用 `127.0.0.1:4380`。升级前请检查防火墙规则，尤其是直连公网的 IPv6 地址。
 
-仅在可信局域网使用 HTTP。直连模式下 Cookie 不带 Secure，切勿将 4380 映射到公网。需要加密传输、CDN 或浏览器备份完整性校验时，请使用 HTTPS 反向代理并限制对上游端口的访问。
+**公网访问** 请配置 HTTPS 反向代理并限制后端端口的直接访问。应用不会自动开放防火墙或配置端口映射。默认 HTTP 直连模式下 Cookie 不带 Secure。使用 HTTPS 站点时，可在 NAS 上执行 `touch /var/apps/yochacha/var/https-only` 并重启应用，启用 Secure Cookie。此时请使用 HTTPS 站点地址登录，桌面图标的 HTTP 直连无法保持会话。CDN 与浏览器备份完整性校验也需要安全上下文。
 
 **从 v0.1.0 Docker 型 FPK 迁移** 请先导出完整加密备份并妥善保管恢复密钥，停止旧应用并卸载，保留原数据卷 `yochacha-fnos-library`。安装原生版后恢复备份并验证图库。原生版不会自动接管旧卷，切勿直接覆盖升级。
 
