@@ -54,7 +54,7 @@ CDN 可选，默认由主站直连提供媒体。**仅加密库可以启用 CDN*
 )
 ```
 
-**合并配置**　保留原 `.env` 中的数字版本 `YOCHACHA_VERSION`，将 `YOCHACHA_IMAGE` 放在它后面，确保回源与主站使用同一标签。清单使用小写 HTTPS 地址，不带端口、路径或尾斜杠。
+**合并配置**　保留快速开始写入的 `YOCHACHA_VERSION=latest` 或现有的自选标签。将 `YOCHACHA_IMAGE` 放在 `YOCHACHA_VERSION` 后面，确保回源与主站使用同一标签。清单使用小写 HTTPS 地址，不带端口、路径或尾斜杠。
 
 ```dotenv
 YOCHACHA_IMAGE=kcilnk/yochacha:${YOCHACHA_VERSION}

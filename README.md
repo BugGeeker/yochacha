@@ -46,15 +46,14 @@
 
 安装 Docker 和 Compose 后，在**空目录**中运行以下命令。默认只允许本机访问。已有图库请按[升级步骤](deploy/install.md#备份升级与回滚)操作。
 
-示例固定使用已发布的版本。换版本时只改第一行，先确认 [Docker Hub 标签](https://hub.docker.com/r/kcilnk/yochacha/tags)和 [Release 附件](https://github.com/kci-lnk/yochacha/releases)均可用。
+以下命令从 [GitHub 最新正式版](https://github.com/kci-lnk/yochacha/releases/latest)下载 Compose 文件，并拉取 [Docker Hub](https://hub.docker.com/r/kcilnk/yochacha/tags) 上的 `kcilnk/yochacha:latest`。
 
 **Linux / macOS**
 
 ```sh
-yo_version=0.1.7
-curl -fsSL "https://github.com/kci-lnk/yochacha/releases/download/v$yo_version/compose.release.yaml" -o compose.yaml
-printf 'YOCHACHA_VERSION=%s\nYOCHACHA_SECURE=0\n' "$yo_version" > .env
-docker compose up -d --wait
+curl -fsSL "https://github.com/kci-lnk/yochacha/releases/latest/download/compose.release.yaml" -o compose.yaml
+printf 'YOCHACHA_VERSION=latest\nYOCHACHA_SECURE=0\n' > .env
+docker compose up -d --wait --pull always
 ```
 
 <details>
@@ -63,10 +62,9 @@ docker compose up -d --wait
 请先在 Docker Desktop 中启用 Linux 容器。
 
 ```powershell
-$yoVersion = "0.1.7"
-Invoke-WebRequest "https://github.com/kci-lnk/yochacha/releases/download/v$yoVersion/compose.release.yaml" -OutFile compose.yaml
-@("YOCHACHA_VERSION=$yoVersion", "YOCHACHA_SECURE=0") | Set-Content -Encoding ascii .env
-docker compose up -d --wait
+Invoke-WebRequest "https://github.com/kci-lnk/yochacha/releases/latest/download/compose.release.yaml" -OutFile compose.yaml
+@("YOCHACHA_VERSION=latest", "YOCHACHA_SECURE=0") | Set-Content -Encoding ascii .env
+docker compose up -d --wait --pull always
 ```
 
 </details>

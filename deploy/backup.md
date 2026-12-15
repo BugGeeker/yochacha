@@ -50,7 +50,7 @@
 
 **上传中断**　浏览器上传请使用 HTTPS 或本机回环地址。浏览器先计算文件标识，再按 4 MiB 分块上传。断网或重启后重新认证，选择同一个文件及对应续传任务。校验后只重传缺失或损坏的块。上传完成后可选「已上传的备份」，输错备份密码时直接更正并重新检查。
 
-**版本兼容**　YCB1 是归档格式，数据库版本另计。程序 `0.1.8` 接受数据库 v4–v13 的归档，`0.1.7` 接受 v4–v8。用生成归档的版本或兼容的新版试恢复。旧程序无法读取更高版本的数据库。
+**版本兼容**　YCB1 是归档格式，数据库版本另计。本仓库的 `0.1.8` 程序接受数据库 v4–v13 的归档。用生成归档的版本或兼容的新版试恢复。旧程序无法读取更高版本的数据库。
 
 ### 旧库与故障处置
 
@@ -66,14 +66,16 @@
 
 **Docker Compose**　下例适用于[快速开始](../README.md#启动服务)的单服务、默认卷布局，使用 Linux 或 macOS 终端和 `shasum`。先确认实例已初始化、项目名和卷正确、所有数据均在 `/data`。有外置挂载或独立回源时，先停止相关服务并另行备份这些路径。
 
+使用 `latest` 时，先在服务运行期间查询并记录下方第一条命令输出的**实际版本号**。`latest` 指向的镜像会变化，回滚要用备份时的版本。
+
 ```sh
-docker compose images gallery
+docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$(docker compose ps -q gallery)"
 archive="$HOME/yochacha-$(date +%Y%m%d-%H%M%S).tar"
 (
   set -euC
   umask 077
   docker compose stop gallery
-  docker compose run --rm --no-deps -T --entrypoint tar gallery -C /data -cf - . > "$archive"
+  docker compose run --rm --no-deps -T --pull never --entrypoint tar gallery -C /data -cf - . > "$archive"
   tar -tf "$archive" >/dev/null
   shasum -a 256 < "$archive" > "$archive.sha256"
   printf '备份完成 %s\n' "$archive"
@@ -86,7 +88,7 @@ archive="$HOME/yochacha-$(date +%Y%m%d-%H%M%S).tar"
 
 **只在新目录或全新空卷中恢复。** 先停掉需要回退的实例，单独保留升级后新增的内容。原生包和飞牛请用升级前的程序、整套数据和匹配的外置挂载副本，核对服务账号的读写权限。
 
-下面演练恢复默认 Compose 卷。准备升级前的发行版 `compose.yaml`，在该文件所在目录执行。沿用上一步的 `archive` 变量，换终端时重新填写归档绝对路径。将上一步生成的 `.sha256` 文件与归档放在同一目录。输入备份时记录的数字镜像标签，确保本机已有该镜像，端口 `4480` 空闲。
+下面演练恢复默认 Compose 卷。准备升级前的发行版 `compose.yaml`，在该文件所在目录执行。沿用上一步的 `archive` 变量，换终端时重新填写归档绝对路径。将上一步生成的 `.sha256` 文件与归档放在同一目录。确认端口 `4480` 空闲，输入备份时记录的实际版本号。若本机只有 `latest` 标签，先执行 `docker pull kcilnk/yochacha:版本号`，把「版本号」换成记录的值。
 
 ```sh
 (
@@ -118,7 +120,7 @@ archive="$HOME/yochacha-$(date +%Y%m%d-%H%M%S).tar"
 
 ## 清空全盘数据
 
-`0.1.8` 的管理员可在「设置 → 备份与恢复」底部找到此功能。`0.1.7` 没有此入口。
+支持整库清空的版本会在「设置 → 备份与恢复」底部显示管理员操作入口。
 
 > [!CAUTION]
 > **永久清空整个实例，无法撤销。** 普通恢复和升级都不需要此操作。账号、媒体、共享、任务、应用设置、历史库和应用内备份都会被删除，包括服务器备份目录中手动放入的、以标准小写 UUID 命名的 YCB1 归档。

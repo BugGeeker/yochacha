@@ -24,11 +24,11 @@
 
 | `.env` 变量 | 用途 |
 | --- | --- |
-| `YOCHACHA_VERSION` | 必填。用 [kcilnk/yochacha 的公开标签](https://hub.docker.com/r/kcilnk/yochacha/tags)，数字版不带 `v`。建议固定版本，`latest` 会随正式发布移动 |
+| `YOCHACHA_VERSION` | 必填。快速开始使用 `latest` 跟随最新正式版。需要指定版本时，可填写 [Docker Hub 上的数字标签](https://hub.docker.com/r/kcilnk/yochacha/tags)，不带 `v` |
 | `YOCHACHA_PORT` | 宿主机端口，默认 `4380`。容器内仍为 `4380`，宿主机仅绑定 `127.0.0.1` |
 | `YOCHACHA_SECURE` | 模板默认 `1`，适用于 HTTPS。本机 HTTP 调试设为 `0` |
 
-源码版本、Git 标签和已发布镜像可能不同步。遇到 `manifest unknown` 时核对公开标签和 `docker compose config --images` 的输出。请勿为了拉取成功而把已有图库切换到旧版。
+`latest` 不会自动替换运行中的容器。GitHub 正式版发布后，镜像同步到 Docker Hub 需要一点时间。遇到 `manifest unknown` 时核对公开标签和 `docker compose config --images` 的输出。请勿为了拉取成功而把已有图库切换到旧版。
 
 ```sh
 docker compose ps
@@ -90,15 +90,14 @@ docker compose up -d --build --wait
 
 | 安装方式 | 如何更新 |
 | --- | --- |
-| 发行镜像 | 比对目标版 Compose 附件，保留本地配置。修改 `.env` 中的 `YOCHACHA_VERSION`，运行下方命令 |
+| 发行镜像 | 比对目标版 Compose 附件，保留本地配置。已使用 `latest` 时直接运行下方命令。原来使用数字标签的实例可先在 `.env` 中改为 `YOCHACHA_VERSION=latest` 或指定目标标签 |
 | 源码 Compose | 切到目标源码，重新执行 `docker compose up -d --build --wait` |
 | 原生包 | 停止旧进程，将新包解压到独立目录，用原用户、数据目录和媒体路径启动 |
 | 原生 FPK | 停服备份应用数据，在应用中心覆盖升级，确认端口和数据目录 |
 
 ```sh
 docker compose config --images
-docker compose pull gallery
-docker compose up -d --wait
+docker compose up -d --wait --pull always
 docker compose ps
 ```
 

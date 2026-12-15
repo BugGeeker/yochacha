@@ -15,7 +15,7 @@
 | 核对镜像 | 检查 `Sync published release to Docker Hub` 和 `Publish Docker Hub` | 版本标签匿名可读，两个 Linux 平台的启动测试通过 |
 
 > [!IMPORTANT]
-> 创建草稿只会把版本镜像推到 GHCR。Docker Hub 同步在正式发布后进行。请等公开标签验证通过，再更新面向用户的安装示例。GitHub 标签带 `v`，容器标签使用纯数字版本。
+> 创建草稿只会把版本镜像推到 GHCR。Docker Hub 同步在正式发布后进行。GitHub 标签带 `v`，Docker Hub 的版本标签不带 `v`。发布最新正式版后，核对 `latest` 与对应版本标签的镜像摘要一致。
 
 ## 同步版本与接口
 
