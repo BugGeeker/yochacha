@@ -49,6 +49,7 @@ pub(crate) fn document() -> Value {
                 if matches!(
                     path.as_str(),
                     "/api/admin/users"
+                        | "/api/admin/users/{id}"
                         | "/api/admin/settings"
                         | "/api/admin/cdn"
                         | "/api/admin/cdn/probe"

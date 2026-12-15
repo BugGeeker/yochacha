@@ -29,6 +29,7 @@ pub(crate) fn routes() -> OpenApiRouter<App> {
         .routes(routes!(session::login))
         .routes(routes!(session::logout))
         .routes(routes!(admin::list, admin::create))
+        .routes(routes!(admin::rename_member, admin::delete_member))
         .routes(routes!(admin::settings))
         .routes(routes!(keys::change))
         .routes(routes!(security::rename))

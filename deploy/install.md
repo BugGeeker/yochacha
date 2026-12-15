@@ -17,7 +17,7 @@
 
 ### Docker Hub 镜像
 
-主服务与可选的[独立回源](cdn/README.md)共用 `kcilnk/yochacha`，提供 amd64 与 arm64。推荐固定数字版本，例如 `docker pull kcilnk/yochacha:0.1.5`。需要跟随最新正式版时使用 `latest`。
+主服务与可选的[独立回源](cdn/README.md)共用 `kcilnk/yochacha`，提供 amd64 与 arm64。推荐固定数字版本，例如 `docker pull kcilnk/yochacha:0.1.6`。需要跟随最新正式版时使用 `latest`。
 
 v0.1.0 的原始附件仍指向 GHCR。已有 Compose 用户可以将镜像前缀 `ghcr.io/kci-lnk/` 改为 `kcilnk/`，保留项目名、挂载、端口和环境变量，再执行 `docker compose pull` 与 `docker compose up -d --wait`。同一版本在两个仓库的镜像摘要一致。
 

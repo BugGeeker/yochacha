@@ -57,6 +57,7 @@ export {
   ScanEye,
   Clock3,
   CloudCheck,
+  Inbox,
   UserRound,
   ArrowLeft,
   Folder,

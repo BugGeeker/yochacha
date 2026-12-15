@@ -2,7 +2,7 @@ use crate::auth::{Credentials, User, hashed, validate};
 use crate::http::error::{Reply, Result, Success, bad, conflict, ok};
 use crate::state::{App, id};
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{Path, State};
 use serde::Deserialize;
 use sqlx::Row;
 
@@ -13,6 +13,7 @@ pub(super) struct Users {
 
 #[derive(utoipa::ToSchema, serde::Serialize)]
 struct Member {
+    id: String,
     username: String,
     admin: bool,
     pending: bool,
@@ -47,13 +48,15 @@ pub(super) async fn create(State(app): State<App>, u: User, Json(req): Json<Cred
 )]
 pub(super) async fn list(State(app): State<App>, u: User) -> Result<Json<Users>> {
     u.admin()?;
-    let users = sqlx::query("SELECT * FROM users ORDER BY username")
-        .fetch_all(&app.db)
-        .await?;
+    let users =
+        sqlx::query("SELECT id,username,admin,first_login FROM users ORDER BY admin DESC,username")
+            .fetch_all(&app.db)
+            .await?;
     Ok(Json(Users {
         items: users
             .iter()
             .map(|r| Member {
+                id: r.get("id"),
                 username: r.get("username"),
                 admin: r.get("admin"),
                 pending: r.get("first_login"),
@@ -125,5 +128,114 @@ pub(super) async fn settings(State(app): State<App>, u: User, Json(req): Json<Co
             user.cancel.cancel()
         }
     }
+    ok()
+}
+
+#[derive(Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct MemberRename {
+    username: String,
+    new_username: String,
+    current_password: String,
+}
+
+#[derive(Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct MemberDelete {
+    username: String,
+    current_password: String,
+}
+
+// Recheck the displayed identity under the write lock. A stale dialog must
+// never change a different account that has since claimed the same name.
+async fn member_tx(app: &App, id: &str, username: &str) -> Result<crate::state::Tx<'static>> {
+    let mut tx = app.transaction().await?;
+    let valid: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND username=? COLLATE BINARY AND admin=0)",
+    )
+    .bind(id)
+    .bind(username)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !valid {
+        return Err(conflict("成员已变更或为管理员，请刷新列表"));
+    }
+    Ok(tx)
+}
+
+#[utoipa::path(
+    patch,
+    path = "/admin/users/{id}",
+    operation_id = "renameMember",
+    params(("id" = String, Path)),
+    request_body = MemberRename,
+    responses((status = 200, body = Success))
+)]
+pub(super) async fn rename_member(
+    State(app): State<App>,
+    u: User,
+    Path(id): Path<String>,
+    Json(req): Json<MemberRename>,
+) -> Reply {
+    u.admin()?;
+    super::username_valid(&req.new_username)?;
+    if req.new_username == req.username {
+        return Err(bad("新用户名与当前用户名相同"));
+    }
+    super::security::verify_password(&app, &u, req.current_password).await?;
+    let _gate = app.gate.lock().await;
+    u.check()?;
+    let mut tx = member_tx(&app, &id, &req.username).await?;
+    sqlx::query("UPDATE users SET username=?,epoch=epoch+1 WHERE id=?")
+        .bind(req.new_username)
+        .bind(&id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    super::revoke(&app, &id).await;
+    ok()
+}
+
+#[utoipa::path(
+    delete,
+    path = "/admin/users/{id}",
+    operation_id = "deleteMember",
+    params(("id" = String, Path)),
+    request_body = MemberDelete,
+    responses((status = 200, body = Success))
+)]
+pub(super) async fn delete_member(
+    State(app): State<App>,
+    u: User,
+    Path(id): Path<String>,
+    Json(req): Json<MemberDelete>,
+) -> Reply {
+    u.admin()?;
+    super::security::verify_password(&app, &u, req.current_password).await?;
+    let _gate = app.gate.lock().await;
+    u.check()?;
+    let mut tx = member_tx(&app, &id, &req.username).await?;
+    let occupied: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM assets WHERE owner=?1)
+      OR EXISTS(SELECT 1 FROM collections WHERE owner=?1)
+      OR EXISTS(SELECT 1 FROM imports WHERE owner=?1 AND state='open')",
+    )
+    .bind(&id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if occupied {
+        return Err(conflict("请先清空该成员的媒体和作品集，并结束导入"));
+    }
+    for statement in [
+        "DELETE FROM shares WHERE recipient=?",
+        "DELETE FROM tags WHERE owner=?",
+        "DELETE FROM creators WHERE owner=?",
+        "DELETE FROM imports WHERE owner=?",
+        "DELETE FROM users WHERE id=? AND admin=0",
+    ] {
+        sqlx::query(statement).bind(&id).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    super::revoke(&app, &id).await;
     ok()
 }

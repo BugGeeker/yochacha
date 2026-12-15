@@ -22,6 +22,7 @@ import {
   ChevronRight,
   ChevronLeft,
   CloudCheck,
+  Inbox,
   Clock3,
   ArrowLeft,
   CloudUpload,
@@ -199,7 +200,7 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
             /></label>
           </div>
           <div v-else-if="!busy && !error" class="task-empty">
-            <CloudCheck />{{ $t("没有待补传的文件") }}
+            <Inbox />{{ $t("没有待补传的文件") }}
           </div>
         </template>
         <template v-else-if="data">
@@ -266,7 +267,9 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
               "
               class="task-empty"
             >
-              <CloudCheck /><strong>{{ $t("所有任务已完成") }}</strong
+              <CloudCheck class="completed" /><strong>{{
+                $t("所有任务已完成")
+              }}</strong
               ><Button
                 variant="ghost"
                 :disabled="busy"

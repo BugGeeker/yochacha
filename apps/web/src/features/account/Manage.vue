@@ -1,17 +1,11 @@
 <script setup lang="ts">
 import CompactSelect from "../../shared/CompactSelect.vue";
-import {
-  listUsers,
-  updateSettings,
-  createUser,
-  type Member,
-} from "@yochacha/api-client";
-
+import { updateSettings } from "@yochacha/api-client";
+import Members from "./Members.vue";
 import CdnPanel from "./CdnPanel.vue";
 import BackupPanel from "../backup/BackupPanel.vue";
-import PasswordHint from "./PasswordHint.vue";
-import { onMounted, ref } from "vue";
-import { Button, TextField, Plus, ArrowLeft } from "@yochacha/ui";
+import { ref } from "vue";
+import { Button, ArrowLeft } from "@yochacha/ui";
 import { useAction } from "../../shared/useAction";
 import { type Status } from "@yochacha/api-client";
 import { languages, type Locale } from "../../locale";
@@ -43,19 +37,11 @@ function selectTab(key: string, event: MouseEvent) {
   });
 }
 const tab = ref("general");
-const users = ref<Member[]>([]);
 const videoPosition = ref(props.status.videoPosition ?? "first"),
   backupRetentionDays = ref(props.status.backupRetentionDays ?? 7),
   hours = ref(props.status.hours ?? 24),
   encrypted = ref(props.status.encrypted ?? true),
-  username = ref(""),
-  password = ref(""),
   note = ref("");
-async function load() {
-  if (!props.status.user?.admin) return;
-  users.value = (await listUsers()).items;
-}
-onMounted(() => run(load));
 function save() {
   void run(async () => {
     await updateSettings({
@@ -69,19 +55,6 @@ function save() {
     });
     note.value = "已保存";
     emit("refresh");
-  });
-}
-function create() {
-  void run(async () => {
-    await createUser({
-      body: {
-        username: username.value,
-        password: password.value,
-      },
-    });
-    username.value = "";
-    password.value = "";
-    await load();
   });
 }
 </script>
@@ -117,126 +90,86 @@ function create() {
         v-else-if="tab === 'backup' && status.user?.admin"
         :days="status.backupRetentionDays"
       />
-      <template v-else>
-        <template v-if="status.user?.admin">
-          <form
-            v-if="tab !== 'members'"
-            class="stack preferences"
-            @submit.prevent="save"
-            @input="note = ''"
-          >
-            <template v-if="tab === 'general'">
-              <label class="setting">
-                <span>{{ $t("默认语言") }}</span>
-                <CompactSelect :text="languages[siteLocale]">
-                  <select v-model="siteLocale" :aria-label="$t('默认语言')">
-                    <option
-                      v-for="(name, key) in languages"
-                      :key="key"
-                      :value="key"
-                    >
-                      {{ name }}
-                    </option>
-                  </select>
-                </CompactSelect>
-              </label>
-              <label class="setting">
-                <span>{{ $t("作品集内视频位置") }}</span>
-                <CompactSelect
-                  :text="
-                    $t(videoPosition === 'first' ? '视频在前' : '视频在后')
-                  "
-                >
-                  <select
-                    :aria-label="$t('作品集内视频位置')"
-                    v-model="videoPosition"
-                  >
-                    <option value="first">{{ $t("视频在前") }}</option>
-                    <option value="last">{{ $t("视频在后") }}</option>
-                  </select>
-                </CompactSelect>
-                <small>{{ $t("适用于所有成员，保留单独编排的顺序。") }}</small>
-              </label>
-              <label class="setting">
-                <span>{{ $t("临时备份保留天数") }}</span>
-                <input
-                  type="number"
-                  inputmode="numeric"
-                  required
-                  min="1"
-                  max="3650"
-                  v-model.number="backupRetentionDays"
-                />
-              </label>
-              <label class="setting">
-                <span>{{ $t("新任务后台授权时长（小时）") }}</span>
-                <input
-                  type="number"
-                  inputmode="numeric"
-                  :aria-label="$t('新任务后台授权时长（小时）')"
-                  v-model.number="hours"
-                  required
-                  min="1"
-                  max="8760"
-                />
-                <small>{{ $t("修改时长仅影响后续授权。") }}</small>
-              </label> </template
-            ><label v-if="tab === 'storage'" class="choice"
-              ><input
-                type="checkbox"
-                v-model="encrypted"
-                :disabled="status.fixed"
-              />{{ $t("仅加密媒体文件")
-              }}<small>{{
-                status.fixed
-                  ? $t("首次入库后已固定")
-                  : $t("切换会结束所有登录会话")
-              }}</small></label
-            >
-            <div class="row save-row">
-              <small role="status">{{ $t(note) }}</small><Button
-                variant="primary"
-                type="submit"
-                :disabled="busy"
-                >{{ $t("保存设置") }}</Button
-              >
-            </div>
-          </form>
-
-          <template v-if="tab === 'members'"
-            ><h3>{{ $t("成员") }}</h3>
-            <div v-for="u in users" :key="u.username" class="row member">
-              <span>{{ u.username }}</span><small>{{
-                u.admin
-                  ? $t("管理员")
-                  : u.pending
-                    ? $t("等待首次登录")
-                    : $t("成员")
-              }}</small>
-            </div>
-            <form class="stack" @submit.prevent="create">
-              <div class="inline">
-                <TextField
-                  :label="$t('新用户名')"
-                  v-model="username"
-                  required
-                /><TextField
-                  :label="$t('初始密码')"
-                  type="password"
-                  autocomplete="new-password"
-                  :placeholder="$t('1 到 256 个字符')"
-                  v-model="password"
-                  required
-                />
-              </div>
-              <PasswordHint :password="password" />
-              <Button type="submit" :disabled="busy"
-                ><Plus />{{ $t("创建账号") }}</Button
-              >
-            </form>
-          </template></template
-        ></template
+      <Members v-else-if="tab === 'members'" />
+      <form
+        v-else
+        class="stack preferences"
+        @submit.prevent="save"
+        @input="note = ''"
       >
+        <template v-if="tab === 'general'">
+          <label class="setting">
+            <span>{{ $t("默认语言") }}</span>
+            <CompactSelect :text="languages[siteLocale]">
+              <select v-model="siteLocale" :aria-label="$t('默认语言')">
+                <option
+                  v-for="(name, key) in languages"
+                  :key="key"
+                  :value="key"
+                >
+                  {{ name }}
+                </option>
+              </select>
+            </CompactSelect>
+          </label>
+          <label class="setting">
+            <span>{{ $t("作品集内视频位置") }}</span>
+            <CompactSelect
+              :text="$t(videoPosition === 'first' ? '视频在前' : '视频在后')"
+            >
+              <select
+                :aria-label="$t('作品集内视频位置')"
+                v-model="videoPosition"
+              >
+                <option value="first">{{ $t("视频在前") }}</option>
+                <option value="last">{{ $t("视频在后") }}</option>
+              </select>
+            </CompactSelect>
+            <small>{{ $t("适用于所有成员，保留单独编排的顺序。") }}</small>
+          </label>
+          <label class="setting">
+            <span>{{ $t("临时备份保留天数") }}</span>
+            <input
+              type="number"
+              inputmode="numeric"
+              required
+              min="1"
+              max="3650"
+              v-model.number="backupRetentionDays"
+            />
+          </label>
+          <label class="setting">
+            <span>{{ $t("新任务后台授权时长（小时）") }}</span>
+            <input
+              type="number"
+              inputmode="numeric"
+              :aria-label="$t('新任务后台授权时长（小时）')"
+              v-model.number="hours"
+              required
+              min="1"
+              max="8760"
+            />
+            <small>{{ $t("修改时长仅影响后续授权。") }}</small>
+          </label> </template
+        ><label v-if="tab === 'storage'" class="choice"
+          ><input
+            type="checkbox"
+            v-model="encrypted"
+            :disabled="status.fixed"
+          />{{ $t("仅加密媒体文件")
+          }}<small>{{
+            status.fixed ? $t("首次入库后已固定") : $t("切换会结束所有登录会话")
+          }}</small></label
+        >
+        <div class="row save-row">
+          <small role="status">{{ $t(note) }}</small><Button
+            variant="primary"
+            type="submit"
+            :disabled="busy"
+            >{{ $t("保存设置") }}</Button
+          >
+        </div>
+      </form>
     </div>
   </main>
 </template>
@@ -334,13 +267,6 @@ function create() {
 .save-row small {
   color: var(--accent);
 }
-.member span {
-  overflow-wrap: anywhere;
-  min-width: 0;
-}
-.member small {
-  flex: none;
-}
 .admin-page :deep(.inline) {
   flex-wrap: wrap;
 }
@@ -403,10 +329,6 @@ function create() {
   }
   .save-row small {
     text-align: center;
-  }
-  .admin-page form > .inline {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
   }
   .admin-page :deep(.choice) {
     flex-wrap: wrap;

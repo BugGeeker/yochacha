@@ -17,6 +17,7 @@ test("短密码登录、更换凭据与恢复后仍能读取原有加密媒体",
     await page.goto(s.base);
     await field("用户名").fill(login.username);
     await field("密码").fill(login.password);
+    await page.getByRole("checkbox", { name: /加密媒体文件/ }).check();
     await expect(page.getByText(/短密码更容易/)).toBeVisible();
     await button("创建画廊").click();
     await expect(button("生成恢复密钥")).toBeVisible();

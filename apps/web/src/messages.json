@@ -1503,12 +1503,6 @@
     "準備中。タップして拡大",
     "준비 중. 눌러서 확대"
   ],
-  "所有用户的媒体将以明文存放。": [
-    "所有使用者的媒體將以明文存放。",
-    "All media will be stored unencrypted.",
-    "全員のメディアを平文で保存します。",
-    "모든 미디어를 암호화 없이 저장합니다."
-  ],
   "阿里云 CDN · 方式 A": [
     "阿里雲 CDN · 方式 A",
     "Alibaba Cloud CDN · A",
@@ -2042,12 +2036,6 @@
     "Failed · Check HTTPS, origin header, CORS, signatures, size and Worker",
     "失敗 · HTTPS、ヘッダー、CORS、署名、長さ、Worker を確認",
     "실패 · HTTPS, 헤더, CORS, 서명, 길이, Worker 확인"
-  ],
-  "按「创作者 / 作品集」识别文件夹，可在下方调整。本批次内创作者与名称都相同的新作品集会合并。": [
-    "按「創作者 / 作品集」識別資料夾，可在下方調整。本批次內創作者與名稱都相同的新作品集會合併。",
-    "Folders map to creator / collection. Matching names and creators in this batch merge.",
-    "作家 / 作品集でフォルダーを認識。同じ作家・作品集は一つにまとめます。",
-    "작가 / 작품집으로 폴더를 인식하며 같은 작가와 작품집은 병합합니다."
   ],
   "窗口默认含当前片。每路最多预取 8 MiB，16 MiB 规格仅读当前片。浏览器共享最多四路下载。": [
     "窗口預設含當前片。每路最多預取 8 MiB，16 MiB 規格僅讀當前片。瀏覽器共享最多四路下載。",
@@ -3030,5 +3018,43 @@
     "Uploaded temporary files in this batch will be deleted.",
     "このグループのアップロード済み一時ファイルを削除します。",
     "이 그룹에 업로드된 임시 파일이 삭제됩니다."
+  ],
+  "同一批次内，创作者和名称都相同的新作品集会合并。": [
+    "同一批次內，創作者和名稱都相同的新作品集會合併。",
+    "New collections with the same creator and title merge within this batch.",
+    "同じ取り込み内で作家と名前が同じ新規作品集は統合されます。",
+    "한 번에 가져오는 새 작품집의 창작자와 이름이 같으면 병합됩니다."
+  ],
+  "默认明文存储。部署在云服务器等环境时，建议开启加密，降低磁盘被扫描时媒体内容泄露的风险。": [
+    "預設明文儲存。部署在雲端伺服器等環境時，建議開啟加密，降低磁碟被掃描時媒體內容外洩的風險。",
+    "Media is stored unencrypted by default. On cloud servers, enable encryption to reduce exposure if the disk is scanned. ",
+    "初期設定では平文で保存されます。クラウドサーバーなどではディスクのスキャンによるメディアの漏えいリスクを抑えるため、暗号化をおすすめします。",
+    "기본적으로 평문으로 저장됩니다. 클라우드 서버에서는 디스크 스캔으로 인한 미디어 노출 위험을 줄이기 위해 암호화를 권장합니다."
+  ],
+  "搜索成员": ["搜尋成員", "Search members", "メンバーを検索", "멤버 검색"],
+  "没有匹配的成员": [
+    "沒有相符的成員",
+    "No matching members",
+    "該当するメンバーはいません",
+    "일치하는 멤버가 없습니다"
+  ],
+  "删除成员": ["刪除成員", "Delete member", "メンバーを削除", "멤버 삭제"],
+  "删除后无法撤销。该成员将退出所有设备，收到的共享和空创作者目录也会移除。": [
+    "刪除後無法復原。該成員將登出所有裝置，收到的分享和空的創作者目錄也會移除。",
+    "This cannot be undone. The member will be signed out everywhere. Incoming shares and empty creator folders will be removed.",
+    "削除は取り消せません。全端末でログアウトし、受け取った共有と空の作家フォルダーも削除されます。",
+    "삭제는 취소할 수 없습니다. 모든 기기에서 로그아웃되며 받은 공유와 빈 창작자 폴더도 삭제됩니다."
+  ],
+  "成员已变更或为管理员，请刷新列表": [
+    "成員已變更或為管理員，請重新整理清單",
+    "This member has changed or is an administrator. Refresh the list.",
+    "メンバーが変更されたか管理者です。一覧を更新してください。",
+    "멤버가 변경되었거나 관리자입니다. 목록을 새로 고치세요."
+  ],
+  "请先清空该成员的媒体和作品集，并结束导入": [
+    "請先清空該成員的媒體和作品集，並結束匯入",
+    "Remove this member’s media and collections and finish any imports first.",
+    "先にこのメンバーのメディアと作品集を削除し、取り込みを終了してください。",
+    "먼저 이 멤버의 미디어와 작품집을 비우고 가져오기를 종료하세요."
   ]
 }

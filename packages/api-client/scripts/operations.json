@@ -6,6 +6,8 @@
   ["DELETE", "/api/sessions/current", "logout"],
   ["GET", "/api/admin/users", "listUsers"],
   ["POST", "/api/admin/users", "createUser"],
+  ["PATCH", "/api/admin/users/{id}", "renameMember"],
+  ["DELETE", "/api/admin/users/{id}", "deleteMember"],
   ["PATCH", "/api/admin/settings", "updateSettings"],
   ["POST", "/api/me/password", "changePassword"],
   ["PATCH", "/api/me/username", "renameUser"],

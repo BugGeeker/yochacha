@@ -37,6 +37,7 @@ test("从加密初始化到浏览、锁定与恢复访问", async ({ page, brows
     await expect(input("初始化凭据")).toHaveCount(0);
     await shot(page, "setup");
     await input("用户名").fill(login.username);
+    await page.getByRole("checkbox", { name: /加密媒体文件/ }).check();
     await input("密码").fill(login.password);
     await click("创建画廊");
     await expect(button("生成恢复密钥")).toBeVisible();

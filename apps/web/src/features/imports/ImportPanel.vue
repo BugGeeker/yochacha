@@ -1,18 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import {
-  Button,
-  CreatorField,
-  CloudUpload,
-  FolderOpen,
-  Meter,
-  Modal,
-  X,
-} from "@yochacha/ui";
+import { Button, CloudUpload, FolderOpen, Meter, Modal } from "@yochacha/ui";
 import { processingSummary } from "../../shared/processing";
 import ProcessingOptions from "./ProcessingOptions.vue";
 import { useImport } from "./useImport";
-import { collectionLabel } from "../../shared/format";
+import FolderPreview from "./FolderPreview.vue";
 const props = defineProps<{ creator?: string; collection?: string }>();
 const emit = defineEmits<{ close: []; success: [] }>();
 const files = ref<HTMLInputElement>(),
@@ -41,6 +33,7 @@ const {
   busy,
   error,
   folders,
+  remove,
   done,
   skipped,
 } = useImport(props.creator, props.collection);
@@ -105,53 +98,13 @@ defineExpose({ accept });
         <p v-if="invalidWidth" role="alert" class="error">
           {{ $t("宽度需为 1 至 16384 的整数") }}
         </p>
-        <small v-if="!collection && folders.some((f) => f.name)">{{
-          $t(
-            "按「创作者 / 作品集」识别文件夹，可在下方调整。本批次内创作者与名称都相同的新作品集会合并。",
-          )
-        }}</small>
-        <div class="stack" v-for="{ name, n, group } in folders" :key="name">
-          <div class="row">
-            <b>{{ name || $t("独立文件") }} · {{ n }} {{ $t("项") }}</b
-            ><button
-              class="icon"
-              :aria-label="$t('从列表移除')"
-              @click="entries = entries.filter((e) => e.folder !== name)"
-            >
-              <X />
-            </button>
-          </div>
-          <div class="inline">
-            <select v-model="group.mode" :aria-label="$t('分组方式')">
-              <option value="">{{ $t("不分组") }}</option>
-              <option value="new">{{ $t("新建作品集") }}</option>
-              <option
-                v-for="a in albums"
-                :key="a.id"
-                :value="'existing:' + a.id"
-              >
-                {{ collectionLabel(a)
-                }}{{
-                  a.recipients
-                    ? $t(" · 已共享给 ") + a.recipients + $t(" 人")
-                    : ""
-                }}
-              </option>
-            </select>
-            <CreatorField
-              v-if="group.mode === 'new'"
-              compact
-              v-model="group.creator"
-              :options="creators"
-            />
-            <input
-              v-if="group.mode === 'new'"
-              :aria-label="$t('作品集名称')"
-              v-model="group.title"
-              :placeholder="$t('作品集名称')"
-            />
-          </div>
-        </div>
+        <FolderPreview
+          :folders="folders"
+          :albums="albums"
+          :creators="creators"
+          :busy="busy"
+          @remove="remove"
+        />
       </template>
       <Meter
         v-if="request"
@@ -229,13 +182,6 @@ footer {
 }
 .row :deep(.btn),
 .inline :deep(.btn) {
-  min-height: 44px;
-}
-select {
-  max-width: 100%;
-}
-.icon {
-  min-width: 44px;
   min-height: 44px;
 }
 .summary {

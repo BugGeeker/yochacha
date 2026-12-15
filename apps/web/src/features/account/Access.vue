@@ -31,7 +31,7 @@ const restoring = ref(false);
 const notice = ref("");
 const username = ref(""),
   password = ref(""),
-  encrypted = ref(true),
+  encrypted = ref(false),
   recovery = ref(""),
   key = ref(""),
   recover = ref(false),
@@ -203,7 +203,9 @@ function submit() {
               >{{
                 encrypted
                   ? $t("仅保护媒体，标题与标签保持明文。")
-                  : $t("所有用户的媒体将以明文存放。")
+                  : $t(
+                      "默认明文存储。部署在云服务器等环境时，建议开启加密，降低磁盘被扫描时媒体内容泄露的风险。",
+                    )
               }}{{ $t("首次入库后固定。") }}</small
             ></span
           ><input type="checkbox" v-model="encrypted"

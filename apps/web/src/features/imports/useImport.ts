@@ -1,3 +1,4 @@
+import { groupFiles } from "./folders";
 import { inspectFiles, formatCounts } from "./formats";
 import {
   ApiError,
@@ -7,7 +8,7 @@ import {
   listCreators,
   listCollections,
 } from "@yochacha/api-client";
-import { computed, ref, onUnmounted, watch } from "vue";
+import { computed, ref, shallowRef, onUnmounted, watch } from "vue";
 import { useAction } from "../../shared/useAction";
 import { type Creator, type Summary } from "@yochacha/api-client";
 import { readDrop, walk, type Source, type Entry } from "./sources";
@@ -15,11 +16,21 @@ import { uploadPending } from "./queue";
 import { beginImport, abortImport, type Batch } from "@yochacha/api-client";
 export function useImport(creator = "", collection = "") {
   const { run, error, busy } = useAction();
-  const entries = ref<Entry[]>([]),
-    groups = ref<
-      Record<string, { mode: string; title: string; creator: string }>
-    >(Object.create(null)),
-    albums = ref<Summary[]>([]),
+  const entries = shallowRef<Entry[]>([]);
+  const plan = ref(groupFiles([], creator, collection));
+  function setEntries(files: Entry[]) {
+    plan.value = groupFiles(files, creator, collection, plan.value.folders);
+    entries.value = files;
+  }
+  const folders = computed(() => plan.value.folders);
+  function remove(id: string) {
+    if (busy.value || request.value) return;
+    const remaining = entries.value.filter(
+      (e) => plan.value.bySource.get(e.folder)?.id !== id,
+    );
+    setEntries(remaining);
+  }
+  const albums = ref<Summary[]>([]),
     creators = ref<Creator[]>([]);
   const batch = ref<Batch>(),
     current = ref(""),
@@ -53,16 +64,6 @@ export function useImport(creator = "", collection = "") {
         : video.value
       : undefined,
   }));
-  const folders = computed(() => {
-    const counts = new Map<string, number>();
-    for (const { folder } of entries.value)
-      counts.set(folder, (counts.get(folder) ?? 0) + 1);
-    return Array.from(counts, ([name, n]) => ({
-      name,
-      n,
-      group: groups.value[name]!,
-    }));
-  });
   // 批次创建后列表固定，串行上传只需记录已确认的连续项数。
   const done = ref(0);
   const imageTypes = computed(() => formatCounts(entries.value, "image"));
@@ -73,27 +74,25 @@ export function useImport(creator = "", collection = "") {
     skipped.value += sources.length - detected.length;
     if (entries.value.length + detected.length > 5000)
       throw Error("每批最多导入 5000 项，请分批选择");
-    for (const s of detected.sort((a, b) =>
-      order.compare(a.file.name, b.file.name),
-    )) {
-      groups.value[s.folder] ??= {
-        mode: collection
-          ? "existing:" + collection
-          : s.folder || creator
-            ? "new"
-            : "",
-        creator: creator || s.folder.split("/").at(-2) || "",
-        title: s.folder.split("/").pop() ?? "",
-      };
-      entries.value.push(s);
-    }
+    setEntries(
+      entries.value.concat(
+        detected.sort(
+          (a, b) =>
+            order.compare(a.file.name, b.file.name) ||
+            order.compare(a.folder, b.folder),
+        ),
+      ),
+    );
   }
-  function choose(e: Event) {
-    const input = e.target as HTMLInputElement;
-    const sources = Array.from(input.files ?? [], (file) => ({
+  function fromFiles(files: File[]) {
+    return files.map((file) => ({
       file,
       folder: file.webkitRelativePath.split("/").slice(0, -1).join("/"),
     }));
+  }
+  function choose(e: Event) {
+    const input = e.target as HTMLInputElement;
+    const sources = fromFiles(Array.from(input.files ?? []));
     void run(() => add(sources));
     input.value = "";
   }
@@ -104,8 +103,7 @@ export function useImport(creator = "", collection = "") {
   }
   function accept(roots: FileSystemEntry[], files: File[]) {
     void run(async () => {
-      if (!roots.length)
-        return add(files.map((file) => ({ file, folder: "" })));
+      if (!roots.length) return add(fromFiles(files));
       const sources: Source[] = [];
       for (const entry of roots) sources.push(...(await walk(entry)));
       await add(sources);
@@ -117,7 +115,7 @@ export function useImport(creator = "", collection = "") {
       if (entries.value.length > 5000)
         throw Error("每批最多导入 5000 项，请分批选择");
       const items = entries.value.map(({ file, kind, folder }) => {
-        const g = groups.value[folder]!;
+        const g = plan.value.bySource.get(folder)!.group;
         if (g.mode === "new" && !g.title.trim())
           throw Error("请填写作品集名称");
         if (
@@ -217,6 +215,7 @@ export function useImport(creator = "", collection = "") {
     busy,
     error,
     folders,
+    remove,
     done,
     skipped,
   };

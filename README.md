@@ -53,7 +53,7 @@
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/kci-lnk/yochacha/main/compose.release.yaml -o compose.yaml
-printf 'YOCHACHA_VERSION=0.1.5\nYOCHACHA_SECURE=0\n' > .env
+printf 'YOCHACHA_VERSION=0.1.6\nYOCHACHA_SECURE=0\n' > .env
 docker compose up -d --wait
 ```
 
@@ -62,14 +62,14 @@ docker compose up -d --wait
 
 ```powershell
 Invoke-WebRequest https://raw.githubusercontent.com/kci-lnk/yochacha/main/compose.release.yaml -OutFile compose.yaml
-@("YOCHACHA_VERSION=0.1.5", "YOCHACHA_SECURE=0") | Set-Content -Encoding ascii .env
+@("YOCHACHA_VERSION=0.1.6", "YOCHACHA_SECURE=0") | Set-Content -Encoding ascii .env
 docker compose up -d --wait
 ```
 
 </details>
 
 1. 打开 [本机私匣](http://127.0.0.1:4380)，直接创建管理员账号。
-2. 确认是否启用媒体加密。默认开启，首次成功入库后存储模式固定。请离线保存并回填验证恢复密钥。
+2. 确认是否启用媒体加密。默认关闭，云服务器等环境建议开启。首次成功入库后存储模式固定。启用后请离线保存并回填验证恢复密钥。
 3. 打开「导入」，用一小组文件检查分组和处理结果，再导入其余收藏。
 
 > [!TIP]

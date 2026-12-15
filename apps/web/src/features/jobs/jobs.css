@@ -58,11 +58,13 @@
   color: var(--fg);
   font-size: 16px;
 }
-.task-empty svg:first-child {
+.task-empty > svg {
   width: 36px;
   height: 36px;
-  color: #9adabe;
   stroke-width: 1.6;
+}
+.task-empty > .completed {
+  color: #9adabe;
 }
 .task-empty .btn {
   color: var(--accent);

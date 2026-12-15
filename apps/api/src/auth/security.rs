@@ -10,6 +10,24 @@ use yo_crypto as crypto;
 use yo_crypto::Key;
 use zeroize::Zeroizing;
 
+pub(super) async fn verify_password(app: &App, u: &User, current_password: String) -> Result<i64> {
+    password_valid(&current_password)?;
+    attempt(app, &u.username).await?;
+    let (hash, epoch): (String, i64) = sqlx::query_as("SELECT hash,epoch FROM users WHERE id=?")
+        .bind(&u.id)
+        .fetch_one(&app.db)
+        .await?;
+    let current = Zeroizing::new(current_password);
+    let slot = app.kdf.acquire().await.unwrap();
+    let valid = tokio::task::spawn_blocking(move || crypto::verify(&current, &hash)).await?;
+    drop(slot);
+    if !valid {
+        return Err(bad("当前密码不正确"));
+    }
+
+    Ok(epoch)
+}
+
 #[derive(Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Rename {
@@ -29,20 +47,7 @@ pub(super) async fn rename(State(app): State<App>, u: User, Json(req): Json<Rena
     if req.username == u.username {
         return Err(bad("新用户名与当前用户名相同"));
     }
-    password_valid(&req.current_password)?;
-    attempt(&app, &u.username).await?;
-    let (hash, epoch): (String, i64) = sqlx::query_as("SELECT hash,epoch FROM users WHERE id=?")
-        .bind(&u.id)
-        .fetch_one(&app.db)
-        .await?;
-    let current = Zeroizing::new(req.current_password);
-    let slot = app.kdf.acquire().await.unwrap();
-    let valid = tokio::task::spawn_blocking(move || crypto::verify(&current, &hash)).await?;
-    drop(slot);
-    if !valid {
-        return Err(bad("当前密码不正确"));
-    }
-
+    let epoch = verify_password(&app, &u, req.current_password).await?;
     // 登录和恢复也在 gate 内核对 epoch，避免旧凭据在改名后创建会话。
     let _gate = app.gate.lock().await;
     u.check()?;
