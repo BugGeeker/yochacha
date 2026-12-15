@@ -242,14 +242,18 @@ try {
   );
   assert.equal(count, seen.size);
   assert.equal(playback, 1);
-  assert.ok(maxImages < 10 && after.nodes < 1600);
+  // 390×844 下最多 8 张处在加载窗口，另有 2 个未完成请求。
+  const memory = await page.evaluate(() => navigator.deviceMemory);
+  const idleMiB = memory && memory <= 4 ? 48 : memory && memory >= 8 ? 128 : 80;
+  const maxMounted = 8 + 2 + Math.floor((idleMiB * 1024 ** 2) / (1800 * 1200 * 4));
+  assert.ok(maxImages <= maxMounted && after.nodes < 1600);
   assert.ok(await page.evaluate(() => window.activeImages() > 0));
   // 跨过可复用窗口，确保多轮滚动不会保留旧 URL。
   const samples = [];
   for (let n = 0; n < 3; n++) {
     for (let i = 0; i < 500; i += 25) await visit(i);
     const active = await page.evaluate(() => window.activeImages());
-    assert.ok(active <= 10);
+    assert.ok(active <= maxMounted);
     samples.push({ active, ...(await measure()) });
   }
   console.log(JSON.stringify({ samples }));
@@ -266,7 +270,7 @@ try {
   await page.getByText("画廊已隐藏").waitFor();
   assert.equal(await page.evaluate(() => window.activeImages()), 0);
 
-  // 超过 6 个近期封面后回滑，验证播放器卸载后仍可复用缩略图及播放选项。
+  // 超过 12 个近期视频节点后回滑，仍可复用封面及播放选项。
   items.length = 24;
   for (const item of items) {
     Object.assign(item, {

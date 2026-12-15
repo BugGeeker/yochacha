@@ -7,9 +7,13 @@ vi.mock("./useReadingQuality", () => ({
   listImageId: (c: Card) => c.thumbnail,
   useReadingQuality: () => ({ quality: ref("optimized") }),
 }));
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 it("保留已加载的最近图片，限制解码面积，版本失效或移除时释放", async () => {
+  vi.useFakeTimers();
   class ImageStub {
     naturalWidth = 2048;
     naturalHeight = 2048;
@@ -41,8 +45,14 @@ it("保留已加载的最近图片，限制解码面积，版本失效或移除�
   await visit(a!);
   await visit(c!);
   await visit(d!, false);
+  expect([...idle]).toEqual(["a", "c", "d"]);
+  vi.advanceTimersByTime(1200);
   expect([...idle]).toEqual(["a", "c"]);
-  cards.value = [{ ...a!, thumbnail: "updated" }];
+  await visit(d!, false);
+  remember(d!, { target: new ImageStub() } as unknown as Event);
+  vi.advanceTimersByTime(1500);
+  expect([...idle]).toEqual(["c", "d"]);
+  cards.value = [{ ...d!, thumbnail: "updated" }];
   await nextTick();
   expect(idle.size).toBe(0);
   scope.stop();

@@ -1,9 +1,8 @@
-import { reactive, watch } from "vue";
+import { computed, onScopeDispose, reactive, watch } from "vue";
 import type { Card } from "@yochacha/api-client";
 import { listImageId, useReadingQuality } from "./useReadingQuality";
 
-// Only completed images may stay mounted outside the preload window.
-// Charge natural pixels, not compressed file size or CSS display size.
+// Offscreen only. The viewport and preload window never consume idle slots.
 export function useRetainedImages(
   cards: () => Card[],
   nearby: () => Set<string>,
@@ -12,52 +11,105 @@ export function useRetainedImages(
   const { quality } = useReadingQuality();
   const memory = (navigator as Navigator & { deviceMemory?: number })
     .deviceMemory;
-  const budget =
-    (memory && memory <= 4 ? 32 : memory && memory >= 8 ? 96 : 64) * 1024 ** 2;
+  const tier = memory && memory <= 4 ? 0 : memory && memory >= 8 ? 2 : 1;
+  const budget = (grid ? [32, 64, 96] : [48, 80, 128])[tier]! * 1024 ** 2;
+  const limit = grid ? 96 : 24;
+  const byId = computed(() => new Map(cards().map((card) => [card.id, card])));
   const loaded = new Map<
     string,
     { bytes: number; version: ReturnType<typeof listImageId> }
   >();
+  const pending = new Map<string, ReturnType<typeof setTimeout>>();
   const idle = reactive(new Set<string>());
+
+  function cancel(id: string) {
+    clearTimeout(pending.get(id));
+    pending.delete(id);
+  }
+  function forget(id: string) {
+    cancel(id);
+    idle.delete(id);
+    loaded.delete(id);
+  }
+  function trim() {
+    let remaining = budget;
+    let count = 0;
+    for (const id of [...idle].reverse()) {
+      const entry = loaded.get(id);
+      if (!entry) continue;
+      if (entry.bytes > remaining || count >= limit) forget(id);
+      else {
+        remaining -= entry.bytes;
+        count++;
+      }
+    }
+  }
   function remember(card: Card, event: Event) {
     const img = event.target;
-    if (card.grant || !(img instanceof HTMLImageElement) || !img.naturalWidth)
+    if (
+      card.grant ||
+      (!grid && card.kind === "video") ||
+      !(img instanceof HTMLImageElement) ||
+      !img.naturalWidth
+    )
       return;
+    if (!nearby().has(card.id) && !pending.has(card.id)) return;
     loaded.set(card.id, {
       bytes: img.naturalWidth * img.naturalHeight * 4,
       version: listImageId(card, grid),
     });
+    if (pending.has(card.id)) {
+      cancel(card.id);
+      trim();
+    }
   }
   watch(
     () => new Set(nearby()),
     (current, previous) => {
-      for (const id of current) idle.delete(id);
-      for (const id of previous)
-        if (!current.has(id) && loaded.has(id)) idle.add(id);
-      let remaining = budget;
-      // Visible and preloading cards always win, even on wide screens.
-      let count = current.size;
-      for (const id of [...idle].reverse()) {
-        const bytes = loaded.get(id)!.bytes;
-        if (bytes > remaining || count >= 48) {
-          idle.delete(id);
-          loaded.delete(id);
-        } else {
-          remaining -= bytes;
-          count++;
-        }
+      for (const id of current) {
+        cancel(id);
+        idle.delete(id);
       }
+      for (const id of previous) {
+        if (current.has(id)) continue;
+        const card = byId.value.get(id);
+        if (!card || card.grant || (!grid && card.kind === "video")) continue;
+        if (!loaded.has(id)) {
+          // A quick reversal should reuse in-flight work. Bound both its age and concurrency.
+          if (!listImageId(card, grid)) continue;
+          if (pending.size >= (grid ? 8 : 2))
+            forget(pending.keys().next().value!);
+          pending.set(
+            id,
+            setTimeout(() => forget(id), 1200),
+          );
+        }
+        idle.add(id);
+      }
+      trim();
     },
   );
-  watch([quality, cards], ([, items]) => {
-    const current = new Map(items.map((c) => [c.id, c]));
+  watch([quality, byId], ([mode, current], [prior, previous]) => {
+    for (const id of pending.keys()) {
+      const card = current.get(id);
+      const old = previous.get(id);
+      if (
+        mode !== prior ||
+        !card ||
+        !old ||
+        card.grant ||
+        listImageId(old, grid) !== listImageId(card, grid)
+      )
+        forget(id);
+    }
     for (const [id, entry] of loaded) {
       const card = current.get(id);
-      if (!card || card.grant || entry.version !== listImageId(card, grid)) {
-        idle.delete(id);
-        loaded.delete(id);
-      }
+      if (!card || card.grant || entry.version !== listImageId(card, grid))
+        forget(id);
     }
+  });
+  onScopeDispose(() => {
+    for (const timer of pending.values()) clearTimeout(timer);
   });
   return { idle, remember };
 }

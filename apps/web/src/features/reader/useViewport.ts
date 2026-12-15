@@ -16,9 +16,9 @@ export function useViewport(
   const sizes = reactive(new Map<string, string>());
   const near = reactive(new Set<string>()),
     visible = reactive(new Set<string>());
-  // 只在本次阅读中保留最近的封面和播放选项，视频解码器仍随预加载窗口释放。
+  // 保留最近的空播放器节点、封面和播放选项，视频解码器仍随预加载窗口释放。
   const recentVideos = reactive(new Set<string>());
-  const posterLimit = 6;
+  const posterLimit = 12;
   const root = ref<HTMLElement>(),
     tail = ref<HTMLElement>();
   function observe(set: Set<string>, margin: number) {

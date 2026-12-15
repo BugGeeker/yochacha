@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { server, client, password, fixture } from "../support/api.mjs";
-test("混排作品，滚动卸载后点击续播", async ({ page }) => {
+test("混排作品，滚动释放视频源后点击续播", async ({ page }) => {
   const s = await server(
       (process.env.YO_BROWSER === "webkit"
         ? 20
@@ -64,7 +64,8 @@ test("混排作品，滚动卸载后点击续播", async ({ page }) => {
     await expect(play).toHaveAttribute("data-state", "paused");
     await expect(play).toHaveText("");
     await articles.last().scrollIntoViewIfNeeded();
-    await expect(v).toHaveCount(0);
+    await expect(v).not.toHaveAttribute("src", /.+/);
+    await expect(v).toHaveJSProperty("paused", true);
     await articles.first().scrollIntoViewIfNeeded();
     await expect(v).toBeVisible();
     await expect(play).toHaveAccessibleName(
@@ -177,7 +178,8 @@ async function touchSort(desktop, detail) {
   const context = await desktop
     .context()
     .browser()
-    .newContext({locale:"zh-CN",
+    .newContext({
+      locale: "zh-CN",
       viewport: { width: 390, height: 844 },
       hasTouch: true,
       reducedMotion: "no-preference",

@@ -1,5 +1,5 @@
 import { ref, watch } from "vue";
-import { setLanguage, type Status } from "@yochacha/api-client";
+import type { Status } from "@yochacha/api-client";
 export const languages = {
   "zh-CN": "简体中文",
   "zh-TW": "繁體中文",
@@ -35,6 +35,8 @@ export function applyStatus(status: Status) {
 }
 export async function saveLocale(value: string) {
   const id = identity;
+  const { setLanguage } = await import("./features/account/language");
+  if (id !== identity) return;
   await setLanguage({ body: { locale: value } });
   if (id === identity) locale.value = value as Locale;
 }

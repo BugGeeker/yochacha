@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { server, client, password, fixture } from "../support/api.mjs";
 
-test("连续阅读来回滚动时复用视频封面，释放离屏播放器", async ({
+test("连续阅读来回滚动时复用视频封面，保留节点并释放离屏视频源", async ({
   page,
   browserName,
 }) => {
@@ -67,14 +67,20 @@ test("连续阅读来回滚动时复用视频封面，释放离屏播放器", as
       1,
     );
     const initial = requests.slice();
+    const nodes = await Promise.all(
+      [video, poster, photo].map((x) => x.elementHandle()),
+    );
     const roundTrip = async () => {
       await articles.last().scrollIntoViewIfNeeded();
-      await expect(video).toHaveCount(0);
+      await expect(video).toHaveCount(1);
+      await expect(video).not.toHaveAttribute("src", /.+/);
       await expect(poster).toHaveCount(1);
       await top.scrollIntoViewIfNeeded();
       await expect(video).toBeVisible();
       await expect(poster).toHaveCSS("opacity", "1");
       await poster.evaluate((img) => img.decode());
+      for (const node of nodes)
+        expect(await node.evaluate((el) => el.isConnected)).toBe(true);
     };
     await roundTrip();
     await photo.evaluate((img) => img.decode());
@@ -122,7 +128,8 @@ test("连续阅读来回滚动时复用视频封面，释放离屏播放器", as
     expect(await video.evaluate((v) => v.hasAttribute("src"))).toBe(false);
     const streams = requests.filter((r) => r === "stream").length;
     await articles.last().scrollIntoViewIfNeeded();
-    await expect(video).toHaveCount(0);
+    await expect(video).toHaveCount(1);
+    await expect(video).not.toHaveAttribute("src", /.+/);
     await top.scrollIntoViewIfNeeded();
     await expect(video).toBeVisible();
     expect(requests.filter((r) => r === "stream")).toHaveLength(streams);

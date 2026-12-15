@@ -104,7 +104,7 @@ function waiting() {
 }
 function onPause() {
   const v = video.value;
-  if (!v || v.error || !v.paused) return;
+  if (!v?.hasAttribute("src") || v.error || !v.paused) return;
   save();
   phase.value = v.ended ? "ended" : "paused";
   if (v.ended) {
@@ -239,7 +239,7 @@ onBeforeUnmount(releaseVideo);
     :class="{ revealed: !showPoster && !error, away: paused }"
   >
     <video
-      v-if="near && src && !error"
+      v-if="src && !error"
       :key="src"
       ref="video"
       :class="{ 'cover-frame': !poster && !controls }"
