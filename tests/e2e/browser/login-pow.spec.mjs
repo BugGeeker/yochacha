@@ -340,3 +340,59 @@ test("挑战预取遇到服务限流时，切换用户名仍保留倒计时", as
     await s.close();
   }
 });
+
+test("普通 HTTP 常用设备退出后仍可在同名冷却期间一次登录", async ({
+  page,
+  browserName,
+}) => {
+  const s = await server(0);
+  const login = credentials();
+  const other = client(s.base);
+  try {
+    await other("setup", { ...login, encrypted: false, locale: "zh-CN" });
+    const origin =
+      browserName === "chromium"
+        ? s.base.replace("127.0.0.1", "gallery.test")
+        : s.base;
+    const marker = async () =>
+      (await page.context().cookies(origin + sessions)).find(
+        (c) => c.name === "yo_device",
+      );
+    await page.goto(origin);
+    const fill = async () => {
+      await field(page, "用户名").fill(login.username);
+      await field(page, "密码").fill(login.password);
+    };
+    await fill();
+    await button(page, "登录").click();
+    await button(page, "个人菜单").click();
+    await button(page, "退出登录").click();
+    await button(page, "确认退出").click();
+    await expect(button(page, "登录")).toBeVisible();
+    const before = await marker();
+    expect(before).toMatchObject({
+      httpOnly: true,
+      secure: false,
+      sameSite: "Strict",
+      path: sessions,
+    });
+    const submissions = [];
+    page.on("request", (req) => {
+      if (req.url() === origin + sessions)
+        submissions.push(req.postDataJSON().proof.challenge.limit);
+    });
+    await fill();
+    const invalid = { ...login, password: "fixture-invalid" };
+    await other("sessions", invalid, "POST", 400);
+    await other("sessions", invalid, "POST", 400);
+    await other("sessions", invalid, "POST", 429);
+    await button(page, "登录").click();
+    await expect(button(page, "个人菜单")).toBeVisible();
+    expect(submissions).toEqual([327680]);
+    const after = await marker();
+    expect(after).toBeDefined();
+    expect(after.value === before.value).toBe(false);
+  } finally {
+    await s.close();
+  }
+});

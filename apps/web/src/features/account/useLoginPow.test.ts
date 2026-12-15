@@ -151,6 +151,39 @@ it("solves one stronger signed challenge and stops on further upgrades", async (
   scope.stop();
 });
 
+it("allows one new upgrade when the stronger proof expired", async () => {
+  vi.useFakeTimers();
+  const { pow, login, get, sent, scope } = fixture();
+  const stronger = new api.ApiError(
+    409,
+    "upgrade",
+    "pow_upgrade",
+    undefined,
+    undefined,
+    {
+      limit: 32,
+      salt: "new",
+      target: "test",
+      signature: "sig",
+      tick: 1,
+      expires: 10,
+    },
+  );
+  const expired = new api.ApiError(410, "expired", "pow_expired");
+  login
+    .mockRejectedValueOnce(stronger)
+    .mockRejectedValueOnce(expired)
+    .mockRejectedValueOnce(stronger)
+    .mockRejectedValueOnce(expired);
+  const result = expect(pow.signIn(credentials)).rejects.toBe(expired);
+  await vi.advanceTimersByTimeAsync(100);
+  await result;
+  expect(get).toHaveBeenCalledTimes(2);
+  expect(login).toHaveBeenCalledTimes(4);
+  expect(sent.mock.calls.map(([proof]) => proof.limit)).toEqual([8, 32, 8, 32]);
+  scope.stop();
+});
+
 it("does not resubmit credentials after a rate limit", async () => {
   vi.useFakeTimers();
   const { pow, login, scope } = fixture();

@@ -17,11 +17,7 @@ use zeroize::Zeroizing;
 const ATTEMPT_WINDOW: Duration = Duration::from_secs(60);
 const MAX_ATTEMPT_KEYS: usize = 5000;
 
-enum AttemptLimit {
-    Full,
-    Wait(Duration),
-}
-
+// Non-login checks must not consume or reset a browser's login allowance.
 fn prune_attempts(attempts: &mut std::collections::HashMap<String, Vec<Instant>>, time: Instant) {
     attempts.retain(|_, times| {
         times
@@ -30,35 +26,23 @@ fn prune_attempts(attempts: &mut std::collections::HashMap<String, Vec<Instant>>
     });
 }
 
-async fn reserve_attempt(app: &App, name: &str) -> std::result::Result<(), AttemptLimit> {
+pub(crate) async fn attempt(app: &App, name: &str) -> Result<()> {
     let mut a = app.attempts.lock().await;
     let key = name.to_ascii_lowercase();
     let time = Instant::now();
     if a.len() >= MAX_ATTEMPT_KEYS && !a.contains_key(&key) {
         prune_attempts(&mut a, time);
         if a.len() >= MAX_ATTEMPT_KEYS {
-            return Err(AttemptLimit::Full);
+            return Err(Error(StatusCode::TOO_MANY_REQUESTS, "请稍后登录"));
         }
     }
     let times = a.entry(key).or_default();
     times.retain(|t| time.duration_since(*t) < ATTEMPT_WINDOW);
     if times.len() >= 10 {
-        return Err(AttemptLimit::Wait(
-            ATTEMPT_WINDOW - time.duration_since(times[0]),
-        ));
+        return Err(Error(StatusCode::TOO_MANY_REQUESTS, "请稍后重试"));
     }
     times.push(time);
     Ok(())
-}
-
-pub(crate) async fn attempt(app: &App, name: &str) -> Result<()> {
-    reserve_attempt(app, name).await.map_err(|limit| {
-        let message = match limit {
-            AttemptLimit::Full => "请稍后登录",
-            AttemptLimit::Wait(_) => "请稍后重试",
-        };
-        Error(StatusCode::TOO_MANY_REQUESTS, message)
-    })
 }
 
 #[derive(serde::Deserialize, utoipa::ToSchema)]
@@ -86,18 +70,12 @@ pub(super) async fn login(
     validate(&c)?;
     let proof = request.proof.ok_or_else(|| bad("请刷新页面后再登录"))?;
     let solved = app.login_pow.consume(proof).await?;
-    let permit = match app.login_limits.begin(&c.username, solved) {
+    let permit = match app.login_limits.admit(&c.username, solved, &h, app.secure) {
         Ok(permit) => permit,
         Err(Block::Wait(delay)) => return Ok(wait_response(delay, false)),
         Err(Block::Upgrade(required)) => return Ok(app.login_pow.upgrade(required)),
         Err(Block::Full) => return Ok(wait_response(Duration::from_secs(5), true)),
     };
-    if let Err(limit) = reserve_attempt(&app, &c.username).await {
-        return Ok(match limit {
-            AttemptLimit::Wait(delay) => wait_response(delay, false),
-            AttemptLimit::Full => wait_response(Duration::from_secs(5), true),
-        });
-    }
     authenticate(&app, h, c, permit).await
 }
 
@@ -124,6 +102,9 @@ async fn authenticate(app: &App, h: HeaderMap, c: Credentials, permit: Permit) -
         return rejected(permit.failed());
     };
     let uid: String = r.get("id");
+    if !permit.matches_user(&uid) {
+        return Err(expired());
+    }
     let encrypted: bool = r.get("encrypted");
     let wrapped: Option<Vec<u8>> = r.get("wrapped");
     let salt: Option<Vec<u8>> = r.get("salt");
@@ -131,7 +112,7 @@ async fn authenticate(app: &App, h: HeaderMap, c: Credentials, permit: Permit) -
     let pass = Zeroizing::new(c.password);
     let check = app
         .kdf
-        .run(move || {
+        .login(permit.device().is_some(), move || {
             if !crypto::verify(&pass, &hash) {
                 return Ok(PasswordCheck::Rejected(permit.failed()));
             }
@@ -192,28 +173,40 @@ async fn authenticate(app: &App, h: HeaderMap, c: Credentials, permit: Permit) -
     let token = crypto::encode(&crypto::random());
     user.token = digest(&token);
     let reply = user.describe();
-    // Complete bookkeeping before publishing the session, with the account
-    // still reserved, so no later login can lose its own attempt.
-    app.attempts
-        .lock()
-        .await
-        .remove(&c.username.to_ascii_lowercase());
     let mut sessions = app.sessions.write().await;
     if let Some(old) = cookie(&h, app.secure).and_then(|t| sessions.remove(&t)) {
         old.cancel.cancel()
     }
     sessions.insert(user.token.clone(), user);
     drop(sessions);
-    permit.success();
-
-    Ok((
+    let ready = reply.step == Step::Ready;
+    let mut response = (
         [(
             header::SET_COOKIE,
             session_cookie(app.secure, &token, 43200),
         )],
         Json(reply),
     )
-        .into_response())
+        .into_response();
+    if ready {
+        remember(app, &uid, &c.username, permit.device(), &mut response);
+    }
+    permit.success();
+    Ok(response)
+}
+
+pub(super) fn remember(
+    app: &App,
+    uid: &str,
+    name: &str,
+    old: Option<&str>,
+    response: &mut Response,
+) {
+    if let Some(cookie) = app.login_limits.remember(uid, name, app.secure, old) {
+        response
+            .headers_mut()
+            .append(header::SET_COOKIE, cookie.parse().unwrap());
+    }
 }
 
 #[utoipa::path(
@@ -236,6 +229,7 @@ pub(super) async fn logout(State(app): State<App>, h: HeaderMap) -> Result<Respo
 }
 
 pub async fn revoke(app: &App, uid: &str) {
+    app.login_limits.forget(uid);
     app.sessions.write().await.retain(|_, u| {
         if u.id == uid {
             u.cancel.cancel();
@@ -328,13 +322,18 @@ mod tests {
     use crate::{backup, bootstrap::open_library};
     use tokio::task::JoinSet;
 
-    async fn fixture() -> (tempfile::TempDir, App) {
+    async fn library(secure: bool) -> (tempfile::TempDir, App) {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().to_owned();
         let backup = backup::Control::init(root.clone(), root.join("objects"), Default::default())
             .await
             .unwrap();
-        let app = open_library(backup, false).await.unwrap();
+        let app = open_library(backup, secure).await.unwrap();
+        (temp, app)
+    }
+
+    async fn fixture() -> (tempfile::TempDir, App) {
+        let (temp, app) = library(false).await;
         // Any unexpected account lookup would now produce a database error.
         app.db.close().await;
         (temp, app)
@@ -351,11 +350,15 @@ mod tests {
         let router = crate::http::router::build(&app);
         tokio::time::pause();
         for (method, path, burst) in [
-            (Method::POST, "/api/sessions", 20),
-            (Method::GET, "/api/sessions/challenge", 30),
+            (Method::POST, "/api/sessions", 16),
+            (Method::GET, "/api/sessions/challenge", 25),
         ] {
             for _ in 0..burst {
-                assert!(app.login_limits.throttle(&method, path).is_none());
+                assert!(
+                    app.login_limits
+                        .throttle(&method, path, &HeaderMap::new(), false)
+                        .is_none()
+                );
             }
             let request = Request::builder()
                 .method(method)
@@ -412,13 +415,84 @@ mod tests {
             attempts.insert(i.to_string(), vec![now]);
         }
         drop(attempts);
-        assert!(matches!(
-            reserve_attempt(&app, "new").await,
-            Err(AttemptLimit::Full)
-        ));
+        assert_eq!(
+            attempt(&app, "new").await.unwrap_err().0,
+            StatusCode::TOO_MANY_REQUESTS
+        );
         app.attempts.lock().await.get_mut("0").unwrap()[0] = now - ATTEMPT_WINDOW;
         attempt(&app, "new").await.unwrap();
         assert_eq!(app.attempts.lock().await.len(), MAX_ATTEMPT_KEYS);
+    }
+
+    #[tokio::test]
+    async fn marker_cannot_authenticate_or_clear_the_public_window() {
+        let (_temp, app) = library(true).await;
+        sqlx::query("INSERT INTO settings(id,encrypted) VALUES(1,0)")
+            .execute(&app.db)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO users(id,username,hash,admin,first_login) VALUES('uid','Owner',?,1,0)",
+        )
+        .bind(crypto::password_hash("fixture").unwrap())
+        .execute(&app.db)
+        .await
+        .unwrap();
+        let sign_in = |headers, password: &str| {
+            let request = LoginRequest {
+                account: Credentials {
+                    username: "owner".into(),
+                    password: password.to_owned(),
+                },
+                proof: Some(serde_json::from_value(app.login_pow.test_proof()).unwrap()),
+            };
+            login(State(app.clone()), headers, Json(request))
+        };
+        let device_only = |response: Response| {
+            let cookie = response
+                .headers()
+                .get_all(header::SET_COOKIE)
+                .iter()
+                .filter_map(|h| h.to_str().ok())
+                .find(|line| line.starts_with("__Host-yo_device="))
+                .unwrap();
+            let mut headers = HeaderMap::new();
+            headers.insert(
+                header::COOKIE,
+                cookie.split(';').next().unwrap().parse().unwrap(),
+            );
+            headers
+        };
+        // Exhausting other credential checks cannot prevent or be cleared by login.
+        app.attempts
+            .lock()
+            .await
+            .insert("owner".into(), vec![Instant::now(); 10]);
+        let first = device_only(sign_in(HeaderMap::new(), "fixture").await.unwrap());
+        assert!(crate::auth::lookup(&app, &first).await.is_none());
+        for _ in 0..10 {
+            assert!(
+                app.login_limits
+                    .begin("owner", crate::auth::pow::BASE)
+                    .is_ok()
+            );
+        }
+        assert_eq!(
+            sign_in(first.clone(), "wrong").await.unwrap_err().0,
+            StatusCode::BAD_REQUEST
+        );
+        let next = device_only(sign_in(first.clone(), "fixture").await.unwrap());
+        assert_eq!(app.attempts.lock().await["owner"].len(), 10);
+        assert_eq!(
+            sign_in(first, "fixture").await.unwrap().status(),
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        revoke(&app, "uid").await;
+        assert_eq!(
+            sign_in(next, "fixture").await.unwrap().status(),
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        assert!(app.sessions.read().await.is_empty());
     }
 
     #[tokio::test]
@@ -442,10 +516,13 @@ mod tests {
             assert_eq!(check(invalid).await.unwrap_err().0, StatusCode::BAD_REQUEST);
         }
         assert!(app.attempts.lock().await.is_empty());
-        app.attempts
-            .lock()
-            .await
-            .insert("example".into(), vec![Instant::now(); 10]);
+        for _ in 0..10 {
+            assert!(
+                app.login_limits
+                    .begin("example", crate::auth::pow::BASE)
+                    .is_ok()
+            );
+        }
         let limited = check(read()).await.unwrap();
         assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
         assert_eq!(limited.headers()[header::RETRY_AFTER], "60");

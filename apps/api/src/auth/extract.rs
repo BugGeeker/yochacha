@@ -78,11 +78,17 @@ pub(super) fn cookie(h: &HeaderMap, secure: bool) -> Option<String> {
     } else {
         "yo_session="
     };
-    h.get(header::COOKIE)?
-        .to_str()
-        .ok()?
-        .split(';')
-        .find_map(|v| v.trim().strip_prefix(prefix).map(digest))
+    cookie_value(h, prefix).map(digest)
+}
+
+// HTTP/2 may split cookie pairs across multiple fields.
+pub(super) fn cookie_value<'a>(headers: &'a HeaderMap, prefix: &str) -> Option<&'a str> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|line| line.split(';'))
+        .find_map(|part| part.trim().strip_prefix(prefix))
 }
 
 pub(crate) async fn lookup(app: &App, h: &HeaderMap) -> Option<User> {
@@ -124,4 +130,7 @@ fn session_cookie_scope() {
     );
     assert_eq!(cookie(&h, true), Some(digest("prod")));
     assert_eq!(cookie(&h, false), Some(digest("dev")));
+    h.insert(header::COOKIE, "yo_device=marker".parse().unwrap());
+    h.append(header::COOKIE, "yo_session=split".parse().unwrap());
+    assert_eq!(cookie(&h, false), Some(digest("split")));
 }

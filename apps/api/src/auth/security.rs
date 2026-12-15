@@ -12,7 +12,7 @@ use zeroize::Zeroizing;
 
 pub(super) async fn verify_password(app: &App, u: &User, current_password: String) -> Result<i64> {
     password_valid(&current_password)?;
-    attempt(app, &u.username).await?;
+    attempt(app, &format!("security/{}", u.id)).await?;
     let (hash, epoch): (String, i64) = sqlx::query_as("SELECT hash,epoch FROM users WHERE id=?")
         .bind(&u.id)
         .fetch_one(&app.db)
@@ -111,7 +111,7 @@ pub(super) async fn update(
     if req.rotate_recovery && !u.encrypted {
         return Err(denied());
     }
-    attempt(&app, &u.username).await?;
+    attempt(&app, &format!("security/{}", u.id)).await?;
     let row = sqlx::query("SELECT hash,salt,wrapped,epoch FROM users WHERE id=?")
         .bind(&u.id)
         .fetch_one(&app.db)

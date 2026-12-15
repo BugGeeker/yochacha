@@ -4,6 +4,7 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { request } from "node:https";
 import { setTimeout as sleep } from "node:timers/promises";
 import assert from "node:assert/strict";
+import { withLoginProof } from "../support/api.mjs";
 export async function verifyTls({ project, dir, owner, path, auth, cipher }) {
   const tls = dir + "/tls";
   await mkdir(tls);
@@ -111,20 +112,27 @@ subjectAltName=DNS:gallery.example.com,DNS:origin.example.com,DNS:cdn.example.co
         break;
       await sleep(100);
     }
+    const challenge = await get("gallery", "/api/sessions/challenge");
+    assert.equal(challenge.status, 200);
     const login = await get(
       "gallery",
       "/api/sessions",
       { "content-type": "application/json", "x-yochacha": "1" },
-      JSON.stringify(owner),
+      JSON.stringify(withLoginProof(owner, JSON.parse(challenge.bytes))),
     );
     assert.equal(login.status, 200);
-    const cookie = login.headers["set-cookie"][0];
-    assert(
-      cookie.startsWith("__Host-yo_session=") &&
-        cookie.includes("Secure") &&
-        cookie.includes("HttpOnly") &&
-        !cookie.includes("Domain="),
-    );
+    for (const name of ["__Host-yo_session=", "__Host-yo_device="]) {
+      const cookie = login.headers["set-cookie"].find((line) =>
+        line.startsWith(name),
+      );
+      assert(
+        cookie?.includes("Secure") &&
+          cookie.includes("Path=/;") &&
+          cookie.includes("SameSite=Strict") &&
+          cookie.includes("HttpOnly") &&
+          !cookie.includes("Domain="),
+      );
+    }
     const worker = await get("gallery", "/media-worker.js");
     assert.equal(worker.status, 200);
     assert.equal(worker.headers["cache-control"], "no-store");

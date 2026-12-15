@@ -87,11 +87,16 @@ export async function server(port = 4498, initialBinary) {
     },
   };
 }
-export async function loginBody(base, credentials) {
-  const r = await fetch(base + "/api/sessions/challenge");
+export async function loginBody(base, credentials, cookie = "") {
+  const r = await fetch(base + "/api/sessions/challenge", {
+    headers: { cookie },
+  });
   if (r.status === 404 && externalServers.has(base)) return credentials;
   if (!r.ok) throw Error("Login challenge HTTP " + r.status);
-  const challenge = await r.json();
+  return withLoginProof(credentials, await r.json());
+}
+
+export function withLoginProof(credentials, challenge) {
   const { salt, target, limit } = challenge;
   for (let number = 0; number < limit; number++) {
     if (hash("sha256", salt + number) === target)
@@ -101,7 +106,8 @@ export async function loginBody(base, credentials) {
 }
 
 export function client(base) {
-  let cookie = "";
+  let session = "",
+    device = "";
   return async function request(
     path,
     body,
@@ -109,8 +115,11 @@ export function client(base) {
     expect = 200,
     extra = {},
   ) {
+    const cookie = [session, path.startsWith("sessions") && device]
+      .filter(Boolean)
+      .join("; ");
     if (path === "sessions" && method === "POST")
-      body = await loginBody(base, body);
+      body = await loginBody(base, body, cookie);
     const r = await fetch(base + "/api/" + path, {
       method,
       headers: {
@@ -124,7 +133,11 @@ export function client(base) {
       },
       body: Buffer.isBuffer(body) ? body : JSON.stringify(body),
     });
-    cookie = r.headers.get("set-cookie")?.split(";")[0] ?? cookie;
+    for (const line of r.headers.getSetCookie()) {
+      const pair = line.split(";")[0];
+      if (/^(?:__Host-)?yo_session=/.test(pair)) session = pair;
+      if (/^(?:__Host-)?yo_device=/.test(pair)) device = pair;
+    }
     if (r.status !== expect)
       throw Error(
         method + " " + path + " expected " + expect + " got " + r.status,

@@ -158,6 +158,7 @@ export function useLoginPow() {
         if (job !== current) throw failed();
         if (!refreshed && performance.now() - current.started >= lifetimeMs) {
           refreshed = true;
+          upgraded = false;
           continue;
         }
         try {
@@ -173,6 +174,8 @@ export function useLoginPow() {
             error.code === "pow_expired"
           ) {
             refreshed = true;
+            // A fresh challenge starts at the default difficulty again.
+            upgraded = false;
             continue;
           }
           if (

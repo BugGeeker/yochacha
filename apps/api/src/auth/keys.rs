@@ -3,6 +3,7 @@ use crate::http::error::{Reply, Result, Success, bad, conflict, denied, expired,
 use crate::state::App;
 use axum::Json;
 use axum::extract::State;
+use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use sqlx::Row;
 use yo_crypto as crypto;
@@ -99,6 +100,7 @@ pub(super) async fn init(
     if count != 1 {
         return Err(conflict("密钥已经初始化"));
     }
+    app.login_limits.forget(uid);
     let mut sessions = app.sessions.write().await;
     sessions.retain(|token, s| {
         if s.id == *uid && token != &u.token {
@@ -133,12 +135,22 @@ pub(super) async fn confirm(
     State(app): State<App>,
     Session(u): Session,
     Json(req): Json<Recovery>,
-) -> Reply {
+) -> Result<Response> {
     if u.step != Step::VerifyRecovery {
         return Err(denied());
     }
     let _gate = app.gate.lock().await;
     u.check()?;
+    // A concurrent confirmation may already have completed while we waited.
+    if !app
+        .sessions
+        .read()
+        .await
+        .get(&u.token)
+        .is_some_and(|s| s.step == Step::VerifyRecovery)
+    {
+        return Err(denied());
+    }
     let wrapped: Vec<u8> = sqlx::query_scalar("SELECT recovery FROM users WHERE id=?")
         .bind(&u.id)
         .fetch_one(&app.db)
@@ -161,7 +173,9 @@ pub(super) async fn confirm(
         .get_mut(&u.token)
         .ok_or_else(expired)?
         .step = Step::Ready;
-    ok()
+    let mut response = ok()?.into_response();
+    super::session::remember(&app, &u.id, &u.username, None, &mut response);
+    Ok(response)
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]
@@ -184,7 +198,7 @@ pub(super) async fn recover(State(app): State<App>, Json(req): Json<Reset>) -> R
     if req.username.is_empty() || req.username.len() > 80 {
         return Err(invalid());
     }
-    attempt(&app, &req.username).await?;
+    attempt(&app, &format!("recovery/{}", req.username)).await?;
     let r = sqlx::query("SELECT id,recovery,epoch FROM users WHERE username=? AND verified=1")
         .bind(&req.username)
         .fetch_optional(&app.db)

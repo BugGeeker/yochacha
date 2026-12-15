@@ -41,21 +41,46 @@ pub(super) async fn hashed(app: &App, pass: String) -> Result<String> {
     app.kdf.run(move || Ok(crypto::password_hash(&pass)?)).await
 }
 
-pub(crate) struct Kdf(Arc<Semaphore>);
+pub(crate) struct Kdf {
+    total: Arc<Semaphore>,
+    anonymous: Arc<Semaphore>,
+}
 
 impl Default for Kdf {
     fn default() -> Self {
-        Self(Arc::new(Semaphore::new(2)))
+        Self {
+            total: Arc::new(Semaphore::new(2)),
+            anonymous: Arc::new(Semaphore::new(1)),
+        }
     }
 }
 
 impl Kdf {
+    // Queue ordinary logins before the shared KDF so one slot stays available
+    // to returning browsers. Both permits live through blocking work.
+    pub(super) async fn login<T: Send + 'static>(
+        &self,
+        familiar: bool,
+        work: impl FnOnce() -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let public = if familiar {
+            None
+        } else {
+            Some(self.anonymous.clone().acquire_owned().await.unwrap())
+        };
+        self.run(move || {
+            let _public = public;
+            work()
+        })
+        .await
+    }
+
     pub(crate) async fn run<T: Send + 'static>(
         &self,
         work: impl FnOnce() -> Result<T> + Send + 'static,
     ) -> Result<T> {
         // The blocking task can outlive a cancelled HTTP request.
-        let slot = self.0.clone().acquire_owned().await.unwrap();
+        let slot = self.total.clone().acquire_owned().await.unwrap();
         tokio::task::spawn_blocking(move || {
             let _slot = slot;
             work()
@@ -81,7 +106,7 @@ mod tests {
         let (finish, wait) = std::sync::mpsc::channel();
         let pool = kdf.clone();
         let request = tokio::spawn(async move {
-            pool.run(move || {
+            pool.login(false, move || {
                 started.send(()).unwrap();
                 let _ = wait.recv();
                 Ok(permit.failed())
@@ -91,10 +116,12 @@ mod tests {
         ready.await.unwrap();
         request.abort();
         assert!(request.await.unwrap_err().is_cancelled());
-        assert_eq!(kdf.0.available_permits(), 1);
+        assert_eq!(kdf.total.available_permits(), 1);
+        assert_eq!(kdf.anonymous.available_permits(), 0);
+        kdf.login(true, || Ok(())).await.unwrap();
         assert!(matches!(limits.begin("example", BASE), Err(Block::Wait(_))));
         finish.send(()).unwrap();
-        let _both = kdf.0.acquire_many(2).await.unwrap();
+        let _both = kdf.total.acquire_many(2).await.unwrap();
         // This was the third completed failure, despite losing the HTTP waiter.
         assert!(matches!(limits.begin("example", BASE), Err(Block::Wait(_))));
     }

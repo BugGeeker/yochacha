@@ -72,7 +72,10 @@ async fn respond(
     );
     let bundle = fingerprinted(path);
     let page = !path.starts_with("/assets/") && !path.starts_with("/api/") && !worker && !icon;
-    let mut r = if let Some(rejection) = app.login_limits.throttle(req.method(), path) {
+    let mut r = if let Some(rejection) =
+        app.login_limits
+            .throttle(req.method(), path, req.headers(), app.secure)
+    {
         rejection
     } else {
         next.run(req).await

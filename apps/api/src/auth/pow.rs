@@ -180,8 +180,14 @@ impl LoginChallenge {
     get, path = "/sessions/challenge", operation_id = "getLoginChallenge",
     responses((status = 200, body = LoginChallenge))
 )]
-pub(super) async fn challenge(State(app): State<App>) -> Json<LoginChallenge> {
-    Json(app.login_pow.issue(app.login_limits.difficulty()))
+pub(super) async fn challenge(
+    State(app): State<App>,
+    headers: axum::http::HeaderMap,
+) -> Json<LoginChallenge> {
+    Json(
+        app.login_pow
+            .issue(app.login_limits.difficulty(&headers, app.secure)),
+    )
 }
 
 #[cfg(test)]
