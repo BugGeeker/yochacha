@@ -65,7 +65,7 @@ scripts/pack-fpk.sh "$version" --nosign
 
 发布 GitHub 正式版后，Sync published release to Docker Hub 会从 main 调度 Publish Docker Hub。工作流检查版本、源码提交、amd64 与 arm64 平台，将 GHCR 版本镜像按摘要复制到 `kcilnk/yochacha`，再匿名核对摘要。仅当前最新正式版更新 `latest`。遇到已有但内容不同的版本会停止。
 
-补发时从 main 运行 `gh workflow run dockerhub.yml -r main -f tag=v0.1.3`，替换为对应的已发布标签。若通过工作流自己的 GITHUB_TOKEN 发布正式版，需在同一流程里显式调用 dockerhub.yml，避免依赖二次事件触发。
+补发时从 main 运行 `gh workflow run dockerhub.yml -r main -f tag=v0.1.4`，替换为对应的已发布标签。若通过工作流自己的 GITHUB_TOKEN 发布正式版，需在同一流程里显式调用 dockerhub.yml，避免依赖二次事件触发。
 
 ### 签名预检
 
@@ -74,3 +74,9 @@ v0.1.1 候选曾在复用工作流签名时读到空的 KEY 和 CERT。候选流
 ### 飞牛桌面验收
 
 v0.1.2 起，签名验证同时核对桌面入口、64 和 256 像素图标、服务端口及专用用户配置。实机安装后从另一台局域网设备访问首页和 /api/status，核对实际监听地址及进程 UID。桌面入口使用 url，避免应用的防嵌入响应头阻止加载。核实应用中心实际版本与二进制摘要，命令行提示已安装不代表升级成功。
+
+### Linux 图片内存回归
+
+候选流程在 amd64、arm64 原生运行器执行 `node tests/e2e/performance/image-memory.mjs bin/yochacha`。使用系统 FFmpeg 生成 4096×3072 JPEG 和 2800×2000 RGBA PNG，在临时加密图库连续导入两轮。每轮队列完成 4.2 秒后检查主进程 RSS 低于 128 MiB，并记录进程峰值和交换空间。该阈值仅用于固定样本的回归检查，不代表任意图库、并发负载或 FFmpeg 子进程的内存上限。
+
+Linux glibc 版默认将大块映射和堆回收阈值设为 256 KiB。已显式配置 `MALLOC_MMAP_THRESHOLD_`、`MALLOC_TRIM_THRESHOLD_` 或 `GLIBC_TUNABLES` 中的 `glibc.malloc.*` 时保留部署方配置。

@@ -2,7 +2,24 @@ use crate::{Failure, Result};
 use image::{
     DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, ImageReader, codecs::avif::AvifEncoder,
 };
+use std::borrow::Cow;
 use std::io::Cursor;
+
+// JPEG and most PNG decoders already produced the format the encoders need.
+fn rgb(img: &DynamicImage) -> Cow<'_, [u8]> {
+    match img.as_rgb8() {
+        Some(buffer) => Cow::Borrowed(buffer.as_raw()),
+        None => Cow::Owned(img.to_rgb8().into_raw()),
+    }
+}
+
+fn rgba(img: &DynamicImage) -> Cow<'_, [u8]> {
+    match img.as_rgba8() {
+        Some(buffer) => Cow::Borrowed(buffer.as_raw()),
+        None => Cow::Owned(img.to_rgba8().into_raw()),
+    }
+}
+
 pub struct Picture {
     pub width: i64,
     pub height: i64,
@@ -30,9 +47,9 @@ fn preview_webp(
     let (w, h) = (img.width(), img.height());
     let alpha = img.color().has_alpha();
     let bytes = if alpha {
-        webp::Encoder::from_rgba(&img.to_rgba8(), w, h).encode_simple(false, quality)
+        webp::Encoder::from_rgba(&rgba(img), w, h).encode_simple(false, quality)
     } else {
-        webp::Encoder::from_rgb(&img.to_rgb8(), w, h).encode_simple(false, quality)
+        webp::Encoder::from_rgb(&rgb(img), w, h).encode_simple(false, quality)
     }
     .map_err(|_| Failure::Encode)?;
     let encoded = if let Some(icc) = profile.filter(|icc| !icc.is_empty() && !alpha) {
@@ -56,6 +73,7 @@ fn preview_webp(
     } else {
         bytes.to_vec()
     };
+    drop(bytes);
     let check = image::load_from_memory_with_format(&encoded, ImageFormat::WebP)?;
     if (check.width(), check.height()) != (w, h) {
         return Err(Failure::Verify);
@@ -111,23 +129,27 @@ pub fn picture(input: Vec<u8>, optimize: bool) -> Result<Picture> {
         .any(|w| matches!(w, b"acTL" | b"ANIM" | b"iCCP" | b"ICCP"))
         && !input.windows(11).any(|w| w == b"ICC_PROFILE")
         && img.color().bytes_per_pixel() <= 4;
-    let mut avif = Vec::new();
+    let input_size = input.len();
+    drop(input);
     let display = if !optimize || !simple {
         None
     } else if img.color().has_alpha() {
         let mut webp = Cursor::new(Vec::new());
         img.write_to(&mut webp, ImageFormat::WebP)?;
         let round = image::load_from_memory(webp.get_ref())?;
-        if round.to_rgba8() != img.to_rgba8() {
+        if round.width() != img.width()
+            || round.height() != img.height()
+            || rgba(&round) != rgba(&img)
+        {
             return Err(Failure::Verify);
         }
         Some((webp.into_inner(), "image/webp"))
     } else {
-        let buffer = img.to_rgb8();
+        let mut avif = Vec::new();
         AvifEncoder::new_with_speed_quality(&mut avif, 8, 86)
             .with_num_threads(Some(2))
             .write_image(
-                buffer.as_raw(),
+                &rgb(&img),
                 width as u32,
                 height as u32,
                 image::ExtendedColorType::Rgb8,
@@ -138,10 +160,10 @@ pub fn picture(input: Vec<u8>, optimize: bool) -> Result<Picture> {
     let reading = if jpeg
         && display
             .as_ref()
-            .is_none_or(|(data, _)| data.len() >= input.len())
+            .is_none_or(|(data, _)| data.len() >= input_size)
     {
         let data = preview_webp(&img, 4096, 90., icc.as_deref())?;
-        (input.len() as u64 >= LARGE_JPEG || data.len() < input.len()).then_some(data)
+        (input_size as u64 >= LARGE_JPEG || data.len() < input_size).then_some(data)
     } else {
         None
     };
@@ -174,4 +196,30 @@ fn reading_preserves_profile_without_replacing_source() {
         image::codecs::webp::WebPDecoder::new(Cursor::new(rendered.reading.unwrap())).unwrap();
     assert_eq!(decoder.dimensions(), (120, 60));
     assert_eq!(decoder.icc_profile().unwrap(), Some(profile));
+}
+
+#[test]
+fn native_pixels_are_borrowed_and_grayscale_is_converted() {
+    let color = DynamicImage::new_rgb8(4, 3);
+    assert!(matches!(rgb(&color), Cow::Borrowed(_)));
+    let alpha = DynamicImage::new_rgba8(4, 3);
+    assert!(matches!(rgba(&alpha), Cow::Borrowed(_)));
+    let gray = DynamicImage::new_luma8(1, 1);
+    assert_eq!(rgb(&gray).as_ref(), &[0, 0, 0]);
+    assert_eq!(rgba(&gray).as_ref(), &[0, 0, 0, 255]);
+}
+
+#[test]
+fn transparent_png_preserves_pixels() {
+    let img = DynamicImage::ImageRgba8(image::RgbaImage::from_fn(32, 16, |x, y| {
+        image::Rgba([x as u8, y as u8, 50, (y * 17) as u8])
+    }));
+    let mut input = Cursor::new(Vec::new());
+    img.write_to(&mut input, ImageFormat::Png).unwrap();
+    let (encoded, mime) = picture(input.into_inner(), true).unwrap().display.unwrap();
+    assert_eq!(mime, "image/webp");
+    assert_eq!(
+        image::load_from_memory(&encoded).unwrap().into_rgba8(),
+        img.into_rgba8()
+    );
 }

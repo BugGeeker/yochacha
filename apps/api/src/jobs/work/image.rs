@@ -19,7 +19,7 @@ impl Task<'_> {
             .store
             .read(&self.orig.v, fk, self.orig.size)
             .await?;
-        let mut data = Vec::new();
+        let mut data = Vec::with_capacity(self.orig.size as usize);
         while (data.len() as u64) < self.orig.size {
             self.g.check()?;
             data.extend(reader.part(data.len() as u64, self.orig.size - 1).await?);

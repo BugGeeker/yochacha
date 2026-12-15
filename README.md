@@ -53,7 +53,7 @@
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/kci-lnk/yochacha/main/compose.release.yaml -o compose.yaml
-printf 'YOCHACHA_VERSION=0.1.3\nYOCHACHA_SECURE=0\n' > .env
+printf 'YOCHACHA_VERSION=0.1.4\nYOCHACHA_SECURE=0\n' > .env
 docker compose up -d --wait
 ```
 
@@ -62,7 +62,7 @@ docker compose up -d --wait
 
 ```powershell
 Invoke-WebRequest https://raw.githubusercontent.com/kci-lnk/yochacha/main/compose.release.yaml -OutFile compose.yaml
-@("YOCHACHA_VERSION=0.1.3", "YOCHACHA_SECURE=0") | Set-Content -Encoding ascii .env
+@("YOCHACHA_VERSION=0.1.4", "YOCHACHA_SECURE=0") | Set-Content -Encoding ascii .env
 docker compose up -d --wait
 ```
 

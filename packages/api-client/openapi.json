@@ -2085,7 +2085,7 @@
   "info": {
     "description": "私人画廊 · 本地接口文档。使用当前浏览器的登录会话。写入接口需要 X-Yochacha 请求头。",
     "title": "Yochacha API",
-    "version": "0.1.3"
+    "version": "0.1.4"
   },
   "openapi": "3.1.0",
   "paths": {
