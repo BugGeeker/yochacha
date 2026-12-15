@@ -1,0 +1,62 @@
+"""Validate Yochacha's signed fnpack archive before uploading it."""
+import base64
+import hashlib
+import json
+from pathlib import PurePosixPath
+import subprocess
+import sys
+import tarfile
+import tempfile
+from pathlib import Path
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def verify(package, fingerprint, version, platform):
+    files = {}
+    with tarfile.open(package, "r:gz") as archive:
+        seen = set()
+        for entry in archive:
+            path = PurePosixPath(entry.name)
+            require(not path.is_absolute() and ".." not in path.parts
+                    and str(path) == entry.name and path not in seen, "Invalid path")
+            seen.add(path)
+            if entry.isdir():
+                continue
+            require(entry.isfile(), "Unexpected archive entry")
+            files[entry.name] = archive.extractfile(entry).read()
+
+    cert = files.pop("META-INF/developer.crt")
+    index = files.pop("META-INF/checksums.json")
+    signature = json.loads(files.pop("META-INF/signature.json"))
+    der = subprocess.check_output(["openssl", "x509", "-outform", "DER"], input=cert)
+    require(hashlib.sha256(der).hexdigest() == fingerprint == signature["certificate_sha256"],
+            "Unexpected signer")
+    require(signature["version"] == 1 and signature["algorithm"] == "RSA-SHA256",
+            "Unexpected signature format")
+    subprocess.run(["openssl", "x509", "-noout", "-checkend", "0"], input=cert, check=True)
+    with tempfile.TemporaryDirectory() as temp:
+        public = Path(temp, "public.pem")
+        raw = Path(temp, "signature.bin")
+        public.write_bytes(subprocess.check_output(["openssl", "x509", "-noout", "-pubkey"], input=cert))
+        raw.write_bytes(base64.b64decode(signature["signature"], validate=True))
+        subprocess.run(["openssl", "dgst", "-sha256", "-verify", public, "-signature", raw],
+                       input=b"FNPACK-SIGNATURE-V1\n" + fingerprint.encode() + b"\n" + index, check=True)
+
+    inventory = json.loads(index)
+    require(inventory["version"] == 1 and inventory["hash"] == "sha256", "Bad inventory")
+    sums = {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
+    for item in inventory["files"]:
+        require(sums.pop(item["path"]) == item["sha256"], "Invalid package checksum")
+    require(not sums, "Unsigned files")
+    lines = files["manifest"].decode().splitlines()
+    for key, value in [("appname", "yochacha"), ("version", version), ("platform", platform)]:
+        require([line.split("=", 1)[1].strip() for line in lines
+                 if line.partition("=")[0].strip() == key] == [value], "Wrong " + key)
+
+
+if __name__ == "__main__":
+    verify(*sys.argv[1:])

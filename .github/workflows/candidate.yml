@@ -59,11 +59,14 @@ jobs:
           name: ${{ matrix.platform }}
           path: dist/*.tar.gz
           if-no-files-found: error
-  stage:
+  sign:
     if: inputs.draft && github.ref == 'refs/heads/main'
     needs: native
+    uses: ./.github/workflows/sign-fpk.yml
+  stage:
+    if: inputs.draft && github.ref == 'refs/heads/main'
+    needs: [native, sign]
     runs-on: ubuntu-24.04
-    environment: release
     permissions:
       contents: write
       packages: write
@@ -74,12 +77,11 @@ jobs:
           pattern: '*-*64'
           merge-multiple: true
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-fpk
+          path: dist
       - name: Prepare signed release files
-        env:
-          FNPACK_URL: ${{ vars.FNPACK_URL }}
-          FNPACK_SHA256: ${{ vars.FNPACK_SHA256 }}
-          KEY: ${{ secrets.FNPACK_KEY_B64 }}
-          CERT: ${{ secrets.FNPACK_CERT_B64 }}
         run: |
           version=$(awk -F'"' '/^version = /{print $2;exit}' Cargo.toml)
           echo "VERSION=$version" >> "$GITHUB_ENV"
@@ -87,14 +89,9 @@ jobs:
             test -f "dist/yochacha-$version-$platform.tar.gz"
           done
           test -f "dist/yochacha-$version-media-sources.tar.gz"
-          curl --proto '=https' -fsSL "$FNPACK_URL" -o "$RUNNER_TEMP/fnpack"
-          echo "$FNPACK_SHA256  $RUNNER_TEMP/fnpack" | sha256sum -c -
-          chmod 700 "$RUNNER_TEMP/fnpack"
-          umask 077
-          trap 'rm -f "$RUNNER_TEMP/key" "$RUNNER_TEMP/cert"' EXIT
-          echo "${KEY:?}" | base64 -d > "$RUNNER_TEMP/key"
-          echo "${CERT:?}" | base64 -d > "$RUNNER_TEMP/cert"
-          PATH="$RUNNER_TEMP:$PATH" scripts/pack-fpk.sh "$version" "$RUNNER_TEMP/key" "$RUNNER_TEMP/cert"
+          for arch in amd64 arm64; do
+            test -s "dist/yochacha-$version-fnos-$arch.fpk"
+          done
           cp compose.release.yaml dist/
           cd dist
           sha256sum *.tar.gz *.fpk compose.release.yaml > SHA256SUMS

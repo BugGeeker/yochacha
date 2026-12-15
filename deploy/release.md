@@ -39,6 +39,8 @@ scripts/pack-fpk.sh "$version" --nosign
 
 ## 发布操作
 
-在 GitHub 的 release 环境配置审核人。变量 FNPACK_URL 指向受信的 Linux amd64 fnpack 可执行文件，FNPACK_SHA256 为独立核对的 SHA-256。密钥 FNPACK_KEY_B64 和 FNPACK_CERT_B64 为对应文件的 Base64。确认 Actions 有 GHCR 写入权限、两项镜像均保持私有，且目标版本未占用。
+在 GitHub 创建 `release` 环境，仅允许 `main` 分支部署。将飞牛开发者私钥和证书分别编码为单行 Base64，保存为该环境的 Secrets `FNPACK_KEY_B64` 和 `FNPACK_CERT_B64`。计算证书 DER 格式的 SHA-256，将小写十六进制指纹存入环境变量 `FPK_SIGNER_SHA256`。私钥不进仓库。签名任务校验 fnpack 及证书指纹，逐包验证签名、完整文件清单、应用名、架构和版本，仅上传签名后的 FPK。
+
+从 main 运行 Release candidate 并开启 draft 时自动签名。普通 CI、外部 PR 和不生成草稿的候选构建不读取签名凭据。已有标签的补包可从 main 运行 Sign fnOS packages，输入 `vX.Y.Z`。工作流仅使用标签中的飞牛模板和许可证，打包及验签脚本来自 main。补包后重新计算发行附件的 SHA256SUMS。独立发布版本镜像可使用 Publish tagged containers，发布前确认版本未占用，避免与草稿流程重复执行。
 
 全部平台验收后，在 main 对同一提交手动运行 Release candidate 并开启 draft。通过环境审核后，工作流生成签名 FPK 和 SHA256SUMS、创建发行草稿并上传版本镜像。失败后检查草稿和镜像，避免覆盖已发布的版本。下载附件并运行 `shasum -a 256 -c SHA256SUMS`。复验签名安装、镜像双架构清单与安装文档。确认全部通过后统一开放源码、镜像和发行版，再从未登录环境验证下载。发布后回滚使用先前版本与升级前备份。
