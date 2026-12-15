@@ -11,7 +11,23 @@ permissions:
 jobs:
   tests:
     uses: ./.github/workflows/ci.yml
+  credentials:
+    if: inputs.draft && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: release
+    steps:
+      - name: Check signing credentials before building
+        env:
+          KEY: ${{ secrets.FNPACK_KEY_B64 }}
+          CERT: ${{ secrets.FNPACK_CERT_B64 }}
+          SIGNER: ${{ vars.FPK_SIGNER_SHA256 }}
+        run: |
+          set -euo pipefail
+          test -n "${KEY:?Missing FNPACK_KEY_B64}"
+          test "$(printf %s "${CERT:?Missing FNPACK_CERT_B64}" | base64 -d | openssl x509 -outform DER | sha256sum | cut -d' ' -f1)" = "${SIGNER:?Missing FPK_SIGNER_SHA256}"
   web:
+    needs: credentials
+    if: always() && !cancelled() && (!inputs.draft || needs.credentials.result == 'success')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
@@ -30,6 +46,7 @@ jobs:
           if-no-files-found: error
   native:
     needs: web
+    if: always() && !cancelled() && needs.web.result == 'success'
     permissions:
       contents: read
       packages: write
@@ -95,7 +112,25 @@ jobs:
   sign:
     if: inputs.draft && github.ref == 'refs/heads/main'
     needs: [tests, native]
-    uses: ./.github/workflows/sign-fpk.yml
+    runs-on: ubuntu-24.04
+    environment: release
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          version=$(awk -F'"' '/^version = /{print $2;exit}' Cargo.toml)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: linux-*
+          merge-multiple: true
+          path: dist
+      - uses: ./.github/actions/sign-fpk
+        with:
+          key: ${{ secrets.FNPACK_KEY_B64 }}
+          cert: ${{ secrets.FNPACK_CERT_B64 }}
+          signer: ${{ vars.FPK_SIGNER_SHA256 }}
   stage:
     if: inputs.draft && github.ref == 'refs/heads/main'
     needs: [native, sign]
