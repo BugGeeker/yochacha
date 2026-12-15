@@ -1,0 +1,105 @@
+import { test, expect } from "@playwright/test";
+import { server, client, password } from "../support/api.mjs";
+import { DatabaseSync } from "node:sqlite";
+import { join } from "node:path";
+
+test("大批次按需加载、历史筛选和移动端补传分页", async ({ page }) => {
+  const s = await server(4479),
+    a = client(s.base);
+  const login = { username: "curator", password: password() };
+  try {
+    await a("setup", { ...login, encrypted: false });
+    await a("sessions", login);
+    await page.request.post(s.base + "/api/sessions", {
+      headers: { "x-yochacha": "1" },
+      data: login,
+    });
+    const start = () =>
+      a("imports", {
+        request: password(),
+        items: Array.from({ length: 41 }, (_, i) => ({
+          kind: "image",
+          name: "photo-" + i + ".png",
+        })),
+      });
+    const pending = await start(),
+      batch = await start();
+    // Seed only this disposable library. No actual encoding or user files.
+    const db = new DatabaseSync(join(s.data, "library.sqlite"));
+    try {
+      db.exec("PRAGMA busy_timeout=5000; BEGIN IMMEDIATE");
+      db.prepare(
+        "UPDATE imports SET state='committed',expires=0 WHERE id=?",
+      ).run(batch.id);
+      db.prepare("UPDATE assets SET original_size=512 WHERE batch=?").run(
+        batch.id,
+      );
+      db.prepare(
+        "INSERT INTO jobs(asset,state,updated) SELECT id,'waiting',1 FROM assets WHERE batch=?",
+      ).run(batch.id);
+      db.prepare(
+        `WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<10000)
+      INSERT INTO assets(id,owner,batch,name,title,kind,grouping,position,created,original_size)
+      SELECT 'history-'||i,owner,batch,name,'Archive '||i,kind,grouping,i+41,created,512
+      FROM seq CROSS JOIN assets WHERE batch=? AND position=0`,
+      ).run(batch.id);
+      db.exec(
+        "INSERT INTO jobs(asset,state,updated,notice) SELECT id,'done',position,CASE WHEN position=42 THEN '保留原件' END FROM assets WHERE id LIKE 'history-%';COMMIT",
+      );
+    } finally {
+      db.close();
+    }
+    const summary = await a("jobs?grouped=true");
+    expect(summary.items).toEqual([]);
+    expect(summary.groups).toMatchObject([
+      { id: batch.id, attention: 41, remaining: 41, total: 10041 },
+    ]);
+    expect(summary.incomplete).toBe(1);
+    expect(
+      (await a("imports?offset=0&missing_offset=40")).items[0],
+    ).toMatchObject({
+      id: pending.id,
+      remaining: 41,
+      missing: [{ name: "photo-40.png" }],
+    });
+    await page.goto(s.base);
+    const requests = [];
+    page.on("request", (r) => {
+      if (/\/api\/(jobs|imports)\?/.test(r.url())) requests.push(r.url());
+    });
+    await page.getByRole("button", { name: "处理任务", exact: true }).click();
+    const panel = page.locator(".task-panel");
+    const click = (name) =>
+      panel.getByRole("button", { name, exact: true }).click();
+    await expect(panel.locator(".group-info")).toHaveCount(1);
+    expect(requests.every((url) => url.includes("grouped=true"))).toBeTruthy();
+    await panel.locator(".group-info").click();
+    await expect(panel.locator(".job")).toHaveCount(20);
+    await click("下一页");
+    await click("下一页");
+    await expect(panel.locator(".job")).toHaveCount(1);
+    await click("返回");
+    await click("历史记录");
+    await expect(panel.locator(".job")).toHaveCount(20);
+    await click("仅看提示");
+    await expect(panel.locator(".job")).toHaveCount(1);
+    await page.setViewportSize({ width: 320, height: 620 });
+    await panel
+      .locator(".task-tabs button")
+      .filter({ hasText: "待补传" })
+      .click();
+    await expect(panel.locator(".resume")).toHaveCount(20);
+    await expect(panel.locator(".task-pages")).toBeInViewport();
+    expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+    await click("下一页");
+    await click("下一页");
+    await expect(panel.locator(".resume")).toHaveCount(1);
+    await click("放弃该批次");
+    await click("取消");
+    expect((await a("imports?offset=0")).total).toBe(1);
+  } finally {
+    await s.close();
+  }
+});

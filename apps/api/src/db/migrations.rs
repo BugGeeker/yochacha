@@ -6,7 +6,13 @@ pub(crate) const SCHEMA: i64 = 7;
 pub(crate) async fn migrate(
     tx: &mut Tx<'_>,
 ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    migrate_to(tx, SCHEMA).await
+    migrate_to(tx, SCHEMA).await?;
+    // Derived indexes only. Existing v7 libraries can add these without a data migration.
+    sqlx::raw_sql("CREATE INDEX IF NOT EXISTS active_jobs ON jobs(asset,state,progress) WHERE state!='done';
+       CREATE INDEX IF NOT EXISTS open_imports ON imports(owner,created DESC,id) WHERE state='open';
+       CREATE INDEX IF NOT EXISTS unfinished_covers ON cover_analysis(thumb,phase) WHERE phase!='ready';")
+        .execute(&mut **tx).await?;
+    Ok(())
 }
 
 pub(crate) async fn migrate_to(

@@ -38,7 +38,19 @@ struct Job {
 }
 
 #[derive(serde::Serialize, utoipa::ToSchema)]
+struct BatchSummary {
+    id: String,
+    title: String,
+    created: i64,
+    remaining: i64,
+    attention: i64,
+    total: i64,
+}
+
+#[derive(serde::Serialize, utoipa::ToSchema)]
 pub(super) struct Jobs {
+    incomplete: i64,
+    groups: Vec<BatchSummary>,
     items: Vec<Job>,
     notices: i64,
     total: i64,
@@ -50,13 +62,19 @@ pub(super) struct Jobs {
 pub(super) struct JobFilter {
     offset: u32,
     notices: bool,
+    grouped: bool,
+    history: bool,
+    batch: Option<String>,
+    limit: Option<u32>,
 }
 
 #[utoipa::path(
     get,
     path = "/jobs",
     operation_id = "listJobs",
-    params(("offset" = Option<u32>, Query), ("notices" = Option<bool>, Query)),
+    params(("offset" = Option<u32>, Query), ("notices" = Option<bool>, Query),
+        ("grouped" = Option<bool>, Query), ("history" = Option<bool>, Query),
+        ("batch" = Option<String>, Query), ("limit" = Option<u32>, Query)),
     responses((status = 200, body = Jobs))
 )]
 pub(super) async fn list(
@@ -65,26 +83,92 @@ pub(super) async fn list(
     Query(filter): Query<JobFilter>,
 ) -> Result<Json<Jobs>> {
     let mut tx = app.db.begin().await?;
-    let (total, notices): (i64, i64) = sqlx::query_as(
-        "SELECT count(*),count(j.notice) FROM jobs j JOIN assets a ON j.asset=a.id WHERE a.owner=?",
-    )
-    .bind(&u.id)
-    .fetch_one(&mut *tx)
-    .await?;
-    // Limit the job list before looking up sizes, so older notices and large
-    // batches remain accessible without aggregating every object each poll.
-    let rows=sqlx::query("WITH page AS (
+    let incomplete =
+        sqlx::query_scalar("SELECT count(*) FROM imports WHERE owner=? AND state='open'")
+            .bind(&u.id)
+            .fetch_one(&mut *tx)
+            .await?;
+    let limit = filter.limit.unwrap_or(500).clamp(1, 500);
+    if filter.grouped {
+        // Start at the partial index of unfinished work. Resolve filenames and
+        // original batch sizes only for the current page.
+        let rows = sqlx::query(
+            "WITH active AS (
+            SELECT a.batch, count(*) remaining, sum(j.state IN ('failed','waiting')) attention
+            FROM jobs j CROSS JOIN assets a ON a.id=j.asset
+            WHERE j.state!='done' AND a.owner=? GROUP BY a.batch
+        ), page AS (
+            SELECT active.*, i.created, count(*) OVER() groups_count
+            FROM active JOIN imports i ON i.id=active.batch
+            ORDER BY (attention>0) DESC,i.created DESC,batch LIMIT ? OFFSET ?
+        )
+        SELECT page.*,
+          (SELECT name FROM assets WHERE batch=page.batch ORDER BY position LIMIT 1) title,
+          (SELECT count(*) FROM assets WHERE batch=page.batch) total
+        FROM page ORDER BY (attention>0) DESC,created DESC,batch",
+        )
+        .bind(&u.id)
+        .bind(limit.min(20))
+        .bind(filter.offset)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        let total = rows.first().map_or(0, |r| r.get("groups_count"));
+        let groups = rows
+            .into_iter()
+            .map(|r| BatchSummary {
+                id: r.get("batch"),
+                title: r.get("title"),
+                created: r.get("created"),
+                remaining: r.get("remaining"),
+                attention: r.get("attention"),
+                total: r.get("total"),
+            })
+            .collect();
+        let covers = covers::status(&app, &u).await?;
+        u.check()?;
+        return Ok(Json(Jobs {
+            incomplete,
+            groups,
+            items: Vec::new(),
+            total,
+            notices: 0,
+            covers,
+        }));
+    }
+    // Only fixed SQL fragments enter these clauses. All client values are bound.
+    let scope = if filter.batch.is_some() {
+        "a.batch=?2 AND j.state!='done'"
+    } else if filter.history {
+        "?2 IS NULL AND j.state='done'"
+    } else {
+        "?2 IS NULL"
+    };
+    let (total, notices): (i64, i64) = sqlx::query_as(&format!(
+        "SELECT count(*),count(j.notice) FROM jobs j JOIN assets a ON j.asset=a.id WHERE a.owner=?1 AND {scope}"))
+        .bind(&u.id).bind(&filter.batch).fetch_one(&mut *tx).await?;
+    let priority = if filter.batch.is_some() {
+        "CASE WHEN j.state IN ('failed','waiting') THEN 0 WHEN j.state='running' THEN 1 ELSE 2 END"
+    } else {
+        "(j.state='done')"
+    };
+    let order = if filter.history && filter.batch.is_none() {
+        "j.updated DESC,j.rowid DESC"
+    } else {
+        "priority,j.updated DESC,j.rowid DESC"
+    };
+    let rows=sqlx::query(&format!("WITH page AS (
         SELECT a.id,a.title,a.batch,i.expires,j.state,j.progress,j.error,j.attempt,a.original_size,
-               j.notice,j.updated,j.rowid seq
+               j.notice,j.updated,j.rowid seq,{priority} priority
         FROM jobs j JOIN assets a ON j.asset=a.id JOIN imports i ON a.batch=i.id
-        WHERE a.owner=? AND (NOT ? OR j.notice IS NOT NULL)
-        ORDER BY (j.state='done'),j.updated DESC,j.rowid DESC LIMIT 500 OFFSET ?
+        WHERE a.owner=?1 AND {scope} AND (NOT ?3 OR j.notice IS NOT NULL)
+        ORDER BY {order} LIMIT ?4 OFFSET ?5
     )
     SELECT page.*,
         (SELECT coalesce(sum(size),0) FROM variants WHERE asset=page.id AND purpose IN ('main','thumb','source')) total,
         (SELECT mime FROM variants WHERE asset=page.id AND purpose='main' AND verified=1) mime
-    FROM page ORDER BY (state='done'),updated DESC,seq DESC")
-        .bind(&u.id).bind(filter.notices).bind(filter.offset).fetch_all(&mut *tx).await?;
+    FROM page ORDER BY priority,updated DESC,seq DESC"))
+        .bind(&u.id).bind(&filter.batch).bind(filter.notices).bind(limit).bind(filter.offset).fetch_all(&mut *tx).await?;
     tx.commit().await?;
 
     let items = rows
@@ -109,6 +193,8 @@ pub(super) async fn list(
     let covers = covers::status(&app, &u).await?;
     u.check()?;
     Ok(Json(Jobs {
+        incomplete,
+        groups: Vec::new(),
         items,
         covers,
         total,

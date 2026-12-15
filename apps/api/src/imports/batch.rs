@@ -5,7 +5,7 @@ use crate::http::error::{Reply, Success, bad, ok};
 use crate::objects::discard;
 use crate::state::{App, id, now};
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use serde::Deserialize;
 use sqlx::Row;
 use yo_crypto as crypto;
@@ -19,6 +19,7 @@ pub(super) struct Batch {
 
 #[derive(serde::Serialize, utoipa::ToSchema)]
 pub(super) struct Incomplete {
+    total: i64,
     items: Vec<PendingBatch>,
 }
 
@@ -28,6 +29,7 @@ struct PendingBatch {
     id: String,
     count: i64,
     recipients: i64,
+    remaining: i64,
     missing: Vec<MissingFile>,
 }
 
@@ -185,33 +187,58 @@ pub(super) async fn abort(State(app): State<App>, u: User, Path(batch): Path<Str
     ok()
 }
 
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub(super) struct ImportPage {
+    offset: Option<u32>,
+    missing_offset: u32,
+}
+
 #[utoipa::path(
     get,
     path = "/imports",
     operation_id = "listImports",
+    params(("offset" = Option<u32>, Query), ("missing_offset" = Option<u32>, Query)),
     responses((status = 200, body = Incomplete))
 )]
-pub(super) async fn incomplete(State(app): State<App>, u: User) -> Reply<Incomplete> {
-    let rows=sqlx::query("SELECT i.id,i.processing,count(a.id) n,
+pub(super) async fn incomplete(
+    State(app): State<App>,
+    u: User,
+    Query(page): Query<ImportPage>,
+) -> Reply<Incomplete> {
+    let mut tx = app.db.begin().await?;
+    let paged = page.offset.is_some();
+    let total = sqlx::query_scalar("SELECT count(*) FROM imports WHERE owner=? AND state='open'")
+        .bind(&u.id)
+        .fetch_one(&mut *tx)
+        .await?;
+    let rows=sqlx::query("SELECT i.id,i.processing,count(a.id) n,sum(a.original_size IS NULL) remaining,
         (SELECT count(DISTINCT s.recipient) FROM assets t JOIN shares s ON s.collection=substr(t.grouping,10)
          JOIN collections c ON c.id=s.collection AND c.owner=i.owner
          WHERE t.batch=i.id AND t.grouping GLOB 'existing:*') recipients
-        FROM imports i JOIN assets a ON a.batch=i.id WHERE i.owner=? AND i.state='open' GROUP BY i.id").bind(&u.id).fetch_all(&app.db).await?;
+        FROM (SELECT * FROM imports WHERE owner=? AND state='open' ORDER BY created DESC,id LIMIT ? OFFSET ?) i
+        JOIN assets a ON a.batch=i.id GROUP BY i.id ORDER BY i.created DESC,i.id")
+        .bind(&u.id).bind(if paged {1} else {-1}).bind(page.offset.unwrap_or(0)).fetch_all(&mut *tx).await?;
     let mut batches = Vec::new();
     for r in rows {
         let batch = r.get::<&str, _>("id");
-        let missing=sqlx::query_as::<_,(String,String)>("SELECT id,name FROM assets WHERE batch=? AND owner=? AND original_size IS NULL ORDER BY position").bind(batch).bind(&u.id).fetch_all(&app.db).await?;
+        let missing=sqlx::query_as::<_,(String,String)>("SELECT id,name FROM assets WHERE batch=? AND owner=? AND original_size IS NULL ORDER BY position LIMIT ? OFFSET ?").bind(batch).bind(&u.id).bind(if paged {20} else {-1}).bind(page.missing_offset).fetch_all(&mut *tx).await?;
         batches.push(PendingBatch {
             id: batch.to_owned(),
             processing: Processing::decode(r.get("processing"))?,
             count: r.get("n"),
             recipients: r.get("recipients"),
+            remaining: r.get("remaining"),
             missing: missing
                 .into_iter()
                 .map(|(id, name)| MissingFile { id, name })
                 .collect(),
         });
     }
+    tx.commit().await?;
     u.check()?;
-    Ok(Json(Incomplete { items: batches }))
+    Ok(Json(Incomplete {
+        total,
+        items: batches,
+    }))
 }

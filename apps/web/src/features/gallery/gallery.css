@@ -226,18 +226,6 @@
   align-items: center;
   background: #181924ef;
 }
-.job {
-  border-top: 1px solid var(--line);
-  padding-top: 14px;
-  display: grid;
-  gap: 6px;
-}
-.job .btn {
-  justify-self: start;
-}
-.job small {
-  flex-shrink: 0;
-}
 .wall {
   position: relative;
 }

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/kci-lnk/yochacha/main/apps/web/public/favicon.svg" width="80" height="80" alt="">
+  <img src="https://raw.githubusercontent.com/kci-lnk/yochacha/main/apps/web/public/favicon.svg?v=2" width="80" height="80" alt="">
 </p>
 
 <h1 align="center">Yochacha 私匣</h1>
@@ -53,7 +53,7 @@
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/kci-lnk/yochacha/main/compose.release.yaml -o compose.yaml
-printf 'YOCHACHA_VERSION=0.1.4\nYOCHACHA_SECURE=0\n' > .env
+printf 'YOCHACHA_VERSION=0.1.5\nYOCHACHA_SECURE=0\n' > .env
 docker compose up -d --wait
 ```
 
@@ -62,7 +62,7 @@ docker compose up -d --wait
 
 ```powershell
 Invoke-WebRequest https://raw.githubusercontent.com/kci-lnk/yochacha/main/compose.release.yaml -OutFile compose.yaml
-@("YOCHACHA_VERSION=0.1.4", "YOCHACHA_SECURE=0") | Set-Content -Encoding ascii .env
+@("YOCHACHA_VERSION=0.1.5", "YOCHACHA_SECURE=0") | Set-Content -Encoding ascii .env
 docker compose up -d --wait
 ```
 

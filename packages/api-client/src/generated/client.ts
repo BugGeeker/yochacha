@@ -4,6 +4,7 @@ export type Account = components["schemas"]["Account"];
 export type ArchiveFile = components["schemas"]["ArchiveFile"];
 export type Backups = components["schemas"]["Backups"];
 export type Batch = components["schemas"]["Batch"];
+export type BatchSummary = components["schemas"]["BatchSummary"];
 export type Begin = components["schemas"]["Begin"];
 export type Card = components["schemas"]["Card"];
 export type CdnChange = components["schemas"]["CdnChange"];

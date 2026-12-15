@@ -2,17 +2,9 @@
 import { processingSummary } from "../../shared/processing";
 import { locale } from "../../locale";
 import {
-  listImports,
   commitImport,
   abortImport,
   uploadAsset,
-  type PendingBatch,
-} from "@yochacha/api-client";
-
-import {
-  listJobs,
-  type Job,
-  type CoverStatus,
   retryJob,
   discardUnpublished,
   pauseJob,
@@ -20,259 +12,362 @@ import {
   authorizeBatch,
   type Status,
 } from "@yochacha/api-client";
-import { onMounted, ref, watch } from "vue";
-import { Button, Modal, Meter, RefreshCw, Trash2 } from "@yochacha/ui";
+import {
+  Button,
+  Modal,
+  Meter,
+  RefreshCw,
+  Trash2,
+  Layers,
+  ChevronRight,
+  ChevronLeft,
+  CloudCheck,
+  Clock3,
+  ArrowLeft,
+  CloudUpload,
+} from "@yochacha/ui";
 import { bytes } from "../../shared/format";
-import { useAction } from "../../shared/useAction";
+import { useJobPages, tabs, size } from "./useJobPages";
 const props = defineProps<{ status: Status; pulse: number }>();
 const emit = defineEmits<{ close: []; refresh: [] }>();
-const { busy, run, error } = useAction();
+const {
+  tab,
+  batch,
+  data,
+  open,
+  count,
+  index,
+  offset,
+  filtered,
+  confirming,
+  scroller,
+  overview,
+  total,
+  busy,
+  error,
+  navigate,
+  back,
+  page,
+  reload,
+  update,
+} = useJobPages(props, () => emit("refresh"));
+function needsAuthorization(j: { state: string; expires: number }) {
+  return (
+    j.state === "waiting" ||
+    (j.state === "failed" && j.expires <= Date.now() / 1000)
+  );
+}
 const text = {
   pending: "排队中",
   running: "处理中…",
   waiting: "等待授权",
-
   failed: "未完成",
   done: "已完成",
 };
-const covers = ref<CoverStatus>();
-const jobs = ref<Job[]>([]),
-  open = ref<PendingBatch[]>([]);
-const confirming = ref("");
-const notices = ref(0);
-const total = ref(0);
-const offset = ref(0);
-const onlyNotices = ref(false);
-const pageSize = 500;
-async function load(
-  start = offset.value,
-  filtered = onlyNotices.value,
-): Promise<void> {
-  const response = await listJobs({
-    query: { offset: start, notices: filtered },
-  });
-  if (!response.items.length && (start || filtered)) {
-    return load(0, filtered && response.notices > 0);
-  }
-  onlyNotices.value = filtered;
-  notices.value = response.notices;
-  total.value = filtered ? response.notices : response.total;
-  offset.value = start;
-  jobs.value = response.items;
-  covers.value = response.covers;
-  open.value = (await listImports()).items;
-}
-function showPage(start: number, filtered = onlyNotices.value) {
-  void run(() => load(start, filtered));
-}
-onMounted(() => run(load));
-let refreshPending = false;
-watch(
-  () => props.pulse,
-  () => {
-    if (busy.value) refreshPending = true;
-    else void run(load);
-  },
-);
-watch(busy, (active) => {
-  if (!active && refreshPending) {
-    refreshPending = false;
-    if (!error.value) void run(load);
-  }
-});
-function resume(
-  batch: string,
-  asset: { id: string; name: string },
-  event: Event,
-) {
+function resume(id: string, asset: { id: string; name: string }, event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
   input.value = "";
   if (!file) return;
-  void run(async () => {
+  update(async () => {
     if (file.name !== asset.name) throw Error("请重新选择同名的原文件");
-    await uploadAsset({ batch, asset: asset.id, body: file });
-    await load();
-  });
-}
-function update(action: () => Promise<unknown>) {
-  void run(async () => {
-    await action();
-    await load();
-    emit("refresh");
+    await uploadAsset({ batch: id, asset: asset.id, body: file });
   });
 }
 </script>
 <template>
   <Modal :open="true" :title="$t('处理任务')" wide @update:open="emit('close')">
-    <div class="stack">
+    <section class="task-panel">
+      <div class="task-tabs">
+        <button
+          v-for="name in tabs"
+          :key="name"
+          :aria-pressed="tab === name"
+          :disabled="busy"
+          @click="navigate(name)"
+        >
+          {{ $t(name) }}<b v-if="name === '待补传' && count">{{ count }}</b>
+        </button>
+        <button
+          class="icon"
+          :disabled="busy"
+          :aria-label="$t('刷新')"
+          @click="reload"
+        >
+          <RefreshCw />
+        </button>
+      </div>
       <p v-if="error" class="error" role="alert">{{ $t(error) }}</p>
-      <div class="row">
-        <small
-          >{{ $t("授权有效期") }} {{ status.hours }}
-          {{ $t("小时，锁库将暂停处理。") }}</small
-        ><Button variant="ghost" @click="run(load)"
-          ><RefreshCw />{{ $t("刷新") }}</Button
-        >
-      </div>
-      <div v-for="b in open" :key="b.id" class="stack">
-        <div class="row">
-          {{ $t("未提交的导入 ·") }} {{ b.count }} {{ $t("项")
-          }}<Button
-            variant="danger"
-            :disabled="busy"
-            @click="update(() => abortImport({ batch: b.id }))"
-            ><Trash2 />{{ $t("放弃该批次") }}</Button
-          >
-        </div>
-        <small>{{ processingSummary(b.processing) }}</small>
-        <p v-if="b.recipients" class="notice">
-          {{ $t("已共享给") }} {{ b.recipients }}
-          {{ $t("人。接收者也可下载自动保留的原文件。") }}
-        </p>
-        <label v-for="m in b.missing" :key="m.id" class="field"
-          >{{ $t("重新选择") }} {{ m.name
-          }}<input
-            type="file"
-            :disabled="busy"
-            @change="resume(b.id, m, $event)"
-        /></label>
+      <div v-if="batch" class="row sub">
+        <Button variant="ghost" :disabled="busy" @click="back"
+          ><ArrowLeft />{{ $t("返回") }}</Button
+        ><strong>{{ batch.title }}</strong>
         <Button
-          v-if="!b.missing.length"
+          v-if="data?.items.some(needsAuthorization)"
           :disabled="busy"
-          @click="update(() => commitImport({ batch: b.id }))"
-          >{{ $t("完成这批导入") }}</Button
-        >
-      </div>
-      <article
-        v-if="covers && (covers.pending || covers.failed || jobs.length)"
-        class="job"
-      >
-        <div class="row">
-          <strong>{{ $t("文件校验与预览") }}</strong>
-          <small>{{
-            covers.pending
-              ? $t("评估中 · 剩余 ") + covers.pending + $t(" 项")
-              : covers.failed
-                ? $t("部分未完成")
-                : $t("已完成")
-          }}</small>
-        </div>
-        <small v-if="covers.pending">{{
-          $t("优先处理新导入的作品。锁定后等待授权，下次解锁时继续。")
-        }}</small>
-        <div v-if="covers.failed" class="row">
-          <small
-            >{{ covers.failed }} {{ $t("项未完成，请检查文件后重试") }}</small
-          ><Button :disabled="busy" @click="update(() => retryCovers())">{{
-            $t("重试")
-          }}</Button>
-        </div>
-      </article>
-      <p
-        v-if="
-          !jobs.length && !open.length && !covers?.pending && !covers?.failed
-        "
-      >
-        {{ $t("暂时没有任务") }}
-      </p>
-      <div v-if="notices" class="row">
-        <strong class="notice">{{ $t("处理提示") }} · {{ notices }}</strong>
-        <Button
-          variant="ghost"
-          :aria-pressed="onlyNotices"
-          :disabled="busy"
-          @click="showPage(0, !onlyNotices)"
-          >{{ onlyNotices ? $t("全部") : $t("仅看提示") }}</Button
-        >
-      </div>
-      <div v-if="total > pageSize" class="row">
-        <Button
-          :disabled="busy || offset === 0"
-          @click="showPage(offset - pageSize)"
-          >{{ $t("上一页") }}</Button
-        >
-        <small>{{ offset + 1 }}–{{ offset + jobs.length }} / {{ total }}</small>
-        <Button
-          :disabled="busy || offset + jobs.length >= total"
-          @click="showPage(offset + pageSize)"
-          >{{ $t("下一页") }}</Button
-        >
-      </div>
-      <article v-for="j in jobs" :key="j.id" class="job">
-        <div class="row">
-          <strong>{{ j.title }}</strong><small>{{ $t(text[j.state]) }}</small>
-        </div>
-        <Meter
-          v-if="j.state === 'running'"
-          :value="j.progress"
-          :label="j.progress + '%'"
-        />
-        <small
-          >{{ $t("原始") }} {{ bytes(j.original) }} {{ $t("· 当前媒体合计") }}
-          {{ bytes(j.total) }}</small
-        >
-        <small v-if="j.mime">{{ j.mime.split("/")[1]?.toUpperCase() }}</small>
-        <p v-if="j.notice" class="notice">{{ $t(j.notice) }}</p>
-        <template v-if="['running', 'pending'].includes(j.state)">
-          <small
-            >{{ $t("授权至") }}
-            {{ new Date(j.expires * 1000).toLocaleString(locale) }}</small
-          >
-          <Button
-            :disabled="busy"
-            @click="update(() => pauseJob({ asset: j.id }))"
-            >{{ $t("暂停处理") }}</Button
-          >
-        </template>
-        <p v-if="j.error">{{ $t(j.error) }}</p>
-        <Button
-          v-if="
-            j.state === 'waiting' ||
-            (j.state === 'failed' && j.expires <= Date.now() / 1000)
-          "
-          :disabled="busy"
-          @click="update(() => authorizeBatch({ batch: j.batch }))"
+          @click="update(() => authorizeBatch({ batch: batch!.id }))"
           >{{ $t("重新授权此批次") }}</Button
         >
+      </div>
+      <div
+        v-if="tab === '历史记录' && (data?.notices || filtered)"
+        class="row sub"
+      >
+        <small>{{ $t("处理提示") }} · {{ data?.notices ?? 0 }}</small>
         <Button
-          v-else-if="j.state === 'failed'"
+          variant="ghost"
           :disabled="busy"
-          @click="update(() => retryJob({ asset: j.id }))"
-          >{{ $t("重试") }}</Button
+          :aria-pressed="filtered"
+          @click="navigate(tab, 0, undefined, !filtered)"
+          >{{ $t(filtered ? "全部" : "仅看提示") }}</Button
         >
-        <template v-if="j.state === 'failed' || j.state === 'waiting'">
-          <Button
-            v-if="confirming !== j.id"
-            variant="ghost"
-            :disabled="busy"
-            @click="confirming = j.id"
-            ><Trash2 />{{ $t("放弃此文件") }}</Button
-          >
-          <div v-else class="stack">
-            <small class="notice">{{
-              $t("将永久删除此项未发布的文件。此操作无法撤销。")
+      </div>
+      <div v-if="tab === '待补传' && count > 1" class="row sub">
+        <button
+          class="icon"
+          :disabled="busy || !index"
+          :aria-label="$t('上一批')"
+          @click="navigate(tab, 0, undefined, false, index - 1)"
+        >
+          <ChevronLeft />
+        </button>
+        <span>{{ $t("导入批次") }} {{ index + 1 }} / {{ count }}</span>
+        <button
+          class="icon"
+          :disabled="busy || index + 1 >= count"
+          :aria-label="$t('下一批')"
+          @click="navigate(tab, 0, undefined, false, index + 1)"
+        >
+          <ChevronRight />
+        </button>
+      </div>
+      <div ref="scroller" class="task-scroll" :aria-busy="busy">
+        <template v-if="tab === '待补传'">
+          <div v-if="open" :key="open.id" class="stack">
+            <strong
+              >{{ $t("未提交的导入 ·") }} {{ open.count }}
+              {{ $t("项") }}</strong
+            >
+            <small v-if="open.processing.image || open.processing.video">{{
+              processingSummary(open.processing)
             }}</small>
-            <div class="row">
-              <Button :disabled="busy" @click="confirming = ''">{{
-                $t("取消")
-              }}</Button>
+            <progress
+              :max="open.count"
+              :value="open.count - open.remaining"
+              :aria-label="$t('待补传')"
+            />
+            <p v-if="open.recipients" class="notice">
+              {{ $t("已共享给") }} {{ open.recipients }}
+              {{ $t("人。接收者也可下载自动保留的原文件。") }}
+            </p>
+            <div class="commands">
               <Button
-                variant="danger"
+                v-if="!open.remaining"
+                variant="primary"
                 :disabled="busy"
-                @click="update(() => discardUnpublished({ asset: j.id }))"
-                >{{ $t("确认放弃") }}</Button
+                @click="update(() => commitImport({ batch: open!.id }), true)"
+                >{{ $t("完成这批导入") }}</Button
+              >
+              <strong v-else>{{ $t("待补传") }} · {{ open.remaining }}</strong>
+              <Button
+                variant="ghost"
+                :disabled="busy"
+                @click="confirming = open.id"
+                ><Trash2 />{{ $t("放弃该批次") }}</Button
               >
             </div>
+            <div v-if="confirming === open.id" class="stack">
+              <p class="notice">{{ $t("将删除本批次已上传的临时文件。") }}</p>
+              <div class="commands">
+                <Button :disabled="busy" @click="confirming = ''">{{
+                  $t("取消")
+                }}</Button><Button
+                  variant="danger"
+                  :disabled="busy"
+                  @click="update(() => abortImport({ batch: open!.id }))"
+                  >{{ $t("确认放弃") }}</Button
+                >
+              </div>
+            </div>
+            <label v-for="m in open.missing" :key="m.id" class="resume"
+              ><span>{{ m.name }}</span
+              ><span><CloudUpload />{{ $t("重新选择") }}</span
+              ><input
+                type="file"
+                :disabled="busy"
+                @change="resume(open.id, m, $event)"
+            /></label>
+          </div>
+          <div v-else-if="!busy && !error" class="task-empty">
+            <CloudCheck />{{ $t("没有待补传的文件") }}
           </div>
         </template>
-      </article>
-    </div>
+        <template v-else-if="data">
+          <template v-if="overview">
+            <button
+              v-if="count"
+              class="batch-row"
+              :disabled="busy"
+              @click="navigate('待补传')"
+            >
+              <CloudUpload /><span
+                >{{ $t("待补传") }} · {{ $t("导入批次") }} {{ count }}</span
+              ><ChevronRight />
+            </button>
+            <article
+              v-if="data.covers.pending || data.covers.failed"
+              class="job"
+            >
+              <strong>{{ $t("文件校验与预览") }}</strong>
+              <small v-if="data.covers.pending"
+                >{{ $t("评估中 · 剩余 ") }}{{ data.covers.pending }}
+                {{ $t("项") }}</small
+              >
+              <div v-if="data.covers.failed" class="row">
+                <small class="notice"
+                  >{{ data.covers.failed }}
+                  {{ $t("项未完成，请检查文件后重试") }}</small
+                ><Button
+                  :disabled="busy"
+                  @click="update(() => retryCovers())"
+                  >{{ $t("重试") }}</Button
+                >
+              </div>
+            </article>
+            <button
+              v-for="g in data.groups"
+              :key="g.id"
+              class="batch-row"
+              :disabled="busy"
+              @click="navigate(tab, 0, g)"
+            >
+              <Layers /><span class="group-info"
+                ><strong>{{ g.title }}</strong
+                ><small
+                  >{{ new Date(g.created * 1000).toLocaleString(locale) }} ·
+                  {{ g.total - g.remaining }} / {{ g.total }}</small
+                >
+                <progress
+                  :max="g.total"
+                  :value="g.total - g.remaining"
+                  :aria-label="g.title"
+                />
+                <span v-if="g.attention" class="notice"
+                  >{{ $t("需处理") }} · {{ g.attention }}</span
+                ></span
+              ><ChevronRight />
+            </button>
+            <div
+              v-if="
+                !count &&
+                !data.total &&
+                !data.covers.pending &&
+                !data.covers.failed
+              "
+              class="task-empty"
+            >
+              <CloudCheck /><strong>{{ $t("所有任务已完成") }}</strong
+              ><Button
+                variant="ghost"
+                :disabled="busy"
+                @click="navigate('历史记录')"
+                >{{ $t("查看历史记录") }}<ChevronRight
+              /></Button>
+            </div>
+          </template>
+          <div v-else-if="!data.items.length" class="task-empty">
+            <Clock3 />{{ $t("暂无记录") }}
+          </div>
+          <article v-for="j in data.items" :key="j.id" class="job">
+            <div class="row">
+              <strong>{{ j.title }}</strong><small
+                :class="{
+                  notice: j.state === 'failed' || j.state === 'waiting',
+                }"
+                >{{ $t(text[j.state]) }}</small
+              >
+            </div>
+            <Meter
+              v-if="j.state === 'running'"
+              :value="j.progress"
+              :label="j.progress + '%'"
+            />
+            <small
+              >{{ $t("原始") }} {{ bytes(j.original) }}
+              {{ $t("· 当前媒体合计") }} {{ bytes(j.total) }}</small
+            >
+            <small v-if="j.mime">{{
+              j.mime.split("/")[1]?.toUpperCase()
+            }}</small>
+            <p v-if="j.notice" class="notice">{{ $t(j.notice) }}</p>
+            <template v-if="['running', 'pending'].includes(j.state)">
+              <small
+                >{{ $t("授权至") }}
+                {{ new Date(j.expires * 1000).toLocaleString(locale) }}</small
+              >
+              <Button
+                :disabled="busy"
+                @click="update(() => pauseJob({ asset: j.id }))"
+                >{{ $t("暂停处理") }}</Button
+              >
+            </template>
+            <p v-if="j.error">{{ $t(j.error) }}</p>
+            <Button
+              v-if="j.state === 'failed' && !needsAuthorization(j)"
+              :disabled="busy"
+              @click="update(() => retryJob({ asset: j.id }))"
+              >{{ $t("重试") }}</Button
+            >
+            <template v-if="j.state === 'failed' || j.state === 'waiting'">
+              <Button
+                v-if="confirming !== j.id"
+                variant="ghost"
+                :disabled="busy"
+                @click="confirming = j.id"
+                ><Trash2 />{{ $t("放弃此文件") }}</Button
+              >
+              <div v-else class="stack">
+                <small class="notice">{{
+                  $t("将永久删除此项未发布的文件。此操作无法撤销。")
+                }}</small>
+                <div class="row">
+                  <Button :disabled="busy" @click="confirming = ''">{{
+                    $t("取消")
+                  }}</Button>
+                  <Button
+                    variant="danger"
+                    :disabled="busy"
+                    @click="update(() => discardUnpublished({ asset: j.id }))"
+                    >{{ $t("确认放弃") }}</Button
+                  >
+                </div>
+              </div>
+            </template>
+          </article>
+        </template>
+        <div v-else-if="busy" class="task-empty" role="status">
+          {{ $t("加载中…") }}
+        </div>
+      </div>
+      <footer v-if="total > size" class="row task-pages">
+        <Button :disabled="busy || !offset" @click="page(offset - size)"
+          ><ChevronLeft />{{ $t("上一页") }}</Button
+        >
+        <small
+          >{{ offset + 1 }}–{{ Math.min(total, offset + size) }} /
+          {{ total }}</small
+        >
+        <Button
+          :disabled="busy || offset + size >= total"
+          @click="page(offset + size)"
+          >{{ $t("下一页") }}<ChevronRight
+        /></Button>
+      </footer>
+      <small v-else-if="tab === '当前任务'" class="task-help"
+        >{{ $t("授权有效期") }} {{ status.hours }}
+        {{ $t("小时，锁库将暂停处理。") }}</small
+      >
+    </section>
   </Modal>
 </template>
-<style scoped>
-.notice {
-  color: #f2c98d;
-  font-size: 13px;
-}
-</style>
+<style scoped src="./jobs.css"></style>

@@ -132,8 +132,13 @@ test("混合导入按内容识别、移动端参数校验和偏好回填", async
     );
     await page.setViewportSize({ width: 1280, height: 820 });
     await button("处理任务").click();
+    await modal
+      .locator(".task-tabs button")
+      .filter({ hasText: "待补传" })
+      .click();
     await expect(modal.getByText(/已共享给\s*1\s*人/)).toBeVisible();
     await button("完成这批导入").click();
+    await modal.locator(".batch-row").filter({ hasText: "test.png" }).click();
     await expect(button("放弃此文件")).toBeVisible();
     await button("放弃此文件").click();
     await expect(modal.getByText(/将永久删除此项未发布/)).toBeVisible();

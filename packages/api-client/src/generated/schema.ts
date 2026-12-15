@@ -972,6 +972,18 @@ export interface components {
             items: string[];
             state: string;
         };
+        BatchSummary: {
+            /** Format: int64 */
+            attention: number;
+            /** Format: int64 */
+            created: number;
+            id: string;
+            /** Format: int64 */
+            remaining: number;
+            title: string;
+            /** Format: int64 */
+            total: number;
+        };
         Begin: {
             items: components["schemas"]["Item"][];
             processing?: null | components["schemas"]["Processing"];
@@ -1153,6 +1165,8 @@ export interface components {
         };
         Incomplete: {
             items: components["schemas"]["PendingBatch"][];
+            /** Format: int64 */
+            total: number;
         };
         Item: {
             creator?: string;
@@ -1186,6 +1200,9 @@ export interface components {
         };
         Jobs: {
             covers: components["schemas"]["CoverStatus"];
+            groups: components["schemas"]["BatchSummary"][];
+            /** Format: int64 */
+            incomplete: number;
             items: components["schemas"]["Job"][];
             /** Format: int64 */
             notices: number;
@@ -1289,6 +1306,8 @@ export interface components {
             processing: components["schemas"]["Processing"];
             /** Format: int64 */
             recipients: number;
+            /** Format: int64 */
+            remaining: number;
         };
         Preview: {
             id: string;
@@ -2869,7 +2888,10 @@ export interface operations {
     };
     listImports: {
         parameters: {
-            query?: never;
+            query?: {
+                missing_offset?: number;
+                offset?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3053,6 +3075,10 @@ export interface operations {
     listJobs: {
         parameters: {
             query?: {
+                batch?: string;
+                grouped?: boolean;
+                history?: boolean;
+                limit?: number;
                 notices?: boolean;
                 offset?: number;
             };

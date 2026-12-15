@@ -124,6 +124,41 @@
         ],
         "type": "object"
       },
+      "BatchSummary": {
+        "properties": {
+          "attention": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "created": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "remaining": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "created",
+          "remaining",
+          "attention",
+          "total"
+        ],
+        "type": "object"
+      },
       "Begin": {
         "properties": {
           "items": {
@@ -871,9 +906,14 @@
               "$ref": "#/components/schemas/PendingBatch"
             },
             "type": "array"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
+          "total",
           "items"
         ],
         "type": "object"
@@ -1002,6 +1042,16 @@
           "covers": {
             "$ref": "#/components/schemas/CoverStatus"
           },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/BatchSummary"
+            },
+            "type": "array"
+          },
+          "incomplete": {
+            "format": "int64",
+            "type": "integer"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/Job"
@@ -1018,6 +1068,8 @@
           }
         },
         "required": [
+          "incomplete",
+          "groups",
           "items",
           "notices",
           "total",
@@ -1360,6 +1412,10 @@
           "recipients": {
             "format": "int64",
             "type": "integer"
+          },
+          "remaining": {
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
@@ -1367,6 +1423,7 @@
           "id",
           "count",
           "recipients",
+          "remaining",
           "missing"
         ],
         "type": "object"
@@ -2208,7 +2265,7 @@
   "info": {
     "description": "私人画廊 · 本地接口文档。使用当前浏览器的登录会话。写入接口需要 X-Yochacha 请求头。",
     "title": "Yochacha API",
-    "version": "0.1.4"
+    "version": "0.1.5"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -5040,6 +5097,28 @@
     "/api/imports": {
       "get": {
         "operationId": "listImports",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "missing_offset",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -5427,6 +5506,40 @@
             "required": false,
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "grouped",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "history",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "batch",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
             }
           }
         ],
