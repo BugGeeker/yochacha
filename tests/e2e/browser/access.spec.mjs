@@ -15,7 +15,6 @@ test("短密码登录、更换凭据与恢复后仍能读取原有加密媒体",
   }
   try {
     await page.goto(s.base);
-    await field("初始化凭据").fill(s.token);
     await field("用户名").fill(login.username);
     await field("密码").fill(login.password);
     await expect(page.getByText(/短密码更容易/)).toBeVisible();
@@ -114,11 +113,11 @@ test("普通库接受短密码，拒绝空密码和超过上限的密码", async
     for (const password of ["", "文".repeat(257)])
       await a(
         "setup",
-        { ...login, password, token: s.token, encrypted: false },
+        { ...login, password, encrypted: false },
         "POST",
         400,
       );
-    await a("setup", { ...login, token: s.token, encrypted: false });
+    await a("setup", { ...login, encrypted: false });
     await a("sessions", login);
     const member = { username: "viewer", password: "a" };
     await a("admin/users", member);
@@ -149,7 +148,7 @@ test("在账号安全中改名，保留加密媒体和原恢复密钥", async ({
   const button = (name) => page.getByRole("button", { name, exact: true });
   const field = (name) => page.getByLabel(name, { exact: true });
   try {
-    await a("setup", { ...before, encrypted: true, token: s.token });
+    await a("setup", { ...before, encrypted: true });
     const owner = await a("sessions", before);
     const key = await a("vault/setup", before);
     await a("vault/verify-recovery", key);
@@ -217,7 +216,7 @@ test("普通库校验用户名，两台设备同时修改仅一次生效", async
     ),
   );
   try {
-    await a("setup", { ...login, token: s.token, encrypted: false });
+    await a("setup", { ...login, encrypted: false });
     const rename = (username) => ({
       username,
       currentPassword: login.password,

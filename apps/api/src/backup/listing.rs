@@ -55,7 +55,9 @@ pub(super) fn summary(r: &sqlx::sqlite::SqliteRow) -> Task {
         done: r.get("done"),
         total: r.get("total"),
         updated: r.get("updated"),
-        error: r.get("error"),
+        error: r
+            .get::<Option<&str>, _>("error")
+            .map(|key| crate::http::language::message(key).to_owned()),
     }
 }
 

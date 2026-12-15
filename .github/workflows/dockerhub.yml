@@ -77,5 +77,5 @@ jobs:
           export COMPOSE_FILE=compose.release.yaml
           trap 'docker compose down -v' EXIT
           docker compose up -d --wait --pull always --wait-timeout 120
-          docker compose exec -T gallery test -s /data/setup-token
+          curl -fsS http://127.0.0.1:4380/api/status | jq -e '.setup == true'
           curl -fsS http://127.0.0.1:4380/api/health | jq -e '.status == "ok"'

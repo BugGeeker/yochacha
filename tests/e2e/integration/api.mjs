@@ -11,7 +11,7 @@ import {
 } from "../support/api.mjs";
 async function run(encrypted) {
   const service = await server();
-  const { base, token } = service;
+  const { base } = service;
   const a = client(base),
     b = client(base),
     c = client(base),
@@ -36,7 +36,7 @@ async function run(encrypted) {
     return recovery;
   }
   try {
-    await a("setup", { ...admin, token, encrypted });
+    await a("setup", { ...admin, encrypted });
     await a("sessions", admin);
     if (!encrypted) {
       await a("admin/settings", { hours: 24, encrypted: true }, "PATCH");

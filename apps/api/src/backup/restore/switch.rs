@@ -70,9 +70,7 @@ impl Candidate {
                 for (_, grant) in app.grants.write().await.drain() {
                     grant.cancel.cancel()
                 }
-                if let Some(token) = &app.setup_file {
-                    let _ = fs::remove_file(token).await;
-                }
+                let _ = fs::remove_file(app.backup.data().join("setup-token")).await;
                 app.db.close().await;
                 install(ready)
             }

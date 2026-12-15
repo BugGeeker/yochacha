@@ -44,6 +44,9 @@ pub async fn begin(
         return Err(invalid());
     }
     let owner = verify(&app, &h, req.password).await?;
+    if owner.starts_with("setup:") {
+        return Err(crate::http::error::denied());
+    }
     let pass = req.backup_password.map(Zeroizing::new);
     if req.plain == pass.is_some() || pass.as_ref().is_some_and(|s| s.is_empty()) {
         return Err(bad("请设置独立的备份密码或明确关闭加密"));

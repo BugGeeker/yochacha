@@ -74,7 +74,9 @@ pub(super) async fn list(State(app): State<App>, u: User) -> Result<Json<Jobs>> 
             attempt: r.get("attempt"),
             original: r.get("original_size"),
             total: r.get("total"),
-            error: r.get("error"),
+            error: r
+                .get::<Option<&str>, _>("error")
+                .map(|key| crate::http::language::message(key).to_owned()),
             av1: r.get("av1"),
             h264: r.get("h264"),
             reading: r.get("reading"),

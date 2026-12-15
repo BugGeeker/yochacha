@@ -47,7 +47,7 @@ impl IntoResponse for Error {
         tracing::warn!(%request_id,%code,status=self.0.as_u16(),"请求未完成");
         (
             self.0,
-            Json(json!({"code":code,"message":self.1,"requestId":request_id})),
+            Json(json!({"code":code,"message":super::language::message(self.1),"requestId":request_id})),
         )
             .into_response()
     }

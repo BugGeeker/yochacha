@@ -28,6 +28,7 @@
     "Microsoft YaHei",
     sans-serif;
   color-scheme: dark;
+  --form-control-height: 44px;
   --bg: #101113;
   --panel: #18191c;
   --line: #2b2c31;
@@ -172,7 +173,7 @@ small {
 }
 .field {
   display: grid;
-  gap: 7px;
+  gap: 8px;
   font-size: 13px;
   font-weight: 500;
 }
@@ -188,6 +189,26 @@ textarea {
   line-height: 1.4;
   font-size: 14px;
   outline-offset: 0;
+}
+.field
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"]),
+.field select,
+input[data-slot="input"],
+form .btn {
+  min-height: var(--form-control-height);
+}
+.field textarea {
+  min-height: 96px;
+}
+@media (pointer: coarse), (max-width: 768px) {
+  :root {
+    --form-control-height: 48px;
+  }
+  .field input:not([type="checkbox"], [type="radio"]),
+  .field select,
+  .field textarea {
+    font-size: 16px;
+  }
 }
 select {
   appearance: none;

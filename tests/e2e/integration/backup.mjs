@@ -56,7 +56,7 @@ for (const encrypted of [false, true]) {
       adminPassword: login.password,
     };
   try {
-    await a("setup", { ...login, token: s.token, encrypted });
+    await a("setup", { ...login, encrypted });
     await a("sessions", login);
     if (encrypted)
       await a("vault/verify-recovery", await a("vault/setup", login));
@@ -314,7 +314,7 @@ for (const encrypted of [false, true]) {
         ...proof,
         ...unlock,
       });
-      await assert.rejects(() => restored(a), /备份|校验|磁盘/);
+      await assert.rejects(() => restored(a), /backup|verification|disk|archive|validation|integrity|check/i);
       assert((await a("status")).user);
       assert.equal((await a(cpath)).items[0].id, asset);
     }

@@ -33,9 +33,8 @@ test("从加密初始化到浏览、锁定与恢复访问", async ({ page, brows
     await expect(button("重新连接")).toBeVisible();
     await page.unroute("**/api/health");
     await click("重新连接");
-    await expect(input("初始化凭据")).toBeVisible();
+    await expect(input("初始化凭据")).toHaveCount(0);
     await shot(page, "setup");
-    await input("初始化凭据").fill(s.token);
     await input("用户名").fill(login.username);
     await input("密码").fill(login.password);
     await click("创建画廊");
@@ -192,7 +191,7 @@ test("使用已清理原件的共享视频实测播放、版本切换与撤权",
   const a = client(s.base),
     b = client(s.base);
   try {
-    await a("setup", { ...owner, token: s.token, encrypted: true });
+    await a("setup", { ...owner, encrypted: true });
     await a("sessions", owner);
     await a("vault/verify-recovery", await a("vault/setup", owner));
     await a("admin/users", viewer);
@@ -324,7 +323,7 @@ test("多页瀑布流与键盘编辑", async ({ page }) => {
   const a = client(s.base);
   const login = { username: "collection", password: password() };
   try {
-    await a("setup", { ...login, token: s.token, encrypted: false });
+    await a("setup", { ...login, encrypted: false });
     await a("sessions", login);
     const items = Array.from({ length: 104 }, (_, i) => ({
       name: "藏品" + i + ".png",
@@ -445,7 +444,7 @@ test("按创作者导入同名作品、设置期号并浏览目录", async ({ pa
     page.getByRole("button", { name, exact: true }).first();
   const field = (name) => page.getByLabel(name, { exact: true });
   try {
-    await a("setup", { ...login, token: s.token, encrypted: false });
+    await a("setup", { ...login, encrypted: false });
     await a("sessions", login);
     const png = fixture();
     for (const name of ["画室甲", "画室乙"]) {

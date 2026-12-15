@@ -39,7 +39,7 @@ const measure = setInterval(async () => {
   }
 }, 100);
 try {
-  await a("setup", { ...login, encrypted: false, token: s.token });
+  await a("setup", { ...login, encrypted: false });
   await a("sessions", login);
   await a(
     "admin/settings",

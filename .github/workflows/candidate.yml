@@ -88,7 +88,7 @@ jobs:
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.version=$version" .
           docker run --rm --entrypoint test yochacha-gallery:candidate -x /usr/local/bin/yo-origin
-          docker run -d --name smoke -e YOCHACHA_LOCAL_SETUP=1 yochacha-gallery:candidate
+          docker run -d --name smoke yochacha-gallery:candidate
           docker exec smoke curl --retry 15 --retry-connrefused -fsS http://127.0.0.1:4380/api/health
           docker rm -f smoke
       - run: scripts/media/test-native.sh ${{ matrix.platform }}

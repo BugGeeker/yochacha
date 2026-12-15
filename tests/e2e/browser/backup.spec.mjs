@@ -25,7 +25,7 @@ test("从设置下载加密归档并通过浏览器恢复至空库", async ({ pa
   const errors = [];
   page.on("pageerror", (err) => errors.push(err.name));
   try {
-    await a("setup", { ...login, token: source.token, encrypted: false });
+    await a("setup", { ...login, encrypted: false });
     await a("sessions", login);
     await importFile(a, fixture(), "海.png", "new:清晨");
     await page.goto(source.base);
@@ -48,7 +48,6 @@ test("从设置下载加密归档并通过浏览器恢复至空库", async ({ pa
     await (await waiting).saveAs(file);
     await page.goto(target.base);
     await button("从完整备份恢复").click();
-    await field("部署初始化凭据").fill(target.token);
     let uploads = 0;
     page.on("request", (r) => {
       if (r.url().endsWith("/admin/backup-uploads") && r.method() === "POST")

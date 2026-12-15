@@ -25,7 +25,7 @@ test("创作者下拉支持触屏、搜索、键盘、新名称和清空", async
   page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(6000);
   try {
-    await a("setup", { ...login, token: s.token, encrypted: false });
+    await a("setup", { ...login, encrypted: false });
     await a("sessions", login);
     const { id } = await a("collections", {
       title: "山间",
@@ -130,7 +130,7 @@ test("创作者下拉支持触屏、搜索、键盘、新名称和清空", async
           .evaluateAll((els) => els.map((el) => el.offsetHeight));
         return heights;
       })
-      .toEqual([44, 44]);
+      .toEqual([48, 48]);
     await input.click();
     await expect(option("林间")).toBeVisible();
     await input.press("Escape");

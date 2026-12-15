@@ -46,7 +46,7 @@ Object.assign(process.env, {
   YOCHACHA_CDN_KEY: randomBytes(32).toString("base64url"),
 });
 const service = await server(port);
-const { base, data, token } = service;
+const { base, data } = service;
 const a = client(base),
   b = client(base),
   owner = { username: "owner", password: password() },
@@ -62,7 +62,7 @@ const child = spawn("target/debug/yo-origin", [], {
 let proxy, browser;
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 try {
-  await a("setup", { ...owner, token, encrypted: false });
+  await a("setup", { ...owner, encrypted: false });
   await a("sessions", owner);
   const plainConfig = (await a("admin/cdn")).config;
   await a(

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
-import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { client, password, fixture, importFile } from "../support/api.mjs";
@@ -26,7 +26,6 @@ const dev = spawn("pnpm", ["dev"], {
     YOCHACHA_DEV_WEB_PORT: webPort,
     YOCHACHA_DEV_API_PORT: apiPort,
     YOCHACHA_MEDIA: join(data, "objects"),
-    YOCHACHA_SETUP_TOKEN: "",
     YOCHACHA_BIND: "127.0.0.1:" + apiPort,
     YOCHACHA_SECURE: "0",
   },
@@ -44,7 +43,6 @@ try {
       break;
     await sleep(300);
   }
-  const token = (await readFile(join(data, "setup-token"), "utf8")).trim();
   const r = client(base);
   assert.equal((await r("health")).status, "ok");
   browser = await chromium.launch({ channel: "chrome" });
@@ -70,9 +68,9 @@ try {
   );
   assert.equal(Object.values(spec.paths).flatMap(Object.values).length, 69);
   await page.goto(base);
-  await page.getByLabel("初始化凭据").waitFor({ timeout: 10000 });
+  await page.getByLabel("用户名").waitFor({ timeout: 10000 });
   const login = { username: "dev", password: password() };
-  await r("setup", { ...login, token, encrypted: false });
+  await r("setup", { ...login, encrypted: false });
   await r("sessions", login);
   const dataIn = fixture();
   const id = await importFile(r, dataIn, "临时.png", "");

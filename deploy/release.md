@@ -48,7 +48,7 @@ scripts/pack-fpk.sh "$version" --nosign
 
 1. 在同一提交运行 CI 和 Release candidate，首次保持 draft 关闭。检查四个原生包的架构、解压、启动、缺少媒体工具时的阻断、初始化、导入、阅读、视频播放、升级、备份和空目录恢复。
 2. 在 Linux amd64、arm64 与 Windows Docker Desktop 上分别验证 Compose 的启动、健康检查、重建保留卷、升级及恢复。有 CDN 时同时验证回源和直连回退。
-3. 在两种飞牛实机验证 FPK 安装、启动、停止、重启、升级、卸载保留数据与重装。检查反向代理、令牌读取及卷权限。记录系统版本和验收结果。
+3. 在两种飞牛实机验证 FPK 安装、启动、停止、重启、升级、卸载保留数据与重装。检查反向代理、首次创建管理员及数据目录权限。记录系统版本和验收结果。
 4. 检查五种语言、账号隔离、登录与密钥恢复、无缝阅读、灯箱切换、弱网重试、移动端进度条和缩略图。确认源码、镜像和归档均无私人媒体、令牌、旧开发历史和测试数据。
 
 ## 发布操作
@@ -65,7 +65,7 @@ scripts/pack-fpk.sh "$version" --nosign
 
 发布 GitHub 正式版后，Sync published release to Docker Hub 会从 main 调度 Publish Docker Hub。工作流检查版本、源码提交、amd64 与 arm64 平台，将 GHCR 版本镜像按摘要复制到 `kcilnk/yochacha`，再匿名核对摘要。仅当前最新正式版更新 `latest`。遇到已有但内容不同的版本会停止。
 
-补发时从 main 运行 `gh workflow run dockerhub.yml -r main -f tag=v0.1.2`，替换为对应的已发布标签。若通过工作流自己的 GITHUB_TOKEN 发布正式版，需在同一流程里显式调用 dockerhub.yml，避免依赖二次事件触发。
+补发时从 main 运行 `gh workflow run dockerhub.yml -r main -f tag=v0.1.3`，替换为对应的已发布标签。若通过工作流自己的 GITHUB_TOKEN 发布正式版，需在同一流程里显式调用 dockerhub.yml，避免依赖二次事件触发。
 
 ### 签名预检
 

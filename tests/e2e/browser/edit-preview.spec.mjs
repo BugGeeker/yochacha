@@ -19,7 +19,7 @@ test("编辑页关闭视频预览保留草稿、已选项目和路由", async ({
       errors.push(msg.text());
   });
   try {
-    await a("setup", { ...login, token: s.token, encrypted: false });
+    await a("setup", { ...login, encrypted: false });
     await a("sessions", login);
     const batch = await a("imports", {
       request: password(),

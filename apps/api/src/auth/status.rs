@@ -156,9 +156,18 @@ pub(super) async fn language(
     validate_locale(&req.locale)?;
     u.check()?;
     sqlx::query("UPDATE users SET locale=? WHERE id=?")
-        .bind(req.locale)
-        .bind(u.id)
+        .bind(&req.locale)
+        .bind(&u.id)
         .execute(&app.db)
         .await?;
+    for user in app
+        .sessions
+        .write()
+        .await
+        .values_mut()
+        .filter(|user| user.id == u.id)
+    {
+        user.locale = Some(req.locale.clone());
+    }
     crate::http::error::ok()
 }

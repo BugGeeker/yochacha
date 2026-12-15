@@ -22,7 +22,6 @@ export async function server(port = 4498, initialBinary) {
         YOCHACHA_WEB: resolve(root, "apps/web/dist"),
         YOCHACHA_MEDIA: join(data, "objects"),
         YOCHACHA_BIND: "127.0.0.1:" + port,
-        YOCHACHA_SETUP_TOKEN: token,
         YOCHACHA_SECURE: "0",
       },
       stdio: ["ignore", "ignore", "inherit"],

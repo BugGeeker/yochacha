@@ -47,16 +47,8 @@ try {
   compose(true, "build");
   compose(false, "up", "-d", "--wait", "--no-build");
   const a = client(base);
-  const token = compose(
-    false,
-    "exec",
-    "-T",
-    "gallery",
-    "cat",
-    "/data/setup-token",
-  ).trim();
   const owner = { username: "owner", password: password() };
-  await a("setup", { ...owner, token, encrypted: true });
+  await a("setup", { ...owner, encrypted: true });
   await a("sessions", owner);
   await a("vault/verify-recovery", await a("vault/setup", owner));
   assert((await a("admin/cdn")).managed);
@@ -191,7 +183,6 @@ try {
     keys.signing_key,
     tickets.items[0].ticket.key,
     owner.password,
-    token,
   ])
     assert(!logs.includes(sensitive));
   console.log(

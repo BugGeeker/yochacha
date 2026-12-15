@@ -6,7 +6,7 @@ const s = await server(4499, process.env.YO_TEST_START);
 try {
   const r = client(s.base);
   const login = { username: "alpha", password: password() };
-  await r("setup", { ...login, token: s.token, encrypted: true });
+  await r("setup", { ...login, encrypted: true });
   await r("sessions", login);
   await r("vault/verify-recovery", await r("vault/setup", login));
   const img = await importFile(r, fixture(), "hello.png", "new:series");

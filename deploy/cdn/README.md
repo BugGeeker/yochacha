@@ -26,10 +26,9 @@
 docker compose version
 docker compose config --quiet
 docker compose up -d --build --wait
-docker compose exec gallery cat /data/setup-token
 ```
 
-只在可信本机终端查看初始化凭据。配置下一节的主站 HTTPS 后访问 gallery.example.com，设置管理员、勾选媒体加密，输入密码生成恢复密钥，离线保存并回填验证。首次入库后存储模式固定。请保留设备原件和独立备份。
+请先限制未初始化实例的访问范围。配置下一节的主站 HTTPS 后访问 gallery.example.com，设置管理员、勾选媒体加密，输入密码生成恢复密钥，离线保存并回填验证。首次入库后存储模式固定。请保留设备原件和独立备份。
 
 ## 2. 准备网络和证书
 
@@ -70,7 +69,7 @@ YOCHACHA_CDN_SITES=https://cdn.example.com,https://origin.example.com
 YOCHACHA_CDN_ORIGIN_PORT=4381
 YOCHACHA_CDN_SECRET_FILE=./distribution.key
 ```
-使用发行镜像时，在 .env 同时指定 `YOCHACHA_VERSION=0.1.2` 和 `YOCHACHA_IMAGE=kcilnk/yochacha:0.1.2`，将下方的 compose.yaml 换成 compose.release.yaml 并移除 --build。主站和独立回源共用一个镜像。
+使用发行镜像时，在 .env 同时指定 `YOCHACHA_VERSION=0.1.3` 和 `YOCHACHA_IMAGE=kcilnk/yochacha:0.1.3`，将下方的 compose.yaml 换成 compose.release.yaml 并移除 --build。主站和独立回源共用一个镜像。
 
 
 ```sh

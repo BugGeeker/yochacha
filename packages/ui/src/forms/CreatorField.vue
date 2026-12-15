@@ -165,7 +165,7 @@ function select(value: unknown) {
   position: relative;
 }
 .creator-field .creator-anchor input {
-  height: 36px;
+  height: var(--form-control-height);
   padding: 0 36px 0 12px;
   text-overflow: ellipsis;
   outline: none;
@@ -259,7 +259,6 @@ function select(value: unknown) {
 }
 @media (pointer: coarse), (max-width: 850px) {
   .creator-field .creator-anchor input {
-    height: 44px;
     padding-right: 44px;
     font-size: 16px;
   }

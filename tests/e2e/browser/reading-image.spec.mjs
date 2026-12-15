@@ -16,7 +16,7 @@ test("大 JPEG 的加密阅读版、旧库补算和按需高清", async ({
   try {
     const a = client(s.base),
       login = { username: "paper", password: password() };
-    await a("setup", { ...login, token: s.token, encrypted: true });
+    await a("setup", { ...login, encrypted: true });
     await a("sessions", login);
     await a("vault/verify-recovery", await a("vault/setup", login));
     const src = execFileSync(

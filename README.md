@@ -43,6 +43,8 @@
 
 ## 快速开始
 
+> **首次启动前请限制访问。** 从 v0.1.3 开始，任何能访问空实例的人都可以创建首位管理员或发起备份恢复。请在可信网络中完成初始化，再开放公网访问。旧版未初始化实例升级后同样适用。已有图库继续使用原账号登录。
+
 从 [Docker Hub](https://hub.docker.com/r/kcilnk/yochacha) 拉取预构建镜像。一个镜像包含主服务、媒体工具和回源程序。默认运行一个容器，需要[独立回源](deploy/cdn/README.md)时可用同一镜像启动第二个容器。
 
 在空目录运行以下命令，仅供本机访问。需要 Docker 和 Compose，Windows 请使用 Docker Desktop 的 Linux 容器。
@@ -51,9 +53,8 @@
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/kci-lnk/yochacha/main/compose.release.yaml -o compose.yaml
-printf 'YOCHACHA_VERSION=0.1.2\nYOCHACHA_SECURE=0\n' > .env
+printf 'YOCHACHA_VERSION=0.1.3\nYOCHACHA_SECURE=0\n' > .env
 docker compose up -d --wait
-docker compose exec gallery cat /data/setup-token
 ```
 
 <details>
@@ -61,14 +62,13 @@ docker compose exec gallery cat /data/setup-token
 
 ```powershell
 Invoke-WebRequest https://raw.githubusercontent.com/kci-lnk/yochacha/main/compose.release.yaml -OutFile compose.yaml
-@("YOCHACHA_VERSION=0.1.2", "YOCHACHA_SECURE=0") | Set-Content -Encoding ascii .env
+@("YOCHACHA_VERSION=0.1.3", "YOCHACHA_SECURE=0") | Set-Content -Encoding ascii .env
 docker compose up -d --wait
-docker compose exec gallery cat /data/setup-token
 ```
 
 </details>
 
-1. 打开 [本机私匣](http://127.0.0.1:4380)，输入终端显示的初始化令牌，创建管理员账号。
+1. 打开 [本机私匣](http://127.0.0.1:4380)，直接创建管理员账号。
 2. 确认是否启用媒体加密。默认开启，首次成功入库后存储模式固定。请离线保存并回填验证恢复密钥。
 3. 打开「导入」，用一小组文件检查分组和处理结果，再导入其余收藏。
 
@@ -105,7 +105,7 @@ cargo fetch --locked
 pnpm dev
 ```
 
-打开[本地开发页面](http://127.0.0.1:5173)，默认初始化令牌在 `apps/api/data/setup-token`。本机 [Swagger UI](http://127.0.0.1:5173/docs) 仅在开发环境提供。接口变更时同步[操作清单](packages/api-client/scripts/operations.json)，运行 `pnpm api:generate` 并提交生成结果。
+打开[本地开发页面](http://127.0.0.1:5173)，直接创建管理员。本机 [Swagger UI](http://127.0.0.1:5173/docs) 仅在开发环境提供。接口变更时同步[操作清单](packages/api-client/scripts/operations.json)，运行 `pnpm api:generate` 并提交生成结果。
 
 ```sh
 pnpm check
@@ -118,7 +118,7 @@ pnpm test:restore
 
 浏览器测试使用 Chrome，容器测试需要 Docker Compose。构建流程、验收清单与签名要求见[发布说明](deploy/release.md)。
 
-欢迎通过 [Issues](https://github.com/kci-lnk/yochacha/issues) 反馈问题，或提交 Pull Request。请附上系统、浏览器、部署方式和复现步骤。请勿上传私人媒体、初始化令牌、恢复密钥或含登录凭据的日志。
+欢迎通过 [Issues](https://github.com/kci-lnk/yochacha/issues) 反馈问题，或提交 Pull Request。请附上系统、浏览器、部署方式和复现步骤。请勿上传私人媒体、恢复密钥或含登录凭据的日志。
 
 ## 许可证
 

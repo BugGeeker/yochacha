@@ -26,6 +26,35 @@ pub(super) async fn guard(
     req: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Response {
+    if !req.uri().path().starts_with("/api/") {
+        return respond(app, req, next).await;
+    }
+    let user = crate::auth::lookup(&app, req.headers()).await;
+    let language = super::language::choose(
+        user.as_ref().and_then(|u| u.locale.as_deref()),
+        req.headers(),
+    );
+    let mut response = super::language::LANGUAGE
+        .scope(language, respond(app, req, next))
+        .await;
+    if response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|v| v.as_bytes().starts_with(b"application/json"))
+    {
+        response.headers_mut().insert(
+            header::CONTENT_LANGUAGE,
+            header::HeaderValue::from_static(language),
+        );
+    }
+    response
+}
+
+async fn respond(
+    app: crate::state::App,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
     if !matches!(
         *req.method(),
         axum::http::Method::GET | axum::http::Method::HEAD

@@ -14,6 +14,7 @@ use yo_crypto::Key;
 pub struct User {
     pub id: String,
     pub username: String,
+    pub(crate) locale: Option<String>,
     pub admin: bool,
     pub encrypted: bool,
     pub step: Step,

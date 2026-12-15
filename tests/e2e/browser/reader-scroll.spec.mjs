@@ -11,7 +11,7 @@ test("连续阅读来回滚动时复用视频封面，释放离屏播放器", as
   try {
     const a = client(s.base),
       login = { username: "scroll", password: password() };
-    await a("setup", { ...login, token: s.token, encrypted: false });
+    await a("setup", { ...login, encrypted: false });
     await a("sessions", login);
     const items = Array.from({ length: 12 }, (_, i) => ({
       group: "new:沿途",

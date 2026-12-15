@@ -1,4 +1,10 @@
 {
+  "画廊已初始化，请登录": [
+    "相簿已初始化，請登入",
+    "This gallery is already set up. Sign in to continue.",
+    "初期設定は完了しています。ログインしてください。",
+    "갤러리 초기 설정이 완료되었습니다. 로그인해 주세요."
+  ],
   "已内置回源服务，首次保存时自动生成密钥。": [
     "已內建回源服務，首次儲存時自動產生金鑰。",
     "The origin is built in. Keys are generated on first save.",
@@ -432,12 +438,6 @@
     "Sign out?",
     "ログアウトしますか？",
     "로그아웃할까요?"
-  ],
-  "初始化凭据": [
-    "初始化憑據",
-    "Setup token",
-    "初期設定トークン",
-    "초기화 토큰"
   ],
   "输入用户名": [
     "輸入使用者名",
@@ -975,12 +975,6 @@
     "完全バックアップと復元",
     "전체 백업 및 복원"
   ],
-  "部署初始化凭据": [
-    "部署初始化憑據",
-    "Setup token",
-    "初期設定トークン",
-    "초기화 토큰"
-  ],
   "当前管理员密码": [
     "當前管理員密碼",
     "Current admin password",
@@ -1077,12 +1071,6 @@
     "Start your collection",
     "コレクションを始める",
     "개인 컬렉션 시작"
-  ],
-  "部署时生成的凭据": [
-    "部署時生成的憑據",
-    "Token generated at deployment",
-    "デプロイ時のトークン",
-    "배포 시 생성된 토큰"
   ],
   "首次入库后固定。": [
     "首次入庫後固定。",
@@ -2068,12 +2056,6 @@
     "件を保存時に除外。他の作品集や全メディアには影響しません。",
     "개 항목이 저장 시 제외됩니다. 다른 작품집과 전체 미디어에는 영향이 없습니다."
   ],
-  "本地开发时可在 apps/api/data/setup-token 查看。": [
-    "本地開發時可在 apps/api/data/setup-token 查看。",
-    "For local development see apps/api/data/setup-token.",
-    "開発時は apps/api/data/setup-token を確認。",
-    "로컬 개발 시 apps/api/data/setup-token 참조."
-  ],
   "浏览器无法启动媒体解密服务，已禁止直连。请检查 HTTPS 并更新浏览器。": [
     "瀏覽器無法啓動媒體解密服務，已禁止直連。請檢查 HTTPS 並更新瀏覽器。",
     "Decryption failed and direct access is disabled. Check HTTPS and update your browser.",
@@ -2175,12 +2157,6 @@
     "Incorrect current password",
     "現在のパスワードが違います",
     "현재 비밀번호가 올바르지 않습니다"
-  ],
-  "初始化凭据不正确": [
-    "初始化憑證不正確",
-    "Invalid setup token",
-    "初期設定トークンが違います",
-    "초기화 토큰 오류"
   ],
   "请补齐媒体工具后重新检测": [
     "請安裝媒體工具後重新檢查",

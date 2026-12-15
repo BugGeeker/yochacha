@@ -21,8 +21,6 @@ docker(
   "--tmpfs",
   "/objects:size=" + capacity + "k,uid=10001,gid=10001",
   "-e",
-  "YOCHACHA_LOCAL_SETUP=1",
-  "-e",
   "YOCHACHA_SECURE=0",
   "-e",
   "YOCHACHA_MEDIA=/objects",
@@ -40,9 +38,8 @@ try {
       break;
   }
   const a = client(base);
-  const token = docker("exec", name, "cat", "/data/setup-token").trim();
   const owner = { username: "admin", password: password() };
-  await a("setup", { ...owner, token, encrypted: true });
+  await a("setup", { ...owner, encrypted: true });
   await a("sessions", owner);
   await a("vault/verify-recovery", await a("vault/setup", owner));
 
@@ -106,8 +103,6 @@ try {
     "--tmpfs",
     "/objects:size=16m,uid=10001,gid=10001",
     "-e",
-    "YOCHACHA_LOCAL_SETUP=1",
-    "-e",
     "YOCHACHA_SECURE=0",
     "-e",
     "YOCHACHA_MEDIA=/objects",
@@ -132,12 +127,7 @@ try {
     );
     const b = client(origin),
       h = {
-        "x-setup-token": docker(
-          "exec",
-          target,
-          "cat",
-          "/data/setup-token",
-        ).trim(),
+        "x-setup-token": password(),
       };
     const plan = await b(
       "admin/restores/preview",

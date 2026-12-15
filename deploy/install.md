@@ -6,6 +6,8 @@
 
 ## 选择安装方式
 
+> **首次启动前请限制访问。** 从 v0.1.3 开始，任何能访问空实例的人都可以创建首位管理员或发起备份恢复。请在可信网络中完成初始化，再开放公网访问。旧版未初始化实例升级后同样适用。已有图库继续使用原账号登录。
+
 | 环境 | 交付方式 | 媒体工具 |
 | --- | --- | --- |
 | Linux、NAS | Docker，amd64 / arm64 | 主镜像自带 |
@@ -15,7 +17,7 @@
 
 ### Docker Hub 镜像
 
-主服务与可选的[独立回源](cdn/README.md)共用 `kcilnk/yochacha`，提供 amd64 与 arm64。推荐固定数字版本，例如 `docker pull kcilnk/yochacha:0.1.2`。需要跟随最新正式版时使用 `latest`。
+主服务与可选的[独立回源](cdn/README.md)共用 `kcilnk/yochacha`，提供 amd64 与 arm64。推荐固定数字版本，例如 `docker pull kcilnk/yochacha:0.1.3`。需要跟随最新正式版时使用 `latest`。
 
 v0.1.0 的原始附件仍指向 GHCR。已有 Compose 用户可以将镜像前缀 `ghcr.io/kci-lnk/` 改为 `kcilnk/`，保留项目名、挂载、端口和环境变量，再执行 `docker compose pull` 与 `docker compose up -d --wait`。同一版本在两个仓库的镜像摘要一致。
 
@@ -25,7 +27,6 @@ v0.1.0 的原始附件仍指向 GHCR。已有 Compose 用户可以将镜像前�
 
 ```sh
 YOCHACHA_SECURE=0 docker compose up -d --build --wait
-docker compose exec gallery cat /data/setup-token
 ```
 
 Windows 用户在 Docker Desktop 启用 Linux 容器后，在源码目录打开 PowerShell。
@@ -33,22 +34,21 @@ Windows 用户在 Docker Desktop 启用 Linux 容器后，在源码目录打开 
 ```powershell
 $env:YOCHACHA_SECURE = "0"
 docker compose up -d --build --wait
-docker compose exec gallery cat /data/setup-token
 ```
 
 打开 [本机私匣](http://127.0.0.1:4380)。使用已发布镜像时，将两条 Compose 命令中的 `docker compose` 换成 `docker compose -f compose.release.yaml`，去掉 `--build`，并将 `YOCHACHA_VERSION` 设置为目标版本号（不含 v）。拉取新版前执行完整备份，保持项目名和卷名一致。重建容器后核对数据，不要使用 `down -v` 删除数据卷。
 
-远程访问需配置 HTTPS 反向代理并保持 `YOCHACHA_SECURE=1`。数据存在命名卷 `library` 的 `/data`。初始化令牌只在新实例创建时使用，请在可信终端读取，勿上传或分享。
+远程访问需配置 HTTPS 反向代理并保持 `YOCHACHA_SECURE=1`。数据存在命名卷 `library` 的 `/data`。
 
 ### Linux 与 macOS 原生包
 
-下载对应架构的 `tar.gz`，完整解压并运行 `./start.sh`。启动脚本优先使用随包提供的 `bin/ffmpeg` 和 `bin/ffprobe`，无需另外安装媒体工具。保留 bin 和 web 目录。Linux 版按 Debian 12 环境构建，依赖系统 glibc、libm 和 zlib。macOS 版使用系统库和框架。首次启动后，在另一终端执行 `cat "$HOME/.yochacha/setup-token"`。默认数据目录为 `$HOME/.yochacha`，可通过 `YOCHACHA_DATA` 覆盖。升级时先停止旧进程并沿用数据目录。
+下载对应架构的 `tar.gz`，完整解压并运行 `./start.sh`。启动脚本优先使用随包提供的 `bin/ffmpeg` 和 `bin/ffprobe`，无需另外安装媒体工具。保留 bin 和 web 目录。Linux 版按 Debian 12 环境构建，依赖系统 glibc、libm 和 zlib。macOS 版使用系统库和框架。首次启动后在网页创建管理员。默认数据目录为 `$HOME/.yochacha`，可通过 `YOCHACHA_DATA` 覆盖。升级时先停止旧进程并沿用数据目录。
 
 精简工具用于画廊的 MP4、MOV、WebM 和 AVIF 处理，支持 AV1、H.264、AAC 转码与 PNG 封面提取。部分容器里的罕见编码可能无法生成预览。各组件的许可和构建参数见 `licenses/media/`，同版本 `media-sources.tar.gz` 提供对应的第三方源码，仅重新编译时需要。源码开发仍需安装完整 FFmpeg 和 FFprobe 7.1 或更新版本，包含 `-/headers`、`libsvtav1`、`libx264`、`aac` 和 `png`。
 
 ### 飞牛 fnOS
 
-在应用中心手动安装与 CPU 匹配的签名 FPK。应用以专用用户运行，内置 FFmpeg 和 FFprobe，无需 Docker 或联网拉取镜像。安装后点击飞牛桌面上的 **Yochacha 私匣**，浏览器将打开 `http://NAS主机地址:4380/`。在 NAS 可信终端用 `cat /var/apps/yochacha/var/data/setup-token` 读取初始令牌。升级前备份应用数据目录 `/var/apps/yochacha/var/data`。
+在应用中心手动安装与 CPU 匹配的签名 FPK。应用以专用用户运行，内置 FFmpeg 和 FFprobe，无需 Docker 或联网拉取镜像。安装后点击飞牛桌面上的 **Yochacha 私匣**，浏览器将打开 `http://NAS主机地址:4380/`。在首次访问页面创建管理员。升级前备份应用数据目录 `/var/apps/yochacha/var/data`。
 
 **从 v0.1.1 升级** 服务将在所有 IPv4 网卡上监听 4380，支持双栈的 Linux 系统还会监听 IPv6。应用不限制客户端来源网段。原有本机反向代理可继续使用 `127.0.0.1:4380`。升级前请检查防火墙规则，尤其是直连公网的 IPv6 地址。
 

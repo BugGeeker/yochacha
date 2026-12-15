@@ -50,7 +50,6 @@ if [[ -r /proc/net/if_inet6 ]] &&
 fi
 export YOCHACHA_SECURE=0
 if [[ -f "$var/https-only" ]]; then export YOCHACHA_SECURE=1; fi
-export YOCHACHA_LOCAL_SETUP=1
 mkdir -p "$YOCHACHA_DATA"
 cd "$app"
 if [[ -f "$var/service.log" ]]; then mv -f "$var/service.log" "$var/service.log.old"; fi

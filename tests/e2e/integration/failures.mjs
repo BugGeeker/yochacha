@@ -80,7 +80,7 @@ const versions = async (id) => (await a("assets/" + id + "/playback")).items;
 const get = (id, v) => a("assets/" + id + "/variants/" + v.id);
 try {
   const owner = { username: "owner", password: password() };
-  await a("setup", { ...owner, token: s.token, encrypted: false });
+  await a("setup", { ...owner, encrypted: false });
   await a("sessions", owner);
   const retained = [];
   for (const codec of ["libx264", "libsvtav1"]) {

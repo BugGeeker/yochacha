@@ -33,7 +33,7 @@
   margin-bottom: 8px;
 }
 .credentials .btn {
-  min-height: 42px;
+  min-height: var(--form-control-height);
   font-size: 14px;
 }
 .credentials .primary {

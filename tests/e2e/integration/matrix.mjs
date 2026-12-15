@@ -1,4 +1,10 @@
-import { server, client, password, importFile, fixture } from "../support/api.mjs";
+import {
+  server,
+  client,
+  password,
+  importFile,
+  fixture,
+} from "../support/api.mjs";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import { randomUUID, randomBytes } from "node:crypto";
@@ -13,7 +19,32 @@ const owner = { username: "userA", password: password() };
 const loginB = { username: "userB", password: password() },
   loginC = { username: "userC", password: password() };
 try {
-  const params = { ...owner, token: s.token, encrypted: true };
+  async function missing(language, cookie) {
+    const response = await fetch(s.base + "/api/not-found", {
+      headers: {
+        ...(language ? { "accept-language": language } : {}),
+        ...(cookie ? { cookie } : {}),
+      },
+    });
+    assert.equal(response.status, 404);
+    return [
+      response.headers.get("content-language"),
+      (await response.json()).message,
+    ];
+  }
+  await Promise.all(
+    [
+      [undefined, "en-US", "Content unavailable"],
+      ["de-DE", "en-US", "Content unavailable"],
+      ["zh-CN", "zh-CN", "内容不可用"],
+      ["zh-Hant-HK", "zh-TW", "內容無法使用"],
+      ["ja-JP", "ja-JP", "利用できません"],
+      ["ko-KR", "ko-KR", "콘텐츠를 사용할 수 없습니다"],
+    ].map(async ([hint, language, expected]) =>
+      assert.deepEqual(await missing(hint), [language, expected]),
+    ),
+  );
+  const params = { ...owner, encrypted: true };
   const race = await Promise.all(
     [0, 1].map(() =>
       fetch(s.base + "/api/setup", {
@@ -24,6 +55,7 @@ try {
     ),
   );
   assert.deepEqual(race.map((r) => r.status).sort(), [200, 409]);
+  await a("setup", params, "POST", 409);
   await a("sessions", owner);
   const backup = await a("vault/setup", owner);
   await a("vault/verify-recovery", backup);

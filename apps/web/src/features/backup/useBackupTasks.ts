@@ -51,7 +51,7 @@ export function useBackupTasks(token: () => string | undefined) {
       checking = false;
     }
   }
-  if (token() === undefined) void refresh();
+  void refresh();
   const interval = setInterval(() => {
     if (
       !document.hidden &&

@@ -30,17 +30,7 @@ const a = client(base),
   b = client(base);
 try {
   up(origin);
-  const token = compose(
-    origin,
-    "exec",
-    "-T",
-    "gallery",
-    "cat",
-    "/data/setup-token",
-  )
-    .toString()
-    .trim();
-  await a("setup", { ...owner, token, encrypted: true });
+  await a("setup", { ...owner, encrypted: true });
   await a("sessions", owner);
   const { recovery } = await a("vault/setup", owner);
   await a("vault/verify-recovery", { recovery });
@@ -119,7 +109,7 @@ try {
     "-",
     ".",
   ]);
-  for (const secret of [token, recovery, owner.password, recipient.password])
+  for (const secret of [recovery, owner.password, recipient.password])
     assert(!archive.includes(secret));
   assert(!archive.includes(src.subarray(0, 64)));
   compose(clone, "create", "--no-build");

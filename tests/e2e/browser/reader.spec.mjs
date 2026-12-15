@@ -11,7 +11,7 @@ test("混排作品，滚动卸载后点击续播", async ({ page }) => {
     a = client(s.base),
     login = { username: "reader", password: password() };
   try {
-    await a("setup", { ...login, token: s.token, encrypted: false });
+    await a("setup", { ...login, encrypted: false });
     await a("sessions", login);
     const items = Array.from({ length: 50 }, (_, i) => {
       const video = [0, 24, 47, 48, 49].includes(i);

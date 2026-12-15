@@ -24,8 +24,6 @@ docker(
   "-p",
   "127.0.0.1::4380",
   "-e",
-  "YOCHACHA_LOCAL_SETUP=1",
-  "-e",
   "YOCHACHA_SECURE=0",
   image,
 );
@@ -40,13 +38,12 @@ try {
       break;
     await sleep(100);
   }
-  const token = docker("exec", name, "cat", "/data/setup-token");
   const a = client(base),
     latency = [];
   let running = true,
     transfers = 0;
   const t = Date.now();
-  const work = setup({ token }, a, true).finally(() => {
+  const work = setup({}, a, true).finally(() => {
     running = false;
   });
   while (running) {

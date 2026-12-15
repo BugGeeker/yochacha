@@ -20,7 +20,7 @@ async function wait(ids, state) {
 }
 try {
   const owner = { username: "test", password: password() };
-  await a("setup", { ...owner, token: s.token, encrypted: true });
+  await a("setup", { ...owner, encrypted: true });
   await a("sessions", owner);
   await a("vault/verify-recovery", await a("vault/setup", owner));
   const src = fixture(true);

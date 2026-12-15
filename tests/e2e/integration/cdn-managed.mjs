@@ -14,7 +14,7 @@ const s = await server(4533);
 try {
   const a = client(s.base),
     login = { username: "owner", password: password() };
-  await a("setup", { ...login, token: s.token, encrypted: true });
+  await a("setup", { ...login, encrypted: true });
   await a("sessions", login);
   await a("vault/verify-recovery", await a("vault/setup", login));
   const state = await a("admin/cdn");

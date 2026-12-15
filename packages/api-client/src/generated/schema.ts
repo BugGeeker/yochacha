@@ -1315,7 +1315,6 @@ export interface components {
         Setup: components["schemas"]["Credentials"] & {
             encrypted: boolean;
             locale?: string | null;
-            token: string;
         };
         Share: {
             id: string;

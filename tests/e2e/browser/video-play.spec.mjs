@@ -15,7 +15,7 @@ test("连续阅读的触屏播放图标、缓冲和重试", async ({ page, brows
   try {
     const a = client(s.base),
       login = { username: "studio", password: password() };
-    await a("setup", { ...login, token: s.token, encrypted: false });
+    await a("setup", { ...login, encrypted: false });
     await a("sessions", login);
     const title = "光影练习.第二期 · 沿着海岸线从清晨走到傍晚的漫长夏日";
     const id = await importFile(

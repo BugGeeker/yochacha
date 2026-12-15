@@ -29,7 +29,7 @@ const vid = gen([
 export async function setup(s, a, encrypted) {
   const login = { username: "gallery", password: password() },
     backupPassword = password();
-  await a("setup", { ...login, encrypted, token: s.token });
+  await a("setup", { ...login, encrypted });
   await a("sessions", login);
   if (encrypted)
     await a("vault/verify-recovery", await a("vault/setup", login));

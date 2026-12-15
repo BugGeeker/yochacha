@@ -7,7 +7,6 @@ use serde::Deserialize;
 
 #[derive(Deserialize, utoipa::ToSchema)]
 pub(super) struct Setup {
-    token: String,
     locale: Option<String>,
     encrypted: bool,
     #[serde(flatten)]
@@ -22,8 +21,11 @@ pub(super) struct Setup {
     responses((status = 200, body = Success))
 )]
 pub(super) async fn setup(State(app): State<App>, Json(req): Json<Setup>) -> Reply {
-    if app.setup.as_deref() != Some(req.token.as_str()) {
-        return Err(bad("初始化凭据不正确"));
+    if sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM settings)")
+        .fetch_one(&app.db)
+        .await?
+    {
+        return Err(crate::http::error::conflict("画廊已初始化，请登录"));
     }
     validate(&req.account)?;
     let locale = req.locale.as_deref().unwrap_or("en-US");
@@ -43,9 +45,7 @@ pub(super) async fn setup(State(app): State<App>, Json(req): Json<Setup>) -> Rep
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    if let Some(path) = &app.setup_file {
-        let _ = tokio::fs::remove_file(path).await;
-    }
+    let _ = tokio::fs::remove_file(app.backup.data().join("setup-token")).await;
     ok()
 }
 

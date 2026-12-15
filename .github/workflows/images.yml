@@ -41,7 +41,7 @@ jobs:
               --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
               --label "org.opencontainers.image.version=${TAG#v}" .
           docker run --rm --entrypoint test local-gallery -x /usr/local/bin/yo-origin
-          docker run -d --name smoke -e YOCHACHA_LOCAL_SETUP=1 local-gallery
+          docker run -d --name smoke local-gallery
           docker exec smoke curl --retry 15 --retry-connrefused -fsS http://127.0.0.1:4380/api/health
           docker rm -f smoke
       - name: Push staging tags

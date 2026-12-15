@@ -32,7 +32,6 @@ const restoring = ref(false);
 const notice = ref("");
 const username = ref(""),
   password = ref(""),
-  token = ref(""),
   encrypted = ref(true),
   recovery = ref(""),
   key = ref(""),
@@ -91,7 +90,6 @@ function submit() {
             ...creds,
             locale: locale.value,
             encrypted: encrypted.value,
-            token: token.value.trim(),
           },
         });
       await login({ body: creds });
@@ -120,7 +118,6 @@ function submit() {
       notice.value = "密码已重设，请使用新密码登录。";
     }
     password.value = "";
-    token.value = "";
     recovery.value = "";
     emit("refresh");
   });
@@ -159,19 +156,6 @@ function submit() {
           <h1>{{ $t(headings[mode][0]) }}</h1>
           <p>{{ $t(headings[mode][1]) }}</p>
         </div>
-        <template v-if="mode === 'setup'">
-          <TextField
-            :label="$t('初始化凭据')"
-            type="password"
-            v-model="token"
-            required
-            autocomplete="off"
-            :placeholder="$t('部署时生成的凭据')"
-          />
-          <small>{{
-            $t("本地开发时可在 apps/api/data/setup-token 查看。")
-          }}</small>
-        </template>
         <TextField
           v-if="!status.user"
           :label="$t('用户名')"

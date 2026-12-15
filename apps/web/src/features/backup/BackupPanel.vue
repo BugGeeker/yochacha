@@ -26,7 +26,17 @@ import { bytes } from "../../shared/format";
 import { useBackupTasks, download } from "./useBackupTasks";
 import { useBackupUpload } from "./useBackupUpload";
 const props = defineProps<{ setup?: boolean; days?: number }>();
-const token = ref(""),
+function restoreSession() {
+  const key = "yochacha.restoreSession";
+  const previous = sessionStorage.getItem(key);
+  if (previous) return previous;
+  const value = Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+  sessionStorage.setItem(key, value);
+  return value;
+}
+const token = ref(props.setup ? restoreSession() : ""),
   password = ref(""),
   archiveKey = ref(""),
   protect = ref(true),
@@ -197,16 +207,7 @@ function remove(id: string) {
     <form @submit.prevent="submit">
       <fieldset class="stack" :disabled="busy">
         <TextField
-          v-if="setup"
-          v-model="token"
-          :label="$t('部署初始化凭据')"
-          type="password"
-          autocomplete="off"
-          required
-          @change="refresh"
-        />
-        <TextField
-          v-else
+          v-if="!setup"
           v-model="password"
           :label="$t('当前管理员密码')"
           type="password"

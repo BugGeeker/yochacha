@@ -44,6 +44,9 @@ export async function request<T>(
     redirect: "error",
     signal,
     headers: {
+      ...(typeof document !== "undefined" && document.documentElement.lang
+        ? { "accept-language": document.documentElement.lang }
+        : {}),
       ...headers,
       "x-yochacha": "1",
       "content-type": binary ? "application/octet-stream" : "application/json",

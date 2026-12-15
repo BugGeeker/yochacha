@@ -50,15 +50,6 @@ hr {
   flex: 1;
   min-width: 0;
 }
-.credit-fields .field input {
-  height: 36px;
-  padding-block: 0;
-}
-@media (pointer: coarse), (max-width: 850px) {
-  .credit-fields .field input {
-    height: 44px;
-  }
-}
 .truncate {
   white-space: nowrap;
   overflow: hidden;

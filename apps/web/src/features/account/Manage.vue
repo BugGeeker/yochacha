@@ -316,8 +316,12 @@ function create() {
   line-height: 1.55;
   padding-bottom: 4px;
 }
+.setting .compact-select :deep(span) {
+  line-height: calc(var(--form-control-height) - 2px);
+  font-size: 14px;
+}
 .setting input[type="number"] {
-  height: 34px;
+  height: var(--form-control-height);
   padding: 0 11px;
   font-size: 15px;
   background: #ffffff05;

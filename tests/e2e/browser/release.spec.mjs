@@ -26,6 +26,12 @@ test("初始化语言、站点回退、跨设备账号偏好和管理权限", as
     await first.goto(s.base);
     await expect(first.locator("h1")).toHaveText("Create your private gallery");
     expect(interruptions).toBe(2);
+    const input = first.locator(".credentials input[autocomplete=username]");
+    await expect(input).toHaveCSS("font-size", "16px");
+    expect((await input.boundingBox()).height).toBeGreaterThanOrEqual(48);
+    await expect(
+      first.locator(".credentials input[type=password]"),
+    ).toHaveCount(1);
     for (const [value, title] of [
       ["ko-KR", "개인 갤러리 만들기"],
       ["zh-TW", "創建私人畫廊"],
@@ -43,7 +49,6 @@ test("初始化语言、站点回退、跨设备账号偏好和管理权限", as
     await a("setup", {
       ...owner,
       locale: "ja-JP",
-      token: s.token,
       encrypted: false,
     });
     await first.reload();
@@ -55,6 +60,11 @@ test("初始化语言、站点回退、跨设备账号偏好和管理权限", as
       headers: { "x-yochacha": "1" },
       data: owner,
     });
+    const localized = await second.request.get(s.base + "/api/not-found", {
+      headers: { "accept-language": "en-US" },
+    });
+    expect(localized.headers()["content-language"]).toBe("ko-KR");
+    expect((await localized.json()).message).toBe("콘텐츠를 사용할 수 없습니다");
     await second.goto(s.base);
     await expect(second.locator("html")).toHaveAttribute("lang", "ko-KR");
     await second.locator(".identity").click();
@@ -102,7 +112,6 @@ test("缺少媒体工具时不创建管理员", async ({ page }) => {
     await a(
       "setup",
       {
-        token: s.token,
         username: "owner",
         password: password(),
         encrypted: false,
@@ -120,7 +129,7 @@ test("首次登录缩略图自动重试并保留无障碍名称", async ({ page 
     a = client(s.base),
     login = { username: "owner", password: password() };
   try {
-    await a("setup", { ...login, token: s.token, encrypted: false });
+    await a("setup", { ...login, encrypted: false });
     await a("sessions", login);
     const id = await importFile(a, fixture(), "sample.png", "");
     await expect
@@ -158,7 +167,7 @@ test("作品集首屏预加载，浏览器缓存命中仍须通过权限检查",
   const a = client(s.base);
   const login = { username: "owner", password: password() };
   try {
-    await a("setup", { ...login, token: s.token, encrypted: false });
+    await a("setup", { ...login, encrypted: false });
     await a("sessions", login);
     const id = await importFile(a, fixture(), "preview.png", "new:album");
     const collection = "collections/" + (await a("collections")).items[0].id;
@@ -234,7 +243,7 @@ test("移动端个人菜单控件等高，五种语言的设置导航保持单�
     reducedMotion: "reduce",
   });
   try {
-    await a("setup", { ...login, token: s.token, encrypted: false });
+    await a("setup", { ...login, encrypted: false });
     await page.request.post(s.base + "/api/sessions", {
       headers: { "x-yochacha": "1" },
       data: login,
@@ -293,7 +302,6 @@ test("加密库内置回源，区分安全与非安全连接", async ({ page }) 
   try {
     await client(s.base)("setup", {
       ...login,
-      token: s.token,
       encrypted: true,
     });
     const post = (path, data) =>

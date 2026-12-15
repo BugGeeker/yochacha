@@ -2,6 +2,7 @@ use crate::auth;
 use crate::http::error::{Result, bad, denied};
 use crate::state::App;
 use axum::http::HeaderMap;
+use sha2::{Digest, Sha256};
 use yo_crypto as crypto;
 use zeroize::Zeroizing;
 
@@ -13,20 +14,22 @@ pub(super) async fn actor(app: &App, h: &HeaderMap) -> Result<String> {
         }
         return Ok(user.id);
     }
-    if let Some(token) = &app.setup
-        && h.get("x-setup-token").and_then(|s| s.to_str().ok()) == Some(token.as_str())
+    // Temporary restore tasks belong to one browser tab until an admin exists.
+    if let Some(token) = h.get("x-setup-token").and_then(|s| s.to_str().ok())
+        && (32..=64).contains(&token.len())
+        && token.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
         && !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM settings)")
             .fetch_one(&app.db)
             .await?
     {
-        return Ok("setup".into());
+        return Ok(format!("setup:{:x}", Sha256::digest(token)));
     }
     Err(denied())
 }
 
 pub(crate) async fn verify(app: &App, h: &HeaderMap, pass: String) -> Result<String> {
     let owner = actor(app, h).await?;
-    if owner == "setup" {
+    if owner.starts_with("setup:") {
         auth::require_tools().await?;
         return Ok(owner);
     }

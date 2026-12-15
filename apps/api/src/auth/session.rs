@@ -85,6 +85,7 @@ pub(super) async fn login(
     let mut user = User {
         id: uid.clone(),
         username: r.get("username"),
+        locale: r.get("locale"),
         admin: r.get("admin"),
         encrypted,
         step: Step::Ready,

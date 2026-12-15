@@ -3,7 +3,6 @@ use crate::http::error::Result;
 use crate::{backup, jobs};
 use sqlx::SqlitePool;
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex;
@@ -30,8 +29,6 @@ pub(crate) struct Inner {
     pub(crate) backup: backup::Control,
     pub(crate) db: SqlitePool,
     pub(crate) store: Store,
-    pub(crate) setup: Option<String>,
-    pub(crate) setup_file: Option<PathBuf>,
     pub(crate) secure: bool,
     pub(crate) sessions: RwLock<HashMap<String, User>>,
     pub(crate) grants: RwLock<HashMap<String, jobs::Grant>>,

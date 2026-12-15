@@ -185,7 +185,7 @@ pub async fn remove(
     let owner = verify(&app, &h, req.password).await?;
     let c = &app.backup;
     let _guard = c.operation.try_lock().map_err(|_| busy())?;
-    if owner == "setup" || g == c.generation || req.confirm != g {
+    if owner.starts_with("setup:") || g == c.generation || req.confirm != g {
         return Err(denied());
     }
     sqlx::query("SELECT id FROM libraries WHERE state='old' AND id=?")

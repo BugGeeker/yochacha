@@ -37,7 +37,7 @@ test("封面选择与移动端回顶、刷新和历史位置", async ({ page }) 
     );
   };
   try {
-    await a("setup", { ...login, token: s.token, encrypted: false });
+    await a("setup", { ...login, encrypted: false });
     await a("sessions", login);
     const items = Array.from({ length: 30 }, (_, i) => ({
       kind: "image",

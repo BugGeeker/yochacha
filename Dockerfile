@@ -13,6 +13,7 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 COPY apps/api apps/api
+COPY apps/web/src/messages.json apps/web/src/messages.json
 # 外部缓存可能已有时间戳更晚的产物，源码更新后重新编译工作区。
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,id=yochacha-target-$TARGETARCH,target=/src/target \
     find apps/api/src apps/api/migrations crates -type f \( -name "*.rs" -o -name "*.sql" \) -exec touch {} + && \
