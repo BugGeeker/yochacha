@@ -1,7 +1,7 @@
 appname = yochacha
 version = VERSION
 display_name = Yochacha 私匣
-desc = Yochacha 私匣是您的私人收藏库。收藏喜欢的画师每一期的作品集，按画师和期号整理图片与视频，随时从上次看到的地方继续欣赏。
+desc = <b>Yochacha 私匣</b>是飞牛 NAS 上的私人影像库。把图片和视频整理成册，用电脑、手机或平板的浏览器即可翻阅。<div style="margin-top:0.8em"><b>批量导入</b>　拖入多个文件夹，自动识别创作者和作品集名称。可保留原件，也可转码节省空间。</div><div style="margin-top:0.8em"><b>整理收藏</b>　按期号排列系列作品，用关键词和标签查找。拖动即可排序，封面可自动挑选或手动指定。</div><div style="margin-top:0.8em"><b>连续翻阅</b>　从瀑布流点开作品集，滚动看大图，视频原位播放。私匣会记住阅读位置，下次打开接着看。</div><div style="margin-top:0.8em"><b>隐私与共享</b>　每位成员都有独立图库，可将某一期只读分享给指定成员。支持媒体加密和一键隐藏。</div><div style="margin-top:0.8em"><table cellspacing="0" cellpadding="0" style="font:inherit"><tr><td style="width:4.4em"><b>GitHub</b></td><td><a href="https://github.com/kci-lnk/yochacha/">https://github.com/kci-lnk/yochacha/</a></td></tr><tr><td><b>QQ 群</b></td><td>Yochacha私匣 产品开发群 <b>1140483874</b></td></tr></table></div>
 platform = PLATFORM
 source = thirdparty
 maintainer = kci-lnk
