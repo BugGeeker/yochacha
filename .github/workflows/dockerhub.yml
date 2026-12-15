@@ -1,0 +1,58 @@
+name: Publish Docker Hub
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published stable release (vX.Y.Z)
+        type: string
+        required: true
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+permissions:
+  contents: read
+  packages: read
+concurrency: dockerhub-${{ inputs.tag }}
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.repository == 'kci-lnk/yochacha'
+    runs-on: ubuntu-24.04
+    environment: release
+    timeout-minutes: 25
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check published tag and source revision
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" | jq -e '.draft == false and .prerelease == false'
+          git merge-base --is-ancestor "refs/tags/$TAG" HEAD
+          revision=$(git rev-parse "refs/tags/$TAG^{commit}")
+          test "$TAG" = "v$(git show "$revision:Cargo.toml" | awk -F'"' '/^version = /{print $2;exit}')"
+          echo "REVISION=$revision" >> "$GITHUB_ENV"
+      - name: Install registry tools
+        run: |
+          if ! command -v skopeo; then
+            sudo apt-get update
+            sudo apt-get install -y skopeo
+          fi
+      - name: Authenticate to the registries
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          printf '%s' "${DOCKERHUB_TOKEN:?}" | docker login docker.io -u kcilnk --password-stdin
+      - name: Copy both platforms and verify Docker Hub digests
+        run: bash scripts/publish-dockerhub.sh
+      - name: Remove registry credentials
+        if: always()
+        run: |
+          docker logout docker.io
+          docker logout ghcr.io
