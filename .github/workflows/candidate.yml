@@ -15,6 +15,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
+      - run: node scripts/check-release-version.mjs
       - uses: actions/setup-node@v6
         with:
           node-version: 22.22.3

@@ -2,6 +2,20 @@
 
 版本号取自根目录 Cargo.toml。四个内置媒体工具的原生包、一个媒体源码包、两种 FPK、一个多架构镜像使用同一源码提交和版本。Windows 使用 Docker Desktop 的 Linux 容器。
 
+## 改版本后先同步接口
+
+准备 v0.1.1 时，Cargo.toml 和 Cargo.lock 已更新，OpenAPI 的 info.version 仍为 0.1.0，导致 CI 失败。即使没有改接口，每次修改根目录的 workspace.package.version 后也要执行以下步骤。
+
+```sh
+cargo metadata --format-version=1 >/dev/null
+pnpm api:generate
+node scripts/check-release-version.mjs
+pnpm api:check
+git diff -- Cargo.toml Cargo.lock packages/api-client
+```
+
+将版本号、锁文件和生成文件一起提交。常规 CI 和发布候选的 web 任务会在安装依赖前核对三个版本。检查失败会阻止后续多平台构建。修复后从新提交重新发起候选流程，确认草稿、标签和镜像来自同一个提交。
+
 ## 本地候选构建
 
 先按 README 安装依赖并完成全部检查。每次打包前重新构建前端。以下示例在 Apple Silicon 上执行，要求 Docker Buildx 能运行两种 Linux 架构。macOS 编译还需 Xcode 命令行工具、CMake、Meson、Ninja、NASM 和 pkg-config。宿主机完整 FFmpeg 仅用于生成测试素材和独立验证输出。
