@@ -4,9 +4,9 @@ use crate::{backup, jobs};
 use sqlx::SqlitePool;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex;
-use tokio::sync::{RwLock, Semaphore};
+use tokio::sync::RwLock;
 use uuid::Uuid;
 use yo_storage::Store;
 
@@ -37,8 +37,10 @@ pub(crate) struct Inner {
     pub(crate) zip_backfill: crate::media::Backfill,
     // try_lock limits lazy encodes to one. Only rejected immutable versions are kept.
     pub(crate) reading_skips: Arc<Mutex<VecDeque<String>>>,
-    pub(crate) kdf: Semaphore,
-    pub(crate) attempts: Mutex<HashMap<String, Vec<i64>>>,
+    pub(crate) kdf: crate::auth::Kdf,
+    pub(crate) login_limits: crate::auth::LoginLimits,
+    pub(crate) login_pow: crate::auth::LoginPow,
+    pub(crate) attempts: Mutex<HashMap<String, Vec<Instant>>>,
     pub(crate) cover_events: std::sync::Mutex<HashMap<String, u64>>,
     pub(crate) media_activity: crate::media::Activity,
     pub(crate) readers: Arc<std::sync::Mutex<HashMap<String, usize>>>,

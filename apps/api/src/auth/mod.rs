@@ -2,14 +2,19 @@ mod admin;
 mod credentials;
 mod extract;
 mod keys;
+mod limits;
+pub(crate) use limits::LoginLimits;
+mod pow;
 mod security;
 mod session;
 mod setup;
 pub(crate) use setup::require_tools;
 mod status;
 use crate::state::App;
+pub(crate) use credentials::Kdf;
 use credentials::{Credentials, hashed, password_valid, username_valid, validate};
 use extract::{Session, cookie, digest};
+pub(crate) use pow::LoginPow;
 
 pub(crate) use extract::{User, lookup};
 use keys::Recovery;
@@ -18,8 +23,12 @@ use session::revoke;
 pub(crate) use session::{attempt, reap};
 use status::{Account, RecoveryKey};
 
+use axum::extract::DefaultBodyLimit;
 pub(crate) use status::{Status, Step};
-use utoipa_axum::{router::OpenApiRouter, routes};
+use utoipa_axum::{
+    router::{OpenApiRouter, UtoipaMethodRouterExt},
+    routes,
+};
 
 pub(crate) fn routes() -> OpenApiRouter<App> {
     OpenApiRouter::new()
@@ -27,7 +36,8 @@ pub(crate) fn routes() -> OpenApiRouter<App> {
         .routes(routes!(status::language))
         .routes(routes!(status::skin_tone))
         .routes(routes!(setup::setup))
-        .routes(routes!(session::login))
+        .routes(routes!(pow::challenge))
+        .routes(routes!(session::login).layer(DefaultBodyLimit::max(8192)))
         .routes(routes!(session::logout))
         .routes(routes!(admin::list, admin::create))
         .routes(routes!(admin::rename_member, admin::delete_member))

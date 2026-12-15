@@ -2,7 +2,13 @@ import { test, expect } from "@playwright/test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { server, client, password, fixture } from "../support/api.mjs";
+import {
+  loginBody,
+  server,
+  client,
+  password,
+  fixture,
+} from "../support/api.mjs";
 
 test("两种文件夹结构混合导入、静默分组预览和实际提交一致", async ({ page }) => {
   const s = await server(4547),
@@ -14,7 +20,7 @@ test("两种文件夹结构混合导入、静默分组预览和实际提交一�
     await a("sessions", login);
     await page.request.post(s.base + "/api/sessions", {
       headers: { "x-yochacha": "1" },
-      data: login,
+      data: await loginBody(s.base, login),
     });
     const img = fixture(),
       video = fixture(true);

@@ -2,6 +2,7 @@
   ["GET", "/api/health", "health"],
   ["GET", "/api/status", "getStatus"],
   ["POST", "/api/setup", "setup"],
+  ["GET", "/api/sessions/challenge", "getLoginChallenge"],
   ["POST", "/api/sessions", "login"],
   ["DELETE", "/api/sessions/current", "logout"],
   ["GET", "/api/admin/users", "listUsers"],

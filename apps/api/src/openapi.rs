@@ -36,6 +36,10 @@ pub(crate) fn document() -> Value {
             "code":{"type":"string"},"message":{"type":"string"},"requestId":{"type":"string"}
         }}},"text/plain":{"schema":{"type":"string"}}}
     });
+    let mut throttled = doc["components"]["responses"]["Error"].clone();
+    throttled["headers"] = json!({"Retry-After":{"description":"Seconds until the next attempt","schema":{"type":"integer","minimum":1}}});
+    let mut login_conflict = doc["components"]["responses"]["Error"].clone();
+    login_conflict["content"]["application/json"]["schema"]["properties"]["challenge"] = json!({"$ref":"#/components/schemas/LoginChallenge","description":"Replacement proof challenge for pow_upgrade only."});
     for (path, methods) in doc["paths"].as_object_mut().unwrap() {
         let group = match path.split('/').nth(2).unwrap() {
             "health" | "status" => "服务状态",
@@ -74,14 +78,18 @@ pub(crate) fn document() -> Value {
             }
             let id = op["operationId"].as_str().unwrap().to_owned();
             match id.as_str() {
-                "health" | "login" | "logout" | "setup" | "recover" | "getStatus" => {
-                    op["security"] = json!([])
-                }
+                "health" | "getLoginChallenge" | "login" | "logout" | "setup" | "recover"
+                | "getStatus" => op["security"] = json!([]),
                 "listBackups" | "clearBackup" | "startUpload" | "uploadStatus" | "uploadChunk"
                 | "finishUpload" | "previewRestore" | "startRestore" | "restoreStatus" => {
                     op["security"] = json!([{"session":[]},{"setup":[]}])
                 }
                 _ => {}
+            }
+            if id == "login" {
+                for code in ["410", "413"] {
+                    op["responses"][code] = json!({"$ref":"#/components/responses/Error"});
+                }
             }
             if method != "get" {
                 op.as_object_mut().unwrap().entry("parameters").or_insert(json!([])).as_array_mut().unwrap()
@@ -93,6 +101,12 @@ pub(crate) fn document() -> Value {
                     continue;
                 }
                 op["responses"][code] = json!({"$ref":"#/components/responses/Error"});
+            }
+            if matches!(id.as_str(), "getLoginChallenge" | "login") {
+                op["responses"]["429"] = throttled.clone();
+            }
+            if id == "login" {
+                op["responses"]["409"] = login_conflict.clone();
             }
         }
     }

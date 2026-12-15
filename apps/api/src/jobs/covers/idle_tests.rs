@@ -37,6 +37,7 @@ async fn idle_poll_is_bounded_and_only_processes_ready_owners() {
         .execute(&app.db)
         .await
         .unwrap();
+    let proof = app.login_pow.test_proof();
     let response = auth::routes()
         .split_for_parts()
         .0
@@ -44,7 +45,10 @@ async fn idle_poll_is_bounded_and_only_processes_ready_owners() {
         .oneshot(
             Request::post("/sessions")
                 .header("content-type", "application/json")
-                .body(Body::from(r#"{"username":"owner","password":"test"}"#))
+                .body(Body::from(
+                    serde_json::json!({"username":"owner","password":"test","proof":proof})
+                        .to_string(),
+                ))
                 .unwrap(),
         )
         .await

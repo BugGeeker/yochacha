@@ -931,6 +931,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sessions/challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getLoginChallenge"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sessions/current": {
         parameters: {
             query?: never;
@@ -1381,6 +1397,28 @@ export interface components {
         Kind: "image" | "video" | "collection";
         Language: {
             locale: string;
+        };
+        LoginChallenge: {
+            /** Format: int64 */
+            expires: number;
+            /** Format: int32 */
+            limit: number;
+            salt: string;
+            signature: string;
+            target: string;
+            /**
+             * Format: int64
+             * @description Opaque server clock reading. Return unchanged with the proof.
+             */
+            tick: number;
+        };
+        LoginProof: {
+            challenge: components["schemas"]["LoginChallenge"];
+            /** Format: int32 */
+            number: number;
+        };
+        LoginRequest: components["schemas"]["Credentials"] & {
+            proof: components["schemas"]["LoginProof"];
         };
         Manifest: {
             /** Format: int64 */
@@ -3948,7 +3986,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Credentials"];
+                "application/json": components["schemas"]["LoginRequest"];
             };
         };
         responses: {
@@ -3964,7 +4002,82 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            /** @description 业务错误或请求提取失败 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Replacement proof challenge for pow_upgrade only. */
+                        challenge?: components["schemas"]["LoginChallenge"];
+                        code: string;
+                        message: string;
+                        requestId: string;
+                    };
+                    "text/plain": string;
+                };
+            };
+            410: components["responses"]["Error"];
+            413: components["responses"]["Error"];
+            /** @description 业务错误或请求提取失败 */
+            429: {
+                headers: {
+                    /** @description Seconds until the next attempt */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: string;
+                        message: string;
+                        requestId: string;
+                    };
+                    "text/plain": string;
+                };
+            };
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getLoginChallenge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginChallenge"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            /** @description 业务错误或请求提取失败 */
+            429: {
+                headers: {
+                    /** @description Seconds until the next attempt */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: string;
+                        message: string;
+                        requestId: string;
+                    };
+                    "text/plain": string;
+                };
+            };
             500: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };

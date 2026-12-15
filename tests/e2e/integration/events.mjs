@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { client, password, server } from "../support/api.mjs";
+import { loginBody, client, password, server } from "../support/api.mjs";
 
 const s = await server(4481);
 try {
@@ -10,7 +10,7 @@ try {
   const other = await fetch(s.base + "/api/sessions", {
     method: "POST",
     headers: { "content-type": "application/json", "x-yochacha": "1" },
-    body: JSON.stringify(login),
+    body: JSON.stringify(await loginBody(s.base, login)),
   });
   assert.equal(other.status, 200);
   await other.body.cancel();

@@ -80,7 +80,12 @@ try {
   await page.goto(base);
   await page.getByLabel("用户名").waitFor({ timeout: 10000 });
   const login = { username: "dev", password: password() };
-  await r("setup", { locale: "en-US", ...login, encrypted: false });
+  await page.getByLabel("用户名").fill(login.username);
+  await page.getByLabel("密码", { exact: true }).fill(login.password);
+  await page.getByRole("button", { name: "创建画廊" }).click();
+  await page
+    .getByRole("button", { name: "个人菜单" })
+    .waitFor({ timeout: 15000 });
   await r("sessions", login);
   const dataIn = fixture();
   const id = await importFile(r, dataIn, "临时.png", "");

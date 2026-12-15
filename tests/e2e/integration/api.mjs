@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import {
   client,
+  loginBody,
   server,
   password,
   fixture,
@@ -38,6 +39,37 @@ async function run(encrypted) {
   }
   try {
     await a("setup", { locale: "en-US", ...admin, encrypted });
+    if (!encrypted) {
+      const submit = async (body) => {
+        const response = await fetch(base + "/api/sessions", {
+          method: "POST",
+          headers: {
+            "x-yochacha": "1",
+            "content-type": "application/json",
+            "accept-language": "zh-CN",
+          },
+          body: JSON.stringify(body),
+        });
+        return [response.status, (await response.json()).message];
+      };
+      assert.deepEqual(await submit(admin), [400, "请刷新页面后再登录"]);
+      assert.deepEqual(await submit({ ...admin, extra: "x".repeat(8192) }), [
+        413,
+        "请求内容过大",
+      ]);
+      const valid = await loginBody(base, admin);
+      const changed = structuredClone(valid);
+      changed.proof.challenge.expires++;
+      assert.deepEqual(await submit(changed), [400, "登录验证失败，请重试"]);
+      assert.deepEqual(await submit({ ...valid, password: "wrong" }), [
+        400,
+        "用户名或密码不正确",
+      ]);
+      assert.deepEqual(await submit(valid), [400, "登录验证失败，请重试"]);
+      const once = await loginBody(base, admin);
+      const results = await Promise.all([submit(once), submit(once)]);
+      assert.deepEqual(results.map(([status]) => status).sort(), [200, 400]);
+    }
     await a("sessions", admin);
     if (!encrypted) {
       await a("admin/settings", { hours: 24, encrypted: true }, "PATCH");

@@ -96,7 +96,7 @@ const {
     v-else
     :status="status"
     :renamed="renamed"
-    @refresh="refresh"
+    :refresh="refresh"
     @logout="requestLeave(false)"
   />
   <div

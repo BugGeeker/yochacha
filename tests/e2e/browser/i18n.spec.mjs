@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import {
+  loginBody,
   client,
   fixture,
   submitFile,
@@ -43,7 +44,10 @@ test("五种语言读取同一条历史提示和中断的备份，保留用户�
     control.close();
     await s.restart();
     const headers = { "x-yochacha": "1" };
-    await page.request.post(s.base + "/api/sessions", { headers, data: login });
+    await page.request.post(s.base + "/api/sessions", {
+      headers,
+      data: await loginBody(s.base, login),
+    });
     for (const [locale, jobs, history, notice, backup, error] of [
       [
         "zh-CN",

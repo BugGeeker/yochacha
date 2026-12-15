@@ -1,4 +1,64 @@
 {
+  "登录尝试过于频繁，请稍后重试。": [
+    "登入嘗試過於頻繁，請稍後重試。",
+    "Too many sign-in attempts. Please try again later.",
+    "ログインの試行回数が多すぎます。しばらくしてからお試しください。",
+    "로그인을 너무 자주 시도했습니다. 잠시 후 다시 시도해 주세요."
+  ],
+  "登录请求较多，请稍后重试。": [
+    "登入請求較多，請稍後重試。",
+    "The sign-in service is busy. Please try again later.",
+    "ログイン要求が集中しています。しばらくしてからお試しください。",
+    "로그인 요청이 많습니다. 잠시 후 다시 시도해 주세요."
+  ],
+  "登录验证强度已调整，请重试。": [
+    "登入驗證強度已調整，請重試。",
+    "Sign-in verification requirements changed. Please try again.",
+    "ログインの確認レベルが変わりました。もう一度お試しください。",
+    "로그인 인증 수준이 변경되었습니다. 다시 시도해 주세요."
+  ],
+  "{seconds} 秒后重试": [
+    "{seconds} 秒後重試",
+    "Retry in {seconds}s",
+    "{seconds} 秒後に再試行",
+    "{seconds}초 후 다시 시도"
+  ],
+  "登录验证失败，请重试": [
+    "登入驗證失敗，請重試",
+    "Sign-in verification failed. Please try again.",
+    "ログインの確認に失敗しました。もう一度お試しください。",
+    "로그인 인증에 실패했습니다. 다시 시도해 주세요."
+  ],
+  "登录验证已过期，请重新登录。若反复过期，请检查设备和服务器的时间同步。": [
+    "登入驗證已過期，請重新登入。若反覆過期，請檢查裝置和伺服器的時間同步。",
+    "Sign-in verification expired. Sign in again. If this keeps happening, check time synchronization on your device and server.",
+    "ログインの確認期限が切れました。再度ログインしてください。繰り返し発生する場合は、端末とサーバーの時刻同期を確認してください。",
+    "로그인 인증이 만료되었습니다. 다시 로그인해 주세요. 계속 만료되면 기기와 서버의 시간 동기화를 확인해 주세요."
+  ],
+  "验证期间服务器时间发生变化，请检查服务器的日期、时间和自动同步设置后重试。": [
+    "驗證期間伺服器時間發生變化，請檢查伺服器的日期、時間和自動同步設定後重試。",
+    "The server clock changed during verification. Check the server’s date, time and automatic synchronization settings, then try again.",
+    "確認中にサーバーの時刻が変わりました。サーバーの日付、時刻、自動同期の設定を確認してから再試行してください。",
+    "인증 중에 서버 시간이 변경되었습니다. 서버의 날짜, 시간 및 자동 동기화 설정을 확인한 후 다시 시도해 주세요."
+  ],
+  "登录验证超时，请检查网络连接和设备负载后重试。": [
+    "登入驗證逾時，請檢查網路連線和裝置負載後重試。",
+    "Sign-in verification timed out. Check your network connection and device load, then try again.",
+    "ログインの確認がタイムアウトしました。ネットワーク接続と端末の負荷を確認してから再試行してください。",
+    "로그인 인증 시간이 초과되었습니다. 네트워크 연결과 기기 부하를 확인한 후 다시 시도해 주세요."
+  ],
+  "请刷新页面后再登录": [
+    "請重新整理頁面後再登入",
+    "Refresh the page and sign in again.",
+    "ページを再読み込みしてからログインしてください。",
+    "페이지를 새로 고친 후 로그인해 주세요."
+  ],
+  "画廊已创建，请输入密码登录。": [
+    "畫廊已建立，請輸入密碼登入。",
+    "Gallery created. Enter your password to sign in.",
+    "ギャラリーを作成しました。パスワードを入力してログインしてください。",
+    "갤러리가 생성되었습니다. 비밀번호를 입력하여 로그인해 주세요."
+  ],
   "肤色优化": ["膚色優化", "Skin tone", "肌色補正", "피부 톤 보정"],
   "不启用": ["不啟用", "Off", "オフ", "사용 안 함"],
   "自然红润": ["自然紅潤", "Natural glow", "自然な血色", "자연스러운 생기"],

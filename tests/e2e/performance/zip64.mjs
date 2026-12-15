@@ -7,6 +7,7 @@ import { appendFile, truncate } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import {
+  loginBody,
   server,
   client,
   password,
@@ -69,7 +70,7 @@ try {
   const login = await fetch(s.base + "/api/sessions", {
     method: "POST",
     headers: { "content-type": "application/json", "x-yochacha": "1" },
-    body: JSON.stringify(owner),
+    body: JSON.stringify(await loginBody(s.base, owner)),
   });
   const cookie = login.headers.get("set-cookie").split(";")[0];
   const url = s.base + "/api/" + route + "/" + id;

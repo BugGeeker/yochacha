@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import {
+  loginBody,
   client,
   server,
   password,
@@ -58,7 +59,7 @@ test("初始化语言、站点回退、跨设备账号偏好和管理权限", as
     await a("me/language", { locale: "ko-KR" }, "PATCH");
     await second.request.post(s.base + "/api/sessions", {
       headers: { "x-yochacha": "1" },
-      data: owner,
+      data: await loginBody(s.base, owner),
     });
     const localized = await second.request.get(s.base + "/api/not-found", {
       headers: { "accept-language": "en-US" },
@@ -88,7 +89,7 @@ test("初始化语言、站点回退、跨设备账号偏好和管理权限", as
     await b("admin/users", undefined, "GET", 403);
     await first.request.post(s.base + "/api/sessions", {
       headers: { "x-yochacha": "1" },
-      data: member,
+      data: await loginBody(s.base, member),
     });
     await first.goto(s.base + "/settings");
     await expect(first.locator(".admin-page")).toHaveCount(0);
@@ -188,7 +189,7 @@ test("作品集首屏直接加载一次缩略图，浏览器缓存命中仍须�
     const request = page.request;
     await request.post(s.base + "/api/sessions", {
       headers: { "x-yochacha": "1" },
-      data: login,
+      data: await loginBody(s.base, login),
     });
     const first = await request.get(url);
     expect(first.status()).toBe(200);
@@ -263,7 +264,7 @@ test("移动端个人菜单控件等高，五种语言的设置导航保持单�
     await a("setup", { ...login, encrypted: false, locale: "zh-TW" });
     await page.request.post(s.base + "/api/sessions", {
       headers: { "x-yochacha": "1" },
-      data: login,
+      data: await loginBody(s.base, login),
     });
     await page.goto(s.base);
     await page.locator(".toolbar .mobileOnly").first().click();
@@ -318,7 +319,9 @@ test("加密库内置回源，区分安全与非安全连接", async ({ page }) 
     });
     const post = (path, data) =>
       page.request.post(s.base + "/api/" + path, { headers, data });
-    await post("sessions", login);
+    expect((await post("sessions", await loginBody(s.base, login))).ok()).toBe(
+      true,
+    );
     const { recovery } = await (await post("vault/setup", login)).json();
     await post("vault/verify-recovery", { recovery });
     const open = async () => {

@@ -1,5 +1,11 @@
 import { test, expect } from "@playwright/test";
-import { server, client, fixture, importFile } from "../support/api.mjs";
+import {
+  loginBody,
+  server,
+  client,
+  fixture,
+  importFile,
+} from "../support/api.mjs";
 
 test("短密码登录、更换凭据与恢复后仍能读取原有加密媒体", async ({ page }) => {
   const s = await server(4496);
@@ -231,9 +237,13 @@ test("普通库校验用户名，两台设备同时修改仅一次生效", async
     }
     const names = ["a".repeat(80), "b".repeat(80)];
     for (const device of contexts) {
-      expect((await device.post("/api/sessions", { data: login })).ok()).toBe(
-        true,
-      );
+      expect(
+        (
+          await device.post("/api/sessions", {
+            data: await loginBody(s.base, login),
+          })
+        ).ok(),
+      ).toBe(true);
     }
     const saves = await Promise.all(
       contexts.map((device, i) =>

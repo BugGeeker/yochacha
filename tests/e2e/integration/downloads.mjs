@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { writeFile, rename } from "node:fs/promises";
 import {
+  loginBody,
   client,
   server,
   password,
@@ -135,7 +136,7 @@ assert z.testzip() is None`,
       const auth = await fetch(s.base + "/api/sessions", {
         method: "POST",
         headers: { "content-type": "application/json", "x-yochacha": "1" },
-        body: JSON.stringify(owner),
+        body: JSON.stringify(await loginBody(s.base, owner)),
       });
       const cookie = auth.headers.get("set-cookie").split(";")[0];
       const r = await fetch(s.base + "/api/" + url, {

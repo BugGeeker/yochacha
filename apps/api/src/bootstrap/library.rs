@@ -3,7 +3,7 @@ use crate::state::{App, Inner};
 use crate::{backup, objects};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use std::sync::Arc;
-use tokio::sync::{Mutex, Semaphore};
+use tokio::sync::Mutex;
 use yo_storage::Store;
 
 pub(crate) async fn open_library(
@@ -59,7 +59,9 @@ pub(crate) async fn open_library(
         resources,
         zip_backfill: Default::default(),
         reading_skips: Default::default(),
-        kdf: Semaphore::new(2),
+        kdf: Default::default(),
+        login_limits: Default::default(),
+        login_pow: Default::default(),
         attempts: Default::default(),
         cover_events: Default::default(),
         media_activity: Default::default(),

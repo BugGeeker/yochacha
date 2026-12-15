@@ -5,7 +5,13 @@ import { execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { readFile } from "node:fs/promises";
-import { server, client, importFile, password } from "../support/api.mjs";
+import {
+  loginBody,
+  server,
+  client,
+  importFile,
+  password,
+} from "../support/api.mjs";
 
 test("加密 JPEG 自适应阅读，预览和下载保持主图", async ({
   page,
@@ -170,7 +176,7 @@ test.describe("高像素密度屏幕", () => {
       const album = (await a("collections")).items[0];
       await page.request.post(s.base + "/api/sessions", {
         headers: { "x-yochacha": "1" },
-        data: login,
+        data: await loginBody(s.base, login),
       });
       await page.goto(s.base + "/collections/" + album.id);
       const img = page.locator(".read-image img");

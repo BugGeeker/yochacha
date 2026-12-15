@@ -7,8 +7,17 @@ use yo_crypto as crypto;
 
 pub(crate) type Result<T> = std::result::Result<T, Error>;
 pub(crate) type Reply<T = Success> = Result<Json<T>>;
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Error(pub(crate) StatusCode, pub(crate) &'static str);
+pub(crate) const POW_EXPIRED: Error = Error(
+    StatusCode::GONE,
+    "登录验证已过期，请重新登录。若反复过期，请检查设备和服务器的时间同步。",
+);
+pub(crate) const POW_CLOCK_SKEW: Error = Error(
+    StatusCode::CONFLICT,
+    "验证期间服务器时间发生变化，请检查服务器的日期、时间和自动同步设置后重试。",
+);
+
 pub(crate) fn bad(message: &'static str) -> Error {
     Error(StatusCode::BAD_REQUEST, message)
 }
@@ -36,12 +45,14 @@ pub(crate) fn ok() -> Reply {
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let request_id = id();
-        let code = match self.0 {
-            StatusCode::UNAUTHORIZED => "session",
-            StatusCode::FORBIDDEN => "forbidden",
-            StatusCode::NOT_FOUND => "missing",
-            StatusCode::CONFLICT => "conflict",
-            StatusCode::INTERNAL_SERVER_ERROR => "internal",
+        let code = match self {
+            POW_EXPIRED => "pow_expired",
+            POW_CLOCK_SKEW => "pow_clock_skew",
+            Error(StatusCode::UNAUTHORIZED, _) => "session",
+            Error(StatusCode::FORBIDDEN, _) => "forbidden",
+            Error(StatusCode::NOT_FOUND, _) => "missing",
+            Error(StatusCode::CONFLICT, _) => "conflict",
+            Error(StatusCode::INTERNAL_SERVER_ERROR, _) => "internal",
             _ => "invalid",
         };
         tracing::warn!(%request_id,%code,status=self.0.as_u16(),"请求未完成");

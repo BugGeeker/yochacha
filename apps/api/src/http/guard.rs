@@ -72,7 +72,11 @@ async fn respond(
     );
     let bundle = fingerprinted(path);
     let page = !path.starts_with("/assets/") && !path.starts_with("/api/") && !worker && !icon;
-    let mut r = next.run(req).await;
+    let mut r = if let Some(rejection) = app.login_limits.throttle(req.method(), path) {
+        rejection
+    } else {
+        next.run(req).await
+    };
     // Axum extractor rejections otherwise expose English diagnostics, sometimes
     // including the submitted value. Preserve the status and protocol headers.
     if api

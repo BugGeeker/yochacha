@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import CompactSelect from "../../shared/CompactSelect.vue";
 import {
+  ApiError,
   setup,
-  login,
   changePassword,
   initializeKey,
   verifyRecovery,
@@ -10,7 +10,14 @@ import {
 } from "@yochacha/api-client";
 
 import { languages, locale } from "../../locale";
-import { ref, computed, defineAsyncComponent } from "vue";
+import {
+  ref,
+  computed,
+  defineAsyncComponent,
+  watch,
+  onScopeDispose,
+} from "vue";
+import { useLoginPow } from "./useLoginPow";
 import PasswordHint from "./PasswordHint.vue";
 import {
   Mark,
@@ -20,13 +27,18 @@ import {
   LockKeyhole,
   KeyRound,
 } from "@yochacha/ui";
+import { message } from "../../shared/format";
 import { useAction } from "../../shared/useAction";
 import { type Status } from "@yochacha/api-client";
 const SetupRestoreDialog = defineAsyncComponent(
   () => import("./SetupRestoreDialog.vue"),
 );
-const props = defineProps<{ status: Status; renamed: boolean }>();
-const emit = defineEmits<{ refresh: []; logout: [] }>();
+const props = defineProps<{
+  status: Status;
+  renamed: boolean;
+  refresh: () => Promise<void>;
+}>();
+const emit = defineEmits<{ logout: [] }>();
 const restoring = ref(false);
 const notice = ref("");
 const username = ref(""),
@@ -48,6 +60,54 @@ const mode = computed(() =>
           ? "login"
           : (props.status.user?.step ?? (recover.value ? "recover" : "login")),
 );
+const pow = useLoginPow();
+const created = ref(false);
+const seconds = ref(0);
+let timer: number | undefined;
+let accountWait = false;
+function clearWait() {
+  window.clearInterval(timer);
+  seconds.value = 0;
+}
+onScopeDispose(clearWait);
+watch(username, () => {
+  if (seconds.value && accountWait) {
+    clearWait();
+    error.value = "";
+  }
+});
+function waitForRetry(delay: number, code?: string) {
+  clearWait();
+  accountWait = code === "login_wait";
+  const until = performance.now() + Math.min(60, delay) * 1000;
+  const update = () => {
+    seconds.value = Math.ceil((until - performance.now()) / 1000);
+    if (seconds.value <= 0) {
+      clearWait();
+      error.value = "";
+    }
+  };
+  timer = window.setInterval(update, 250);
+  update();
+}
+// A visibility refresh may observe completed setup before automatic login finishes.
+watch(
+  () => mode.value === "setup" || mode.value === "login",
+  (active) => {
+    if (!active) {
+      pow.cancel();
+      clearWait();
+    }
+  },
+);
+function warmLogin() {
+  if (
+    !busy.value &&
+    (!seconds.value || accountWait) &&
+    (mode.value === "login" || mode.value === "setup")
+  )
+    pow.warm();
+}
 const headings = {
   setup: ["创建私人画廊", "设置首位管理员与全局存储方式。", "创建画廊"],
   login: ["欢迎回来", "登录以浏览你的私人收藏。", "登录"],
@@ -77,13 +137,20 @@ const headings = {
     "重设密码",
   ],
 };
-function submit() {
+function submit(event: SubmitEvent) {
+  if (seconds.value || (created.value && props.status.setup)) return;
   void run(async () => {
     notice.value = "";
     const m = mode.value;
+    if (m === "setup" || m === "login") {
+      // Some password managers fill the DOM without dispatching input events.
+      const form = new FormData(event.currentTarget as HTMLFormElement);
+      username.value = String(form.get("username") ?? "").trim();
+      password.value = String(form.get("password") ?? "");
+    }
     const creds = { username: username.value.trim(), password: password.value };
     if (m === "setup" || m === "login") {
-      if (m === "setup")
+      if (m === "setup") {
         await setup({
           body: {
             ...creds,
@@ -91,7 +158,18 @@ function submit() {
             encrypted: encrypted.value,
           },
         });
-      await login({ body: creds });
+        created.value = true;
+      }
+      try {
+        await pow.signIn(creds);
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 429 && e.retryAfter)
+          waitForRetry(e.retryAfter, e.code);
+        if (m !== "setup") throw e;
+        // Setup committed. Refresh even if the subsequent login response was lost.
+        notice.value = "画廊已创建，请输入密码登录。";
+        error.value = message(e);
+      }
     } else if (m === "change_password")
       await changePassword({ body: { password: password.value } });
     else if (m === "setup_key") {
@@ -118,7 +196,11 @@ function submit() {
     }
     password.value = "";
     recovery.value = "";
-    emit("refresh");
+    await props.refresh();
+    if (props.status.user) {
+      notice.value = "";
+      error.value = "";
+    }
   });
 }
 </script>
@@ -148,9 +230,14 @@ function submit() {
             )
           }}
         </p>
-        <Button @click="emit('refresh')">{{ $t("重新检测") }}</Button>
+        <Button @click="refresh()">{{ $t("重新检测") }}</Button>
       </div>
-      <form v-else class="stack credentials" @submit.prevent="submit">
+      <form
+        v-else
+        method="post"
+        class="stack credentials"
+        @submit.prevent="submit"
+      >
         <div>
           <h1>{{ $t(headings[mode][0]) }}</h1>
           <p>{{ $t(headings[mode][1]) }}</p>
@@ -158,8 +245,10 @@ function submit() {
         <TextField
           v-if="!status.user"
           :label="$t('用户名')"
+          name="username"
           autocomplete="username"
           v-model="username"
+          @update:model-value="warmLogin"
           required
           :placeholder="$t('输入用户名')"
         />
@@ -178,6 +267,7 @@ function submit() {
               ? $t('新密码')
               : $t('密码')
           "
+          name="password"
           type="password"
           :autocomplete="
             ['setup', 'change_password', 'recover'].includes(mode)
@@ -186,6 +276,7 @@ function submit() {
           "
           required
           v-model="password"
+          @update:model-value="warmLogin"
           :placeholder="
             ['setup', 'change_password', 'recover'].includes(mode)
               ? $t('1 到 256 个字符')
@@ -217,13 +308,23 @@ function submit() {
             $t("若同时遗失密码与恢复密钥，管理员也无法找回加密内容。")
           }}</small></template
         >
-        <p v-if="notice" role="status">{{ $t(notice) }}</p>
+        <p v-if="notice && mode === 'login'" role="status">{{ $t(notice) }}</p>
         <p v-else-if="renamed && mode === 'login' && !error" role="status">
           {{ $t("用户名已更新，请用新用户名和原密码登录。") }}
         </p>
         <p v-if="error" class="error" role="alert">{{ $t(error) }}</p>
-        <Button type="submit" variant="primary" :loading="busy"
-          >{{ busy ? $t("正在处理…") : $t(headings[mode][2]) }}<ArrowRight
+        <Button
+          type="submit"
+          variant="primary"
+          :disabled="seconds > 0"
+          :loading="busy || (created && status.setup)"
+          >{{
+            seconds
+              ? $t("{seconds} 秒后重试", { seconds })
+              : busy
+                ? $t("正在处理…")
+                : $t(headings[mode][2])
+          }}<ArrowRight
         /></Button>
         <Button
           variant="ghost"
@@ -236,6 +337,7 @@ function submit() {
         >
         <Button
           variant="ghost"
+          :disabled="busy"
           v-if="mode === 'recover' || (mode === 'login' && status.encrypted)"
           @click="
             recover = !recover;
@@ -253,6 +355,7 @@ function submit() {
       <Button
         variant="ghost"
         v-if="status.setup && !status.missingTools?.length"
+        :disabled="busy || created"
         @click="restoring = true"
         >{{ $t("从完整备份恢复") }}</Button
       >

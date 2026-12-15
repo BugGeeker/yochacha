@@ -35,14 +35,15 @@ pub(super) async fn change(
         .fetch_one(&app.db)
         .await?;
     let pwd = Zeroizing::new(req.password);
-    let _slot = app.kdf.acquire().await.unwrap();
-    let new = tokio::task::spawn_blocking(move || -> Result<String> {
-        if crypto::verify(&pwd, &old) {
-            return Err(bad("请设置不同于初始密码的新密码"));
-        }
-        Ok(crypto::password_hash(&pwd)?)
-    })
-    .await??;
+    let new = app
+        .kdf
+        .run(move || -> Result<String> {
+            if crypto::verify(&pwd, &old) {
+                return Err(bad("请设置不同于初始密码的新密码"));
+            }
+            Ok(crypto::password_hash(&pwd)?)
+        })
+        .await?;
     let _gate = app.gate.lock().await;
     u.check()?;
     sqlx::query("UPDATE users SET hash=?,first_login=0,epoch=epoch+1 WHERE id=? AND first_login=1")
@@ -75,15 +76,16 @@ pub(super) async fn init(
         .await?;
     let salt = crypto::random();
     let salt2 = salt.clone();
-    let _slot = app.kdf.acquire().await.unwrap();
     let pw = Zeroizing::new(req.password);
-    let k = tokio::task::spawn_blocking(move || -> Result<Key> {
-        if !crypto::verify(&pw, &old) {
-            return Err(bad("密码错误"));
-        }
-        Ok(crypto::derive(&pw, &*salt2)?)
-    })
-    .await??;
+    let k = app
+        .kdf
+        .run(move || -> Result<Key> {
+            if !crypto::verify(&pw, &old) {
+                return Err(bad("密码错误"));
+            }
+            Ok(crypto::derive(&pw, &*salt2)?)
+        })
+        .await?;
     let m = crypto::random();
     let secret = crypto::random();
     let recovery = crypto::random();
@@ -195,17 +197,18 @@ pub(super) async fn recover(State(app): State<App>, Json(req): Json<Reset>) -> R
         &r.get::<Vec<u8>, _>("recovery"),
     )
     .map_err(|_| invalid())?;
-    let _slot = app.kdf.acquire().await.unwrap();
-    let (hash, salt, k) = tokio::task::spawn_blocking(move || -> Result<_> {
-        let salt = crypto::random();
-        let pw = Zeroizing::new(req.password);
-        Ok((
-            crypto::password_hash(&pw)?,
-            salt.clone(),
-            crypto::derive(&pw, &*salt)?,
-        ))
-    })
-    .await??;
+    let (hash, salt, k) = app
+        .kdf
+        .run(move || -> Result<_> {
+            let salt = crypto::random();
+            let pw = Zeroizing::new(req.password);
+            Ok((
+                crypto::password_hash(&pw)?,
+                salt.clone(),
+                crypto::derive(&pw, &*salt)?,
+            ))
+        })
+        .await?;
     let _gate = app.gate.lock().await;
     let n = sqlx::query(
         "UPDATE users SET hash=?,salt=?,wrapped=?,epoch=epoch+1 WHERE id=? AND epoch=?",

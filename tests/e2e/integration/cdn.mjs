@@ -1,5 +1,6 @@
 import { seedGallery, measureGallery } from "../performance/cdn-reader.mjs";
 import {
+  loginBody,
   client,
   server,
   fixture,
@@ -365,7 +366,7 @@ try {
   page.setDefaultTimeout(12000);
   page.on("pageerror", (e) => console.log(e.name));
   const login = await page.request.post(base + "/api/sessions", {
-    data: owner,
+    data: await loginBody(base, owner),
     headers: { "x-yochacha": "1" },
   });
   assert(login.ok());
@@ -773,7 +774,7 @@ try {
   await tab.goto(base);
   const switchTo = async (data) => {
     const r = await tab.request.post(base + "/api/sessions", {
-      data,
+      data: await loginBody(base, data),
       headers: { "x-yochacha": "1" },
     });
     assert(r.ok());

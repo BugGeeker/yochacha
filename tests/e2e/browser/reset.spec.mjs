@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { server, client, password } from "../support/api.mjs";
+import { loginBody, server, client, password } from "../support/api.mjs";
 test("移动端清盘要求准确文字和独立的第二次确认，取消后需重新验证", async ({
   page,
 }) => {
@@ -11,7 +11,7 @@ test("移动端清盘要求准确文字和独立的第二次确认，取消后�
     await a("setup", { locale: "en-US", ...login, encrypted: false });
     await page.request.post(s.base + "/api/sessions", {
       headers: { "x-yochacha": "1" },
-      data: login,
+      data: await loginBody(s.base, login),
     });
     await page.setViewportSize({ width: 320, height: 700 });
     await page.goto(s.base + "/settings");

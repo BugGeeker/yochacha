@@ -1,12 +1,32 @@
+import type { components } from "../generated/schema";
+type LoginChallenge = components["schemas"]["LoginChallenge"];
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
     readonly code?: string,
     readonly requestId?: string,
+    readonly retryAfter?: number,
+    readonly challenge?: LoginChallenge,
   ) {
     super(message);
   }
+}
+
+function replacement(value: unknown): LoginChallenge | undefined {
+  if (!value || typeof value !== "object") return;
+  const { salt, target, limit, tick, expires, signature } =
+    value as Partial<LoginChallenge>;
+  if (
+    typeof salt === "string" &&
+    typeof target === "string" &&
+    typeof limit === "number" &&
+    typeof tick === "number" &&
+    typeof expires === "number" &&
+    typeof signature === "string"
+  )
+    return { salt, target, limit, tick, expires, signature };
 }
 
 let expired: (() => void) | undefined;
@@ -83,11 +103,21 @@ export async function request<T>(
           : undefined;
       return typeof value === "string" ? value : undefined;
     };
+    const retry = Number(response.headers.get("retry-after"));
+    const code = field("code");
     throw new ApiError(
       response.status,
       field("message")?.trim() || requestFailure(headers),
-      field("code"),
+      code,
       field("requestId"),
+      response.status === 429 && Number.isSafeInteger(retry) && retry > 0
+        ? retry
+        : undefined,
+      path === "/api/sessions" &&
+        response.status === 409 &&
+        code === "pow_upgrade"
+        ? replacement(Reflect.get(reason as object, "challenge"))
+        : undefined,
     );
   }
   return response.json();

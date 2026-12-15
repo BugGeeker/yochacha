@@ -38,9 +38,12 @@ pub(crate) async fn verify(app: &App, h: &HeaderMap, pass: String) -> Result<Str
         .bind(&owner)
         .fetch_one(&app.db)
         .await?;
-    let _permit = app.kdf.acquire().await.unwrap();
     let pass = Zeroizing::new(pass);
-    if !tokio::task::spawn_blocking(move || crypto::verify(&pass, &hash)).await? {
+    if !app
+        .kdf
+        .run(move || Ok(crypto::verify(&pass, &hash)))
+        .await?
+    {
         return Err(bad("管理员密码不正确"));
     }
     actor(app, h).await

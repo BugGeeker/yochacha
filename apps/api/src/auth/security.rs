@@ -18,9 +18,10 @@ pub(super) async fn verify_password(app: &App, u: &User, current_password: Strin
         .fetch_one(&app.db)
         .await?;
     let current = Zeroizing::new(current_password);
-    let slot = app.kdf.acquire().await.unwrap();
-    let valid = tokio::task::spawn_blocking(move || crypto::verify(&current, &hash)).await?;
-    drop(slot);
+    let valid = app
+        .kdf
+        .run(move || Ok(crypto::verify(&current, &hash)))
+        .await?;
     if !valid {
         return Err(bad("当前密码不正确"));
     }
@@ -122,46 +123,47 @@ pub(super) async fn update(
     let current = Zeroizing::new(req.current_password);
     let next = Zeroizing::new(req.password);
     let uid = u.id.clone();
-    let _slot = app.kdf.acquire().await.unwrap();
-    let (change, backup) = tokio::task::spawn_blocking(move || -> Result<_> {
-        if !crypto::verify(&current, &old) {
-            return Err(bad("当前密码不正确"));
-        }
-        if current == next {
-            return Err(bad("新密码需与当前密码不同"));
-        }
-        // 尚未入库的实例可能暂时关闭了加密。已有封装也必须跟随密码更新。
-        let (new_salt, new_wrapped, recovery, backup) = match (salt, wrapped) {
-            (Some(salt), Some(wrapped)) => {
-                let context = format!("password/{uid}");
-                let master =
-                    crypto::unwrap_key(&crypto::derive(&current, &salt)?, &context, &wrapped)?;
-                let new_salt = crypto::random();
-                let key = crypto::derive(&next, &*new_salt)?;
-                let new_wrapped = crypto::seal(&key, &context, &*master)?;
-                let backup = req.rotate_recovery.then(crypto::random);
-                let recovery = backup
-                    .as_ref()
-                    .map(|key| crypto::seal(key, &format!("recovery/{uid}"), &*master))
-                    .transpose()?;
-                (Some(new_salt), Some(new_wrapped), recovery, backup)
+    let (change, backup) = app
+        .kdf
+        .run(move || -> Result<_> {
+            if !crypto::verify(&current, &old) {
+                return Err(bad("当前密码不正确"));
             }
-            (None, None) if !u.encrypted => (None, None, None, None),
-            _ => return Err(conflict("无法读取原密钥，密码未更改")),
-        };
-        Ok((
-            Change {
-                epoch,
-                hash: crypto::password_hash(&next)?,
-                salt: new_salt,
-                wrapped: new_wrapped,
-                recovery,
-                until: now() + 600,
-            },
-            backup,
-        ))
-    })
-    .await??;
+            if current == next {
+                return Err(bad("新密码需与当前密码不同"));
+            }
+            // 尚未入库的实例可能暂时关闭了加密。已有封装也必须跟随密码更新。
+            let (new_salt, new_wrapped, recovery, backup) = match (salt, wrapped) {
+                (Some(salt), Some(wrapped)) => {
+                    let context = format!("password/{uid}");
+                    let master =
+                        crypto::unwrap_key(&crypto::derive(&current, &salt)?, &context, &wrapped)?;
+                    let new_salt = crypto::random();
+                    let key = crypto::derive(&next, &*new_salt)?;
+                    let new_wrapped = crypto::seal(&key, &context, &*master)?;
+                    let backup = req.rotate_recovery.then(crypto::random);
+                    let recovery = backup
+                        .as_ref()
+                        .map(|key| crypto::seal(key, &format!("recovery/{uid}"), &*master))
+                        .transpose()?;
+                    (Some(new_salt), Some(new_wrapped), recovery, backup)
+                }
+                (None, None) if !u.encrypted => (None, None, None, None),
+                _ => return Err(conflict("无法读取原密钥，密码未更改")),
+            };
+            Ok((
+                Change {
+                    epoch,
+                    hash: crypto::password_hash(&next)?,
+                    salt: new_salt,
+                    wrapped: new_wrapped,
+                    recovery,
+                    until: now() + 600,
+                },
+                backup,
+            ))
+        })
+        .await?;
     let gate = app.gate.lock().await;
     u.check()?;
     if let Some(key) = backup {

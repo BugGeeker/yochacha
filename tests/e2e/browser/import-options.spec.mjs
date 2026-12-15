@@ -1,5 +1,11 @@
 import { test, expect } from "@playwright/test";
-import { server, client, password, fixture } from "../support/api.mjs";
+import {
+  loginBody,
+  server,
+  client,
+  password,
+  fixture,
+} from "../support/api.mjs";
 test("混合导入按内容识别、移动端参数校验和偏好回填", async ({ page }) => {
   const s = await server(4448),
     a = client(s.base),
@@ -9,7 +15,7 @@ test("混合导入按内容识别、移动端参数校验和偏好回填", async
     await a("sessions", login);
     await page.request.post(s.base + "/api/sessions", {
       headers: { "x-yochacha": "1" },
-      data: login,
+      data: await loginBody(s.base, login),
     });
     await page.goto(s.base);
     const button = (name) =>

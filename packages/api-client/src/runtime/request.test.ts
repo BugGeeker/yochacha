@@ -51,7 +51,23 @@ it("登录拒绝不会误触发已有会话的过期处理", async () => {
   const stop = onExpired(expire);
   vi.stubGlobal("fetch", async () => new Response(null, { status: 401 }));
   await expect(
-    login({ body: { username: "a", password: "b" } }),
+    login({
+      body: {
+        username: "a",
+        password: "b",
+        proof: {
+          challenge: {
+            salt: "s",
+            target: "t",
+            limit: 1,
+            tick: 0,
+            expires: 1,
+            signature: "test",
+          },
+          number: 0,
+        },
+      },
+    }),
   ).rejects.toMatchObject({ status: 401 });
   expect(expire).not.toHaveBeenCalled();
   stop();

@@ -4,6 +4,8 @@ import config from "./vite.config";
 
 export default mergeConfig(config, {
   plugins: [swagger()],
+  // Avoid a dependency re-bundle on the first login Worker request.
+  optimizeDeps: { include: ["@noble/hashes/sha2.js", "@noble/hashes/utils.js"] },
   server: {
     port: Number(process.env.YOCHACHA_DEV_WEB_PORT || 5173),
     proxy: {

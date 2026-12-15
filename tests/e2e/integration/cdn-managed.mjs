@@ -4,6 +4,7 @@ import { edge } from "../../../deploy/cdn/local.mjs";
 import { createServer, get } from "node:http";
 import { readFile, stat, unlink } from "node:fs/promises";
 import {
+  loginBody,
   client,
   server,
   password,
@@ -145,7 +146,7 @@ try {
     const page = await browser.newPage({ locale: "zh-CN" });
     const r = await page.request.post(s.base + "/api/sessions", {
       headers: { "x-yochacha": "1" },
-      data: login,
+      data: await loginBody(s.base, login),
     });
     assert(r.ok());
     await page.goto(s.base + "/settings");

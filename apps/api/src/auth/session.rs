@@ -1,3 +1,4 @@
+use super::limits::{Block, Permit, shrink_after_peak, wait_response};
 use crate::auth::{Account, Credentials, Session, Step, User, cookie, digest, validate};
 use crate::http::error::{Error, Reply, Result, Success, bad, denied, expired, ok};
 use crate::jobs;
@@ -8,64 +9,143 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 use sqlx::Row;
+use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 use yo_crypto as crypto;
 use zeroize::Zeroizing;
 
-pub(crate) async fn attempt(app: &App, name: &str) -> Result<()> {
+const ATTEMPT_WINDOW: Duration = Duration::from_secs(60);
+const MAX_ATTEMPT_KEYS: usize = 5000;
+
+enum AttemptLimit {
+    Full,
+    Wait(Duration),
+}
+
+fn prune_attempts(attempts: &mut std::collections::HashMap<String, Vec<Instant>>, time: Instant) {
+    attempts.retain(|_, times| {
+        times
+            .last()
+            .is_some_and(|t| time.duration_since(*t) < ATTEMPT_WINDOW)
+    });
+}
+
+async fn reserve_attempt(app: &App, name: &str) -> std::result::Result<(), AttemptLimit> {
     let mut a = app.attempts.lock().await;
-    if a.len() > 5000 {
-        return Err(Error(StatusCode::TOO_MANY_REQUESTS, "请稍后登录"));
+    let key = name.to_ascii_lowercase();
+    let time = Instant::now();
+    if a.len() >= MAX_ATTEMPT_KEYS && !a.contains_key(&key) {
+        prune_attempts(&mut a, time);
+        if a.len() >= MAX_ATTEMPT_KEYS {
+            return Err(AttemptLimit::Full);
+        }
     }
-    let times = a.entry(name.to_ascii_lowercase()).or_default();
-    times.retain(|t| *t > now() - 60);
+    let times = a.entry(key).or_default();
+    times.retain(|t| time.duration_since(*t) < ATTEMPT_WINDOW);
     if times.len() >= 10 {
-        return Err(Error(StatusCode::TOO_MANY_REQUESTS, "请稍后重试"));
+        return Err(AttemptLimit::Wait(
+            ATTEMPT_WINDOW - time.duration_since(times[0]),
+        ));
     }
-    times.push(now());
+    times.push(time);
     Ok(())
+}
+
+pub(crate) async fn attempt(app: &App, name: &str) -> Result<()> {
+    reserve_attempt(app, name).await.map_err(|limit| {
+        let message = match limit {
+            AttemptLimit::Full => "请稍后登录",
+            AttemptLimit::Wait(_) => "请稍后重试",
+        };
+        Error(StatusCode::TOO_MANY_REQUESTS, message)
+    })
+}
+
+#[derive(serde::Deserialize, utoipa::ToSchema)]
+pub(super) struct LoginRequest {
+    #[serde(flatten)]
+    account: Credentials,
+    // Give tabs from before the upgrade a useful error instead of a JSON rejection.
+    #[schema(required, value_type = super::pow::LoginProof)]
+    proof: Option<super::pow::LoginProof>,
 }
 
 #[utoipa::path(
     post,
     path = "/sessions",
     operation_id = "login",
-    request_body = Credentials,
+    request_body = LoginRequest,
     responses((status = 200, body = Account))
 )]
 pub(super) async fn login(
     State(app): State<App>,
     h: HeaderMap,
-    Json(c): Json<Credentials>,
+    Json(request): Json<LoginRequest>,
 ) -> Result<Response> {
+    let c = request.account;
     validate(&c)?;
-    attempt(&app, &c.username).await?;
-    let error = || bad("用户名或密码不正确");
-    let r = sqlx::query(
+    let proof = request.proof.ok_or_else(|| bad("请刷新页面后再登录"))?;
+    let solved = app.login_pow.consume(proof).await?;
+    let permit = match app.login_limits.begin(&c.username, solved) {
+        Ok(permit) => permit,
+        Err(Block::Wait(delay)) => return Ok(wait_response(delay, false)),
+        Err(Block::Upgrade(required)) => return Ok(app.login_pow.upgrade(required)),
+        Err(Block::Full) => return Ok(wait_response(Duration::from_secs(5), true)),
+    };
+    if let Err(limit) = reserve_attempt(&app, &c.username).await {
+        return Ok(match limit {
+            AttemptLimit::Wait(delay) => wait_response(delay, false),
+            AttemptLimit::Full => wait_response(Duration::from_secs(5), true),
+        });
+    }
+    authenticate(&app, h, c, permit).await
+}
+
+fn rejected(delay: Duration) -> Result<Response> {
+    if delay.is_zero() {
+        return Err(bad("用户名或密码不正确"));
+    }
+    Ok(wait_response(delay, false))
+}
+
+enum PasswordCheck {
+    Rejected(Duration),
+    Verified(Permit, Option<crypto::Key>),
+}
+
+async fn authenticate(app: &App, h: HeaderMap, c: Credentials, permit: Permit) -> Result<Response> {
+    let Some(r) = sqlx::query(
         "SELECT users.*,settings.encrypted FROM users CROSS JOIN settings WHERE username=?",
     )
     .bind(&c.username)
     .fetch_optional(&app.db)
     .await?
-    .ok_or_else(error)?;
+    else {
+        return rejected(permit.failed());
+    };
     let uid: String = r.get("id");
     let encrypted: bool = r.get("encrypted");
     let wrapped: Option<Vec<u8>> = r.get("wrapped");
     let salt: Option<Vec<u8>> = r.get("salt");
     let hash: String = r.get("hash");
     let pass = Zeroizing::new(c.password);
-    let _slot = app.kdf.acquire().await.unwrap();
-    let key = tokio::task::spawn_blocking(move || -> Result<_> {
-        if !crypto::verify(&pass, &hash) {
-            return Err(error());
-        }
-        if let Some(salt) = salt.filter(|_| encrypted) {
-            Ok(Some(crypto::derive(&pass, &salt)?))
-        } else {
-            Ok(None)
-        }
-    })
-    .await;
+    let check = app
+        .kdf
+        .run(move || {
+            if !crypto::verify(&pass, &hash) {
+                return Ok(PasswordCheck::Rejected(permit.failed()));
+            }
+            let k = salt
+                .filter(|_| encrypted)
+                .map(|salt| crypto::derive(&pass, &salt))
+                .transpose()?;
+            Ok(PasswordCheck::Verified(permit, k))
+        })
+        .await?;
+    let (permit, k) = match check {
+        PasswordCheck::Rejected(delay) => return rejected(delay),
+        PasswordCheck::Verified(permit, k) => (permit, k),
+    };
     // 首次初始化还没有派生盐。
     let mut user = User {
         id: uid.clone(),
@@ -82,7 +162,6 @@ pub(super) async fn login(
         pending: None,
         token: String::new(),
     };
-    let k = key??;
     if r.get::<bool, _>("first_login") {
         user.step = Step::ChangePassword
     } else if encrypted {
@@ -113,16 +192,19 @@ pub(super) async fn login(
     let token = crypto::encode(&crypto::random());
     user.token = digest(&token);
     let reply = user.describe();
+    // Complete bookkeeping before publishing the session, with the account
+    // still reserved, so no later login can lose its own attempt.
+    app.attempts
+        .lock()
+        .await
+        .remove(&c.username.to_ascii_lowercase());
     let mut sessions = app.sessions.write().await;
     if let Some(old) = cookie(&h, app.secure).and_then(|t| sessions.remove(&t)) {
         old.cancel.cancel()
     }
     sessions.insert(user.token.clone(), user);
     drop(sessions);
-    app.attempts
-        .lock()
-        .await
-        .remove(&c.username.to_ascii_lowercase());
+    permit.success();
 
     Ok((
         [(
@@ -212,6 +294,8 @@ pub async fn reap(app: App) {
                 true
             }
         });
+        app.login_limits.reap();
+        app.login_pow.reap().await;
         jobs::expire(&app).await;
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
         app.media_activity.maintain(&app).await;
@@ -223,10 +307,9 @@ pub async fn reap(app: App) {
         {
             tracing::warn!("下载清单清理失败");
         }
-        app.attempts
-            .lock()
-            .await
-            .retain(|_, times| times.last().is_some_and(|t| *t > now() - 60));
+        let mut attempts = app.attempts.lock().await;
+        prune_attempts(&mut attempts, Instant::now());
+        shrink_after_peak(&mut attempts);
     }
 }
 
@@ -237,4 +320,137 @@ fn session_cookie(secure: bool, token: &str, age: u32) -> String {
         ("", "")
     };
     format!("{prefix}yo_session={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}{flag}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{backup, bootstrap::open_library};
+    use tokio::task::JoinSet;
+
+    async fn fixture() -> (tempfile::TempDir, App) {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().to_owned();
+        let backup = backup::Control::init(root.clone(), root.join("objects"), Default::default())
+            .await
+            .unwrap();
+        let app = open_library(backup, false).await.unwrap();
+        // Any unexpected account lookup would now produce a database error.
+        app.db.close().await;
+        (temp, app)
+    }
+
+    #[tokio::test]
+    async fn route_budgets_run_before_challenge_issuance_and_json_parsing() {
+        use axum::{
+            body::Body,
+            http::{Method, Request},
+        };
+        use tower::ServiceExt;
+        let (_temp, app) = fixture().await;
+        let router = crate::http::router::build(&app);
+        tokio::time::pause();
+        for (method, path, burst) in [
+            (Method::POST, "/api/sessions", 20),
+            (Method::GET, "/api/sessions/challenge", 30),
+        ] {
+            for _ in 0..burst {
+                assert!(app.login_limits.throttle(&method, path).is_none());
+            }
+            let request = Request::builder()
+                .method(method)
+                .uri(path)
+                .header("x-yochacha", "1")
+                .body(Body::empty())
+                .unwrap();
+            let response = router.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+            assert_eq!(response.headers()[header::RETRY_AFTER], "1");
+            assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        }
+    }
+
+    #[tokio::test]
+    async fn concurrent_attempts_share_one_rolling_window() {
+        let (_temp, app) = fixture().await;
+        let mut tasks = JoinSet::new();
+        let lock = app.attempts.lock().await;
+        for i in 0..32 {
+            let app = app.clone();
+            let key = if i % 2 == 0 { "Example" } else { "example" };
+            tasks.spawn(async move { attempt(&app, key).await });
+        }
+        tokio::task::yield_now().await;
+        drop(lock);
+        let mut admitted = 0;
+        while let Some(result) = tasks.join_next().await {
+            match result.unwrap() {
+                Ok(()) => admitted += 1,
+                Err(e) => assert_eq!(e.0, StatusCode::TOO_MANY_REQUESTS),
+            }
+        }
+        assert_eq!(admitted, 10);
+        let mut attempts = app.attempts.lock().await;
+        let times = attempts.get_mut("example").unwrap();
+        assert_eq!(times.len(), 10);
+        // Exactly one reservation leaves the window. Rejections don't extend it.
+        times[0] = Instant::now() - Duration::from_secs(60);
+        drop(attempts);
+        attempt(&app, "example").await.unwrap();
+        assert_eq!(
+            attempt(&app, "example").await.unwrap_err().0,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+    }
+
+    #[tokio::test]
+    async fn full_attempt_window_reclaims_expired_keys_on_admission() {
+        let (_temp, app) = fixture().await;
+        let mut attempts = app.attempts.lock().await;
+        let now = Instant::now();
+        for i in 0..MAX_ATTEMPT_KEYS {
+            attempts.insert(i.to_string(), vec![now]);
+        }
+        drop(attempts);
+        assert!(matches!(
+            reserve_attempt(&app, "new").await,
+            Err(AttemptLimit::Full)
+        ));
+        app.attempts.lock().await.get_mut("0").unwrap()[0] = now - ATTEMPT_WINDOW;
+        attempt(&app, "new").await.unwrap();
+        assert_eq!(app.attempts.lock().await.len(), MAX_ATTEMPT_KEYS);
+    }
+
+    #[tokio::test]
+    async fn pow_and_throttle_reject_before_account_lookup() {
+        let (_temp, app) = fixture().await;
+        let check = |proof| {
+            let body = LoginRequest {
+                account: Credentials {
+                    username: "example".into(),
+                    password: "fixture".into(),
+                },
+                proof,
+            };
+            login(State(app.clone()), HeaderMap::new(), Json(body))
+        };
+        let proof = app.login_pow.test_proof();
+        let read = || Some(serde_json::from_value(proof.clone()).unwrap());
+        let other = crate::auth::LoginPow::default().test_proof();
+        let foreign = Some(serde_json::from_value(other).unwrap());
+        for invalid in [None, foreign] {
+            assert_eq!(check(invalid).await.unwrap_err().0, StatusCode::BAD_REQUEST);
+        }
+        assert!(app.attempts.lock().await.is_empty());
+        app.attempts
+            .lock()
+            .await
+            .insert("example".into(), vec![Instant::now(); 10]);
+        let limited = check(read()).await.unwrap();
+        assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(limited.headers()[header::RETRY_AFTER], "60");
+        // A valid proof is spent even when the account budget was exhausted.
+        assert_eq!(check(read()).await.unwrap_err().0, StatusCode::BAD_REQUEST);
+        assert!(app.sessions.read().await.is_empty());
+    }
 }

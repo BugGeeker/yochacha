@@ -5,13 +5,15 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { randomUUID } from "node:crypto";
+import { hash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 export const password = () => randomUUID();
+// Upgrade and packaging tests may start a pre-PoW executable on the same port.
+const externalServers = new Set();
 export async function server(port = 4498, initialBinary) {
   // Choose a free loopback port for parallel suites, then keep it on restart.
-  if (port === 0) {
+  if (port === 0 || process.env.YO_TEST_DYNAMIC_PORTS === "1") {
     const probe = createServer();
     probe.listen(0, "127.0.0.1");
     await once(probe, "listening");
@@ -64,6 +66,7 @@ export async function server(port = 4498, initialBinary) {
     }
   }
   await start(initialBinary);
+  if (initialBinary) externalServers.add(base);
   return {
     base,
     get pid() {
@@ -74,14 +77,29 @@ export async function server(port = 4498, initialBinary) {
     stop,
     restart: async () => {
       await stop();
+      externalServers.delete(base);
       await start();
     },
     close: async () => {
+      externalServers.delete(base);
       await stop();
       await rm(data, { recursive: true, force: true });
     },
   };
 }
+export async function loginBody(base, credentials) {
+  const r = await fetch(base + "/api/sessions/challenge");
+  if (r.status === 404 && externalServers.has(base)) return credentials;
+  if (!r.ok) throw Error("Login challenge HTTP " + r.status);
+  const challenge = await r.json();
+  const { salt, target, limit } = challenge;
+  for (let number = 0; number < limit; number++) {
+    if (hash("sha256", salt + number) === target)
+      return { ...credentials, proof: { challenge, number } };
+  }
+  throw Error("Unsolvable login challenge");
+}
+
 export function client(base) {
   let cookie = "";
   return async function request(
@@ -91,6 +109,8 @@ export function client(base) {
     expect = 200,
     extra = {},
   ) {
+    if (path === "sessions" && method === "POST")
+      body = await loginBody(base, body);
     const r = await fetch(base + "/api/" + path, {
       method,
       headers: {

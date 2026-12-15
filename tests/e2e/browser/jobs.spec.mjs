@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { server, client, password } from "../support/api.mjs";
+import { loginBody, server, client, password } from "../support/api.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 
@@ -12,7 +12,7 @@ test("大批次按需加载、历史筛选和移动端补传分页", async ({ pa
     await a("sessions", login);
     await page.request.post(s.base + "/api/sessions", {
       headers: { "x-yochacha": "1" },
-      data: login,
+      data: await loginBody(s.base, login),
     });
     const start = () =>
       a("imports", {
@@ -123,7 +123,7 @@ test("手机设置并发上限，任务概览只计算可执行项目", async ({
     await a("sessions", login);
     await page.request.post(s.base + "/api/sessions", {
       headers: { "x-yochacha": "1" },
-      data: login,
+      data: await loginBody(s.base, login),
     });
     await page.setViewportSize({ width: 320, height: 680 });
     await page.goto(s.base + "/settings");

@@ -1,6 +1,12 @@
 import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { server, client, password, publishedBatch } from "../support/api.mjs";
+import {
+  loginBody,
+  server,
+  client,
+  password,
+  publishedBatch,
+} from "../support/api.mjs";
 
 function sample(video) {
   return execFileSync("ffmpeg", [
@@ -56,7 +62,7 @@ test("按账号选择肤色，阅读与预览共用预设，视频调色失败�
       s.base + "/collections/" + (await a("collections")).items[0].id;
     await page.request.post(s.base + "/api/sessions", {
       headers: { "x-yochacha": "1" },
-      data: login,
+      data: await loginBody(s.base, login),
     });
     await page.goto(path);
     const choice = page.locator(".skin-tone select:visible");
