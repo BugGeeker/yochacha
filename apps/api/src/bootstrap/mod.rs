@@ -27,6 +27,7 @@ pub(crate) async fn run() -> std::result::Result<(), Box<dyn std::error::Error +
         tracing::warn!(?missing_tools, "部分媒体处理工具不可用，失败时将保留原件");
     }
     let host = Arc::new(std::sync::RwLock::new(Router::new()));
+    let cache = data.join("release-check.json");
     let backup = backup::Control::init(data, media, Arc::downgrade(&host))
         .await
         .map_err(|e| e.1)?;
@@ -39,6 +40,8 @@ pub(crate) async fn run() -> std::result::Result<(), Box<dyn std::error::Error +
         async move { service.oneshot(req).await.unwrap() }
     });
     let listener = tokio::net::TcpListener::bind(&address).await?;
+    // Library restores replace the inner router. Keep one checker per process.
+    let router = router.layer(axum::Extension(crate::updates::start(cache).await));
     tracing::info!(%address,"画廊服务已启动");
     axum::serve(listener, router).await?;
     drop(lock);

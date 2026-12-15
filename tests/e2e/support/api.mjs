@@ -1,5 +1,5 @@
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -21,6 +21,11 @@ export async function server(port = 4498, initialBinary) {
   const data = await mkdtemp(join(tmpdir(), "yo-test-")),
     token = randomUUID();
   const base = "http://127.0.0.1:" + port;
+  // Keep test servers offline and independent of real releases.
+  await writeFile(
+    join(data, "release-check.json"),
+    JSON.stringify({ checked_at: Math.floor(Date.now() / 1000), tag: null }),
+  );
   let child;
   async function start(binary = resolve(root, "target/debug/yochacha")) {
     child = spawn(binary, [], {

@@ -69,6 +69,25 @@ export function useSession() {
       masked.value = true;
     }
   }
+  // Only refresh the cached tag on in-app navigation. A failed optional
+  // lookup must not mask the settings page or supersede a session refresh.
+  watch(
+    () => router.currentRoute.value.name,
+    async (name, _, cleanup) => {
+      const current = status.value;
+      if (name !== "settings" || !current?.user?.admin || masked.value) return;
+      const controller = new AbortController();
+      cleanup(() => controller.abort());
+      const latest = await getStatus(controller.signal).catch(() => undefined);
+      if (
+        latest?.user?.id === current.user.id &&
+        latest.version === current.version &&
+        status.value === current
+      ) {
+        current.updateTag = latest.updateTag;
+      }
+    },
+  );
   watch(connected, (ok) => {
     if (ok) void refresh();
     else if (status.value?.user) masked.value = true;

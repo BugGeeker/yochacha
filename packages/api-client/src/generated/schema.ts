@@ -1596,6 +1596,7 @@ export interface components {
             setup: boolean;
             siteLocale?: string | null;
             skinTone?: components["schemas"]["SkinTone"];
+            updateTag?: string;
             user: components["schemas"]["Account"] | null;
             version?: string;
             videoPosition?: components["schemas"]["VideoPosition"];

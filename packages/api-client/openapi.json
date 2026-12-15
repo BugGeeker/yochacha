@@ -2179,6 +2179,9 @@
           "skinTone": {
             "$ref": "#/components/schemas/SkinTone"
           },
+          "updateTag": {
+            "type": "string"
+          },
           "user": {
             "oneOf": [
               {

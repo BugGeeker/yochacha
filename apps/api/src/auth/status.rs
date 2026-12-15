@@ -79,6 +79,9 @@ pub(crate) struct Status {
     #[schema(nullable = false)]
     version: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    update_tag: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     performance: Option<crate::jobs::Performance>,
     #[serde(skip_serializing_if = "Option::is_none")]
     workers: Option<i64>,
@@ -131,7 +134,11 @@ pub(crate) struct Status {
     operation_id = "getStatus",
     responses((status = 200, body = Status))
 )]
-pub(super) async fn status(State(app): State<App>, h: HeaderMap) -> Result<Json<Status>> {
+pub(super) async fn status(
+    State(app): State<App>,
+    axum::Extension(updates): axum::Extension<crate::updates::Updates>,
+    h: HeaderMap,
+) -> Result<Json<Status>> {
     let row = sqlx::query("SELECT * FROM settings")
         .fetch_optional(&app.db)
         .await?;
@@ -169,6 +176,7 @@ pub(super) async fn status(State(app): State<App>, h: HeaderMap) -> Result<Json<
         workers: admin.then(|| row.get("workers")),
         parallelism: admin.then(|| app.resources.cores),
         version: current.as_ref().map(|_| env!("CARGO_PKG_VERSION")),
+        update_tag: if admin { updates.available() } else { None },
         processing,
         locale: preferences.as_ref().and_then(|p| p.get("locale")),
         skin_tone: preferences.filter(|_| member).map(|p| p.get("skin_tone")),

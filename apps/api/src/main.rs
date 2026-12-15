@@ -13,6 +13,7 @@ mod objects;
 mod openapi;
 mod origin;
 mod state;
+mod updates;
 
 fn main() -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
     if std::env::args_os().nth(1).is_some_and(|v| v == "openapi") {

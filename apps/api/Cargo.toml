@@ -35,6 +35,9 @@ subtle="2"
 md-5="0.10"
 ring="0.17"
 base64="0.22"
+semver="1"
+hyper-util={version="0.1",features=["client-legacy","http1","tokio"]}
+hyper-rustls={version="0.27",default-features=false,features=["http1","ring","tls12","webpki-tokio"]}
 [dev-dependencies]
 tokio={workspace=true,features=["test-util"]}
 

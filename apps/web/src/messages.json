@@ -156,6 +156,30 @@
   "视频": ["影片", "Video", "動画", "동영상"],
   "通过": ["通過", "Passed", "成功", "통과"],
   "设置": ["設定", "Settings", "設定", "설정"],
+  "yochacha 的 GitHub 仓库": [
+    "yochacha 的 GitHub 儲存庫",
+    "yochacha on GitHub",
+    "yochacha の GitHub リポジトリ",
+    "yochacha GitHub 저장소"
+  ],
+  "当前版本 {version}": [
+    "目前版本 {version}",
+    "Current version {version}",
+    "現在のバージョン {version}",
+    "현재 버전 {version}"
+  ],
+  "发现新版本 {version}": [
+    "發現新版本 {version}",
+    "Update available {version}",
+    "新バージョン {version}",
+    "새 버전 출시 {version}"
+  ],
+  "查看发布说明": [
+    "查看版本說明",
+    "View release notes",
+    "リリースノートを表示",
+    "릴리스 노트 보기"
+  ],
   "成员": ["成員", "Members", "メンバー", "멤버"],
   "导出": ["匯出", "Export", "エクスポート", "내보내기"],
   "恢复": ["還原", "Restore", "復元", "복원"],

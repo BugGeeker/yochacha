@@ -2,6 +2,7 @@
 import CompactSelect from "../../shared/CompactSelect.vue";
 import { updateSettings } from "@yochacha/api-client";
 import Members from "./Members.vue";
+import ReleaseFooter from "./ReleaseFooter.vue";
 import CdnPanel from "./CdnPanel.vue";
 import BackupPanel from "../backup/BackupPanel.vue";
 import { ref } from "vue";
@@ -211,6 +212,7 @@ function save() {
         </div>
       </form>
     </div>
+    <ReleaseFooter :version="status.version" :tag="status.updateTag" />
   </main>
 </template>
 
