@@ -104,20 +104,23 @@ test("封面选择与移动端回顶、刷新和历史位置", async ({ page }) 
                 nodes[i].getBoundingClientRect().bottom,
             ),
         );
-      expect(gaps).toEqual(Array(29).fill(width <= 600 ? 4 : 8));
+      const gap = width <= 600 ? 4 : 8;
+      expect(gaps).toEqual(Array(29).fill(gap));
       await expect
         .poll(() =>
           page
             .locator(".reader .read-image img")
-            .evaluateAll((images) =>
-              images.some(
-                (img, i) =>
-                  i > 0 &&
-                  img.naturalWidth &&
-                  images[i - 1].naturalWidth &&
-                  img.getBoundingClientRect().top ===
-                    images[i - 1].getBoundingClientRect().bottom,
-              ),
+            .evaluateAll(
+              (images, spacing) =>
+                images.some(
+                  (img, i) =>
+                    i > 0 &&
+                    img.naturalWidth &&
+                    images[i - 1].naturalWidth &&
+                    img.getBoundingClientRect().top ===
+                      images[i - 1].getBoundingClientRect().bottom + spacing,
+                ),
+              gap,
             ),
         )
         .toBe(true);
