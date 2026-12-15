@@ -19,6 +19,7 @@ const {
   videos,
   ready,
   invalidWidth,
+  invalidFile,
   load,
   accept,
   entries,
@@ -82,9 +83,9 @@ defineExpose({ accept });
           @change="choose"
         />
       </div>
-      <small v-if="skipped"
-        >{{ $t("已跳过") }} {{ skipped }} {{ $t("个不支持的文件。") }}</small
-      >
+      <small v-if="skipped">{{
+        $t("已跳过 {count} 个不支持的文件。", { count: skipped })
+      }}</small>
       <template v-if="entries.length && !request">
         <ProcessingOptions
           v-if="ready"
@@ -117,13 +118,16 @@ defineExpose({ accept });
         )
       }}</small>
       <Button v-if="!ready && error" @click="load">{{ $t("重试") }}</Button>
-      <p role="alert" class="error" v-if="error">{{ $t(error) }}</p>
+      <p role="alert" class="error" v-if="error">
+        {{ $t(error, { name: invalidFile }) }}
+      </p>
       <footer>
         <p v-if="shared.length" class="audience">
-          <template v-if="shared.length === 1"
-            >{{ $t("已共享给") }} {{ shared[0]?.recipients }}
-            {{ $t("人。接收者也可下载自动保留的原文件。") }}</template
-          >
+          <template v-if="shared.length === 1">{{
+            $t("已共享给 {count} 人。接收者也可下载自动保留的原文件。", {
+              count: shared[0]?.recipients ?? 0,
+            })
+          }}</template>
           <template v-else>{{
             $t("多个作品集已共享，接收者也可下载自动保留的原文件。")
           }}</template>
@@ -152,7 +156,7 @@ defineExpose({ accept });
                 ? $t("处理中…")
                 : request
                   ? $t("继续导入")
-                  : $t("导入 ") + entries.length + $t(" 项")
+                  : $t("导入 {count} 项", { count: entries.length })
             }}</Button
           >
         </div>

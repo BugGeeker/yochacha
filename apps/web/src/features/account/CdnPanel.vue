@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { probeMessage } from "./probeMessage";
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { Button, TextField } from "@yochacha/ui";
 import { cdnSettings, saveCdn, type CdnSettings } from "@yochacha/api-client";
@@ -375,7 +376,7 @@ const sample = computed(
               [config.header, state.origin_key],
               ...(config.provider === 'cloudfront'
                 ? []
-                : [['边缘签名密钥', state.signing_key]]),
+                : [[$t('边缘签名密钥'), state.signing_key]]),
             ]"
             :key="label!"
           >
@@ -405,29 +406,40 @@ const sample = computed(
           <template v-if="!dirty">
             <h3>{{ $t("3 · 在边缘控制台配置") }}</h3>
             <p>
-              {{ $t("为") }} {{ config.edge }}
-              {{ $t("配置证书与 DNS。源站和 Host 使用") }} {{ config.origin }}
+              {{
+                $t(
+                  "为 {edge} 配置证书与 DNS。源站和 Host 使用 {origin} 的主机名。",
+                  { edge: config.edge, origin: config.origin },
+                )
+              }}
               {{
                 state.managed
-                  ? $t(
-                      "的主机名，HTTPS 443 转至主服务端口（默认 4380）。覆盖回源头",
-                    )
-                  : $t("的主机名，HTTPS 443 转至本机 4381。覆盖回源头")
+                  ? $t("将 HTTPS 443 转发至主服务端口（默认 4380）。")
+                  : $t("将 HTTPS 443 转发至本机 4381 端口。")
               }}
-              {{ config.header }}。
+              {{ $t("覆盖回源请求头 {header}。", { header: config.header }) }}
             </p>
             <Button v-if="sample" variant="ghost" @click="copy(sample)">{{
               $t("复制 Nginx 回源片段")
             }}</Button>
             <p v-if="['aliyun', 'tencent'].includes(config.provider)">
-              {{ $t("所有 .bin 启用方式 A，参数") }}
-              {{ config.provider === "aliyun" ? "auth_key" : "sign"
-              }}{{ $t("，十进制秒，时长") }} {{ config.ttl }} {{ $t("秒。") }}
+              {{
+                $t(
+                  "所有 .bin 文件启用方式 A，参数为 {param}，有效期为 {ttl} 秒（十进制）。",
+                  {
+                    param: config.provider === "aliyun" ? "auth_key" : "sign",
+                    ttl: config.ttl,
+                  },
+                )
+              }}
             </p>
             <p v-else-if="config.provider === 'cloudfront'">
-              {{ $t("使用受信密钥组，公钥 ID 为") }}
-              {{ state.cloudfront_id
-              }}{{ $t("。限制查看器访问，启用自定义策略签名 URL。") }}
+              {{
+                $t(
+                  "使用受信密钥组，公钥 ID 为 {id}。限制查看器访问，启用自定义策略签名 URL。",
+                  { id: state.cloudfront_id ?? "" },
+                )
+              }}
             </p>
             <p v-else>
               {{
@@ -436,12 +448,12 @@ const sample = computed(
                 )
               }}
             </p>
-            <small
-              >{{ $t("先验签，再按 /media/v1/ 完整路径共享缓存") }}
-              {{ config.days }} {{ $t("天。关闭压缩、转码和改写。允许") }}
-              {{ gallery }}
-              {{ $t("跨域读取及查看 X-Cache，包括错误响应。") }}</small
-            >
+            <small>{{
+              $t(
+                "先验签，再按 /media/v1/ 完整路径共享缓存 {days} 天。关闭压缩、转码和改写。允许 {site} 跨域读取及查看 X-Cache，包括错误响应。",
+                { days: config.days, site: gallery },
+              )
+            }}</small>
           </template>
           <h3>{{ $t("4 · 测试并启用") }}</h3>
           <div class="inline">
@@ -460,7 +472,7 @@ const sample = computed(
             $t("测试成功，请在两分钟内输入管理员密码并启用。")
           }}</small>
           <small v-if="dirty">{{ $t("请先保存更改。") }}</small>
-          <small v-for="s in results" :key="s">{{ s }}</small>
+          <small v-for="s in results" :key="s">{{ probeMessage(s) }}</small>
           <small>{{
             $t(
               "测试仅使用合成图片。请另外核对防火墙、回源日志、Cookie 和真实播放。已发放的文件密钥无法远程收回。",

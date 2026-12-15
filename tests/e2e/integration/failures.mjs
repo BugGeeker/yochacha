@@ -165,7 +165,7 @@ try {
     const id = await importFile(a, input, "special.mp4", "", "video", {
       video: { format: "av1" },
     });
-    assert.match((await wait(id, "done")).notice, /特殊轨道/);
+    assert.match((await wait(id, "done")).notice, /Special tracks/);
     retained.push([id, input]);
   }
   const gifId = await importFile(
@@ -179,6 +179,20 @@ try {
     },
   );
   assert((await wait(gifId, "done")).notice);
+  // Read the same persisted notice under five account preferences.
+  for (const [locale, expected] of [
+    ["zh-CN", "动画或特殊图片格式，已保留原文件"],
+    ["zh-TW", "動畫或特殊圖片格式，已保留原始檔"],
+    ["ja-JP", "アニメーション画像または特殊な画像形式のため、元ファイルを保持しました。"],
+    ["ko-KR", "애니메이션 이미지이거나 특수한 이미지 형식이어서 원본을 보관했습니다."],
+    ["en-US", "The original was kept because the image is animated or uses a special format."],
+  ]) {
+    await a("me/language", { locale }, "PATCH");
+    const history = await a("jobs?history=true&notices=true");
+    const entry = history.items.find((item) => item.id === gifId);
+    assert.equal(entry.notice, expected);
+    assert.equal(entry.state, "done");
+  }
   retained.push([gifId, gif]);
   const v = (await versions(gifId))[0];
   const accessible =

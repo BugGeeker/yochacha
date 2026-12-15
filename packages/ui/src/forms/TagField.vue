@@ -76,8 +76,11 @@ async function remove() {
     >
       <div class="stack">
         <p>
-          {{ $t("移除「") }}{{ removing
-          }}{{ $t("」后，其他作品或作品集的同名标签仍会保留。") }}
+          {{
+            $t("移除「{tag}」后，其他作品或作品集的同名标签仍会保留。", {
+              tag: removing ?? "",
+            })
+          }}
         </p>
         <footer class="row">
           <Button type="button" @click="removing = undefined">{{

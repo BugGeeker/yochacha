@@ -42,13 +42,14 @@ export type FolderRow = {
   group: Destination;
 };
 
-const order = new Intl.Collator("zh-CN", { numeric: true });
 export function groupFiles(
   entries: Entry[],
   creator = "",
   collection = "",
   previous: FolderRow[] = [],
+  locale?: string,
 ) {
+  const order = new Intl.Collator(locale, { numeric: true });
   const edits = new Map(previous.map((row) => [row.id, row.group]));
   const bySource = new Map<string, FolderRow>();
   const rows = new Map<string, FolderRow>();

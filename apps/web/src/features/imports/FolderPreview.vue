@@ -68,7 +68,7 @@ async function move(step: number) {
         </button>
         <b v-else
           >{{ name ? destination(group) : $t("独立文件") }} ·
-          {{ images + videos }} {{ $t("项") }}</b
+          {{ $t("{count} 项", { count: images + videos }) }}</b
         >
         <button
           class="icon"
@@ -88,7 +88,7 @@ async function move(step: number) {
               {{ collectionLabel(a)
               }}{{
                 a.recipients
-                  ? $t(" · 已共享给 ") + a.recipients + $t(" 人")
+                  ? $t(" · 已共享给 {count} 人", { count: a.recipients })
                   : ""
               }}
             </option>

@@ -65,6 +65,12 @@ async function run(encrypted) {
       const { token, request } = await req(preview, selection);
       return { token, request, selection };
     };
+    const english = await a(preview, selected);
+    assert.equal(english.name, "相册-2-selected.zip");
+    await a("me/language", { locale: "ja-JP" }, "PATCH");
+    assert.equal((await a(preview, selected)).name, "相册-選択2件.zip");
+    await a(path, { selection: selected, token: english.token, request: english.request }, "POST", 409);
+    await a("me/language", { locale: "en-US" }, "PATCH");
     const stale = await confirm(b, granted);
     for (const id of batch.items)
       await a("assets/" + id, { title: "山/海" }, "PATCH");

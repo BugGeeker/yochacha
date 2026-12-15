@@ -122,7 +122,7 @@ function select(value: unknown) {
             class="creator-option"
           >
             <span>{{ option.name }}</span>
-            <small>{{ option.count }} {{ $t("集") }}</small>
+            <small>{{ $t("{count} 个作品集", { count: option.count }) }}</small>
             <ComboboxItemIndicator
               ><Check aria-hidden="true"
             /></ComboboxItemIndicator>
@@ -133,9 +133,9 @@ function select(value: unknown) {
             :value="newName"
             class="creator-option create"
           >
-            <Plus aria-hidden="true" /><span
-              >{{ $t("新建「") }}{{ newName }}」</span
-            >
+            <Plus aria-hidden="true" /><span>{{
+              $t("新建「{name}」", { name: newName })
+            }}</span>
           </ComboboxItem>
           <ComboboxItem
             v-if="!query.trim() && model"

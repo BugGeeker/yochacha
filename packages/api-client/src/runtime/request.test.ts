@@ -41,7 +41,7 @@ it("保留冲突标识，提取失败不回显响应内容", async () => {
     requestId: "r",
   });
   vi.stubGlobal("fetch", async () => new Response("private", { status: 401 }));
-  await expect(health()).rejects.toThrow("请求未完成");
+  await expect(health()).rejects.toThrow("The request could not be completed.");
   expect(expire).toHaveBeenCalledOnce();
   stop();
 });
@@ -80,3 +80,26 @@ it("空库授权与分块摘要只跟随指定请求，末块保持原长度", a
   expect(headers.has("x-setup-token")).toBe(false);
   expect(headers.has("x-chunk-sha256")).toBe(false);
 });
+it.each([
+  ["zh-CN", "请求未完成"],
+  ["zh-Hant-HK", "請求未完成"],
+  ["ja-JP", "リクエストが完了しませんでした。"],
+  ["ko-KR", "요청을 완료하지 못했습니다."],
+  ["en-US", "The request could not be completed."],
+])(
+  "uses the request language for empty and non-JSON errors (%s)",
+  async (lang, message) => {
+    vi.stubGlobal("document", { documentElement: { lang } });
+    for (const response of [
+      new Response("proxy diagnostic", { status: 502 }),
+      Response.json({ message: "  " }, { status: 400 }),
+    ]) {
+      const send = vi.fn(async (_path: string, _init: RequestInit) => response);
+      vi.stubGlobal("fetch", send);
+      await expect(health()).rejects.toMatchObject({ message });
+      expect(
+        new Headers(send.mock.calls[0]![1].headers).get("accept-language"),
+      ).toBe(lang);
+    }
+  },
+);

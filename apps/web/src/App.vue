@@ -49,7 +49,7 @@ const {
     <h1>
       {{ connected && status ? $t("请检查操作结果") : $t("连接暂时中断") }}
     </h1>
-    <p role="alert">{{ failure || $t("请检查画廊服务是否在线。") }}</p>
+    <p role="alert">{{ $t(failure || "请检查画廊服务是否在线。") }}</p>
     <Button
       @click="
         retry();

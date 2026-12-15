@@ -190,7 +190,9 @@ pub(super) async fn list(
             error: r
                 .get::<Option<&str>, _>("error")
                 .map(|key| crate::http::language::message(key).to_owned()),
-            notice: r.get("notice"),
+            notice: r
+                .get::<Option<&str>, _>("notice")
+                .map(|key| crate::http::language::notice(key).to_owned()),
             mime: r.get("mime"),
         })
         .collect();

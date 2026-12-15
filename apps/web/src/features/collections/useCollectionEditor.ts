@@ -148,6 +148,14 @@ export function useCollectionEditor(id: string) {
     items.value = items.value.filter((c) => !selected.value.has(c.id));
     clear();
   }
+  const partial = ref(false);
+  watch(
+    error,
+    (v) => {
+      if (!v) partial.value = false;
+    },
+    { flush: "sync" },
+  );
   async function save() {
     const initialRevision = detail.value?.revision;
     let saved = false;
@@ -172,7 +180,7 @@ export function useCollectionEditor(id: string) {
       saved = true;
     });
     if (!saved && error.value && detail.value?.revision !== initialRevision)
-      error.value = "部分更改已保存，剩余更改仍在本页。" + error.value;
+      partial.value = true;
     return saved;
   }
   async function dissolve() {
@@ -201,6 +209,7 @@ export function useCollectionEditor(id: string) {
     removed,
     busy,
     error,
+    partial,
     stale,
     dragging,
     load,

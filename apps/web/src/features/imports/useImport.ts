@@ -1,3 +1,4 @@
+import { locale } from "../../locale";
 import { groupFiles } from "./folders";
 import { inspectFiles, formatCounts } from "./formats";
 import {
@@ -16,10 +17,17 @@ import { uploadPending } from "./queue";
 import { beginImport, abortImport, type Batch } from "@yochacha/api-client";
 export function useImport(creator = "", collection = "") {
   const { run, error, busy } = useAction();
+  const invalidFile = ref("");
   const entries = shallowRef<Entry[]>([]);
   const plan = ref(groupFiles([], creator, collection));
   function setEntries(files: Entry[]) {
-    plan.value = groupFiles(files, creator, collection, plan.value.folders);
+    plan.value = groupFiles(
+      files,
+      creator,
+      collection,
+      plan.value.folders,
+      locale.value,
+    );
     entries.value = files;
   }
   const folders = computed(() => plan.value.folders);
@@ -69,7 +77,7 @@ export function useImport(creator = "", collection = "") {
   const imageTypes = computed(() => formatCounts(entries.value, "image"));
   const videoTypes = computed(() => formatCounts(entries.value, "video"));
   async function add(sources: Source[]) {
-    const order = new Intl.Collator("zh-CN", { numeric: true });
+    const order = new Intl.Collator(locale.value, { numeric: true });
     const detected = await inspectFiles(sources, controller.signal);
     skipped.value += sources.length - detected.length;
     if (entries.value.length + detected.length > 5000)
@@ -121,8 +129,10 @@ export function useImport(creator = "", collection = "") {
         if (
           !file.size ||
           file.size > (kind === "image" ? 128 * 2 ** 20 : 64 * 2 ** 30)
-        )
-          throw Error("「" + file.name + "」为空或超过大小限制");
+        ) {
+          invalidFile.value = file.name;
+          throw Error("「{name}」为空或超过大小限制");
+        }
         return {
           name: file.name,
           kind,
@@ -201,6 +211,7 @@ export function useImport(creator = "", collection = "") {
     videos,
     ready,
     invalidWidth,
+    invalidFile,
     load,
     accept,
     entries,

@@ -6,6 +6,7 @@ import {
   type PendingBatch,
   type BatchSummary,
 } from "@yochacha/api-client";
+import { locale } from "../../locale";
 import { useAction } from "../../shared/useAction";
 
 export const tabs = ["当前任务", "待补传", "历史记录"] as const;
@@ -51,6 +52,7 @@ export function useJobPages(props: { pulse: number }, refresh: () => void) {
   async function load(at = offset.value): Promise<void> {
     if (signal.aborted) return;
     if (tab.value === "待补传") return imports(index.value, at);
+    const language = locale.value;
     const result = await listJobs(
       {
         query: {
@@ -64,6 +66,7 @@ export function useJobPages(props: { pulse: number }, refresh: () => void) {
       },
       signal,
     );
+    if (language !== locale.value) return;
     if (!result.items.length && !result.groups.length) {
       if (at) return load(0);
       if (batch.value) {
@@ -112,6 +115,13 @@ export function useJobPages(props: { pulse: number }, refresh: () => void) {
   }
   onMounted(reload);
   let pending = false;
+  let languageChanged = false;
+  watch(locale, () => {
+    if (tab.value === "待补传") return;
+    data.value = undefined;
+    if (busy.value) languageChanged = true;
+    else reload();
+  });
   watch(
     () => props.pulse,
     () => {
@@ -121,7 +131,10 @@ export function useJobPages(props: { pulse: number }, refresh: () => void) {
     },
   );
   watch(busy, (active) => {
-    if (!active && pending) {
+    if (!active && languageChanged) {
+      languageChanged = pending = false;
+      reload();
+    } else if (!active && pending) {
       pending = false;
       if (!error.value && tab.value === "当前任务") void run(() => load());
     }

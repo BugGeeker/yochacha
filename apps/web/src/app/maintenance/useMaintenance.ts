@@ -1,3 +1,4 @@
+import { errorKey } from "../../messages";
 import { ref, onUnmounted, type Ref } from "vue";
 import { useRouter } from "vue-router";
 import {
@@ -35,7 +36,9 @@ export function useMaintenance(
               setupToken: initiator.token,
             }).catch(() => undefined);
             if (detail)
-              failure.value = detail.error ?? "恢复未完成，已回到原库";
+              failure.value = detail.error
+                ? errorKey(detail.error)
+                : "恢复未完成，已回到原库";
           }
           proof = undefined;
           task.value = undefined;

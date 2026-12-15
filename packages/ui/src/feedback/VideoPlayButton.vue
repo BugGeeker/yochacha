@@ -27,7 +27,7 @@ defineEmits<{ activate: [] }>();
     @pointercancel="pressing = false"
     @lostpointercapture="pressing = false"
     :data-state="state"
-    :aria-label="labels[state] + ' ' + name"
+    :aria-label="$t(labels[state]) + ' ' + name"
     :aria-busy="state === 'loading'"
     :aria-hidden="state === 'playing'"
     :disabled="state === 'playing' || state === 'loading'"

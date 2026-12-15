@@ -301,8 +301,8 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
             <RefreshCw />
           </button>
           <Button v-else :aria-expanded="filters" @click="toggleFilters"
-            ><SlidersHorizontal />{{ $t("筛选")
-            }}{{ selected.length || "" }}</Button
+            ><SlidersHorizontal />{{ $t("筛选") }}
+            {{ selected.length || "" }}</Button
           >
           <CollectionDownload
             v-if="album"
@@ -340,8 +340,8 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
                 }}</span></Button
               >
               <Button :aria-expanded="filters" @click="toggleFilters"
-                ><SlidersHorizontal />{{ $t("筛选")
-                }}{{ selected.length || "" }}</Button
+                ><SlidersHorizontal />{{ $t("筛选") }}
+                {{ selected.length || "" }}</Button
               >
             </template>
             <button

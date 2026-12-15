@@ -43,8 +43,16 @@ function reset() {
   error.value = "";
 }
 watch(
-  [() => props.id, () => props.disabled, () => JSON.stringify(selection.value)],
-  reset,
+  [
+    locale,
+    () => props.id,
+    () => props.disabled,
+    () => JSON.stringify(selection.value),
+  ],
+  () => {
+    reset();
+    notice.value = "";
+  },
 );
 onBeforeUnmount(() => {
   reset();
@@ -154,7 +162,8 @@ async function confirm() {
       <div v-if="summary" class="download-summary">
         <strong>{{ summary.name }}</strong>
         <p>
-          {{ summary.count }} {{ $t("项作品") }} · {{ $t("文件合计") }}
+          {{ $t("{count} 项作品", { count: summary.count }) }} ·
+          {{ $t("文件合计") }}
           {{ bytes(summary.bytes) }}
         </p>
       </div>

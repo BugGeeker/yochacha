@@ -19,7 +19,9 @@ const date = (time: number) =>
     <hr />
     <div class="row">
       <h3>{{ $t("任务") }}</h3>
-      <small>{{ $t("临时文件默认保留") }} {{ days ?? 7 }} {{ $t("天") }}</small>
+      <small>{{
+        $t("临时文件默认保留 {count} 天", { count: days ?? 7 })
+      }}</small>
     </div>
     <div class="stack task-row" v-for="t in items" :key="t.id">
       <div class="row">
@@ -32,7 +34,7 @@ const date = (time: number) =>
         :value="Math.floor((t.done * 100) / t.total)"
         :label="progress(t)"
       />
-      <small v-else>{{ $t(progress(t)) }}</small>
+      <small v-else>{{ progress(t) }}</small>
       <small v-if="t.phase === 'packing'">{{ rates[t.id] }}</small>
       <small
         v-if="
@@ -41,7 +43,7 @@ const date = (time: number) =>
         "
         >{{ $t("保留至") }} {{ date(t.updated + (days ?? 7) * 86400) }}</small
       >
-      <small v-if="t.error" class="error">{{ $t(t.error) }}</small>
+      <small v-if="t.error" class="error">{{ t.error }}</small>
       <small v-if="t.kind === 'server' && t.phase === 'ready'"
         >{{ t.id }}.ycb</small
       >

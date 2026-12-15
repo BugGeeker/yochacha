@@ -63,6 +63,7 @@ const {
   removed,
   busy,
   error,
+  partial,
   stale,
   dragging,
   load,
@@ -77,11 +78,14 @@ const {
   remove,
   dissolve,
 } = useCollectionEditor(id);
-const sortOptions = [
-  { value: "manual", label: "手动排序" },
-  { value: "global", label: "跟随全局" },
-  { value: "original", label: "恢复原序" },
-] as const;
+const sortOptions = computed(
+  () =>
+    [
+      { value: "manual", label: translate("手动排序") },
+      { value: "global", label: translate("跟随全局") },
+      { value: "original", label: translate("恢复原序") },
+    ] as const,
+);
 const panel = ref<
   "upload" | "save" | "remove" | "dissolve" | "reload" | "leave"
 >();
@@ -127,7 +131,7 @@ const summary = computed(() =>
     draft.title,
     draft.creator,
     draft.issue ? issueLabel(draft.issue) : "",
-    items.value.length + translate(" 项"),
+    translate("{count} 项", { count: items.value.length }),
   ]
     .filter(Boolean)
     .join(" · "),
@@ -327,7 +331,10 @@ watch(panel, async (next) => {
       </div>
     </header>
     <div v-if="cause" class="problem row">
-      <p role="alert" class="error">{{ cause }}</p>
+      <p role="alert" class="error">
+        {{ partial ? $t("部分更改已保存，剩余更改仍在本页。") + " " : ""
+        }}{{ $t(cause) }}
+      </p>
       <Button :disabled="busy" @click="dirty ? (panel = 'reload') : reload()"
         ><RefreshCw />{{ $t("重新加载") }}</Button
       >
@@ -430,7 +437,7 @@ watch(panel, async (next) => {
                 />{{ $t("全选") }}</label
               >
               <button v-if="count" class="inline selected" @click="clear">
-                {{ $t("已选") }} {{ count }} {{ $t("项") }}<X />
+                {{ $t("已选 {count} 项", { count }) }}<X />
               </button>
               <small v-else class="instructions">{{
                 $t("单击预览，拖动排序，按住 Shift 连选")
@@ -483,7 +490,7 @@ watch(panel, async (next) => {
             <span
               >{{
                 removed
-                  ? $t("待移出 ") + removed + $t(" 项")
+                  ? $t("待移出 {count} 项", { count: removed })
                   : $t("有未保存的更改")
               }}{{
                 draft.mode !== "manual" && draft.mode !== detail.orderMode
@@ -560,13 +567,13 @@ watch(panel, async (next) => {
     >
       <div class="stack">
         <p v-if="panel === 'remove'">
-          {{ $t("将") }}
-          {{ count }}
           {{
             $t(
-              "项作品从本集移出，保存后生效。作品仍在「全部媒体」中，其他作品集不受影响。",
+              "保存后将从本集移出 {count} 项作品。作品仍在「全部媒体」中，其他作品集不受影响。",
+              { count },
             )
-          }}<template v-if="draft.cover && selected.has(draft.cover)">{{
+          }}
+          <template v-if="draft.cover && selected.has(draft.cover)">{{
             $t("当前手选封面将恢复为自动选择。")
           }}</template>
         </p>

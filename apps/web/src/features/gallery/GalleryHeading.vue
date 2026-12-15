@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { issueLabel } from "../../shared/format";
 import { Layers, LayoutGrid, UserRound } from "@yochacha/ui";
 import { type Card } from "@yochacha/api-client";
 defineProps<{ album?: Card; reading: boolean }>();
@@ -16,10 +17,8 @@ const emit = defineEmits<{ switch: [] }>();
             :to="'/creators/' + album.creatorId"
             ><UserRound />{{ album.author }}</RouterLink
           >
-          <span v-if="album.issue"
-            >{{ $t("第") }} {{ album.issue }} {{ $t("期") }}</span
-          >
-          <span>{{ album.count }} {{ $t("项作品") }}</span>
+          <span v-if="album.issue">{{ issueLabel(album.issue) }}</span>
+          <span>{{ $t("{count} 项作品", { count: album.count }) }}</span>
           <span v-if="album.grant">{{ $t("只读") }}</span>
         </div>
       </div>

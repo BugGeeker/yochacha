@@ -34,7 +34,7 @@ test("初始化语言、站点回退、跨设备账号偏好和管理权限", as
     ).toHaveCount(1);
     for (const [value, title] of [
       ["ko-KR", "개인 갤러리 만들기"],
-      ["zh-TW", "創建私人畫廊"],
+      ["zh-TW", "建立私人藝廊"],
       ["zh-CN", "创建私人画廊"],
       ["ja-JP", "プライベートギャラリーを作成"],
     ]) {
@@ -245,7 +245,7 @@ test("移动端个人菜单控件等高，五种语言的设置导航保持单�
     reducedMotion: "reduce",
   });
   try {
-    await a("setup", { ...login, encrypted: false });
+    await a("setup", { ...login, encrypted: false, locale: "zh-TW" });
     await page.request.post(s.base + "/api/sessions", {
       headers: { "x-yochacha": "1" },
       data: login,

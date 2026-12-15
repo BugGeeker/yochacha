@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { issueLabel } from "../../shared/format";
 import { useRetainedImages } from "../media/useRetainedImages";
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from "vue";
 import { type Card } from "@yochacha/api-client";
@@ -176,9 +177,7 @@ watch(
           :to="'/creators/' + c.creatorId"
           >{{ c.author }}</RouterLink
         >
-        <span v-if="c.issue" class="issue"
-          >{{ $t("第") }} {{ c.issue }} {{ $t("期") }}</span
-        >
+        <span v-if="c.issue" class="issue">{{ issueLabel(c.issue) }}</span>
       </div>
     </article>
   </div>

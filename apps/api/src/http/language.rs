@@ -53,22 +53,25 @@ pub(super) fn choose(account: Option<&str>, headers: &HeaderMap) -> &'static str
     best.1
 }
 
-pub(crate) fn message(key: &str) -> &str {
-    let locale = LANGUAGE.try_with(|v| *v).unwrap_or("en-US");
-    let index = match locale {
-        "zh-CN" => return key,
+pub(crate) fn translated(key: &str) -> Option<&str> {
+    let values = MESSAGES.get(key)?;
+    let index = match LANGUAGE.try_with(|v| *v).unwrap_or("en-US") {
+        "zh-CN" => return Some(key),
         "zh-TW" => 0,
         "ja-JP" => 2,
         "ko-KR" => 3,
         _ => 1,
     };
-    if let Some(values) = MESSAGES.get(key) {
-        return &values[index];
-    }
-    if key.is_ascii() {
-        return key;
-    }
-    "Request failed"
+    let text = values[index].as_str();
+    (!text.trim().is_empty()).then_some(text)
+}
+
+pub(crate) fn message(key: &str) -> &str {
+    translated(key).unwrap_or_else(|| translated("请求未完成").expect("missing error fallback"))
+}
+
+pub(crate) fn notice(key: &str) -> &str {
+    translated(key).unwrap_or_else(|| translated("处理提示").expect("missing notice fallback"))
 }
 
 #[cfg(test)]
@@ -85,5 +88,27 @@ mod tests {
         assert_eq!(choose(None, &h), "zh-TW");
         assert_eq!(choose(Some("ko-KR"), &h), "ko-KR");
         assert_eq!(message("请重新登录"), MESSAGES["请重新登录"][1]);
+    }
+
+    #[tokio::test]
+    async fn historical_messages_follow_the_reader() {
+        for locale in ["zh-CN", "zh-TW", "en-US", "ja-JP", "ko-KR"] {
+            LANGUAGE
+                .scope(locale, async {
+                    for key in [
+                        "服务中断，请重试",
+                        "后台任务中断",
+                        "主文件校验未通过，保留全部文件",
+                        "无法安全转换 AVIF，已保留原文件",
+                    ] {
+                        assert_eq!(notice(key), translated(key).unwrap());
+                        assert_eq!(message(key) == key, locale == "zh-CN");
+                    }
+                    assert_eq!(message("旧版未知错误"), translated("请求未完成").unwrap());
+                    assert_eq!(notice("legacy"), translated("处理提示").unwrap());
+                    assert_eq!(translated("旧版未知错误"), None);
+                })
+                .await;
+        }
     }
 }

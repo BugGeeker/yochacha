@@ -45,6 +45,29 @@ try {
       assert.deepEqual(await missing(hint), [language, expected]),
     ),
   );
+  for (const [locale, message] of [
+    ["zh-CN", "请求参数无效"],
+    ["zh-TW", "請求參數無效"],
+    ["en-US", "Invalid request parameters."],
+    ["ja-JP", "リクエストのパラメーターが無効です。"],
+    ["ko-KR", "요청 매개변수가 올바르지 않습니다."],
+  ]) {
+    const rejected = await fetch(s.base + "/api/setup", {
+      method: "POST",
+      headers: {
+        "x-yochacha": "1",
+        "content-type": "application/json",
+        "accept-language": locale,
+      },
+      body: "{",
+    });
+    assert.equal(rejected.status, 400);
+    assert.equal(rejected.headers.get("content-language"), locale);
+    const error = await rejected.json();
+    assert.equal(error.code, "invalid");
+    assert.equal(error.message, message);
+    assert.ok(error.requestId);
+  }
   const params = { ...owner, encrypted: true };
   const race = await Promise.all(
     [0, 1].map(() =>

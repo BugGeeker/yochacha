@@ -200,7 +200,8 @@ async fn snapshot(
     let name = if selection.all {
         format!("{title}.zip")
     } else {
-        let suffix = crate::http::language::message("已选{count}项")
+        let suffix = crate::http::language::translated("已选{count}项")
+            .unwrap_or("{count}")
             .replace("{count}", &files.len().to_string());
         format!("{title}-{suffix}.zip")
     };

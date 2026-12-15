@@ -6,7 +6,7 @@ import {
   finishUpload,
 } from "@yochacha/api-client";
 import { translate } from "../../locale";
-import { bytes } from "../../shared/format";
+import { bytes, remaining } from "../../shared/format";
 const chunk = 4 * 1024 * 1024;
 async function digest(data: ArrayBuffer) {
   const hash = await crypto.subtle.digest("SHA-256", data);
@@ -61,13 +61,7 @@ export function useBackupUpload(
           bytes(done) +
           " / " +
           bytes(file.size) +
-          (speed
-            ? " · " +
-              bytes(speed) +
-              translate("/秒 · 约 ") +
-              Math.ceil((file.size - done) / speed) +
-              translate(" 秒")
-            : "");
+          (speed ? " · " + remaining(speed, file.size - done) : "");
         await uploadChunk(
           { id: t.id, idx: i, body: part, sha256: hash, setupToken },
           signal,

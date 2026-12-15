@@ -63,6 +63,8 @@ async fn respond(
         return denied().into_response();
     }
     let path = req.uri().path();
+    let api = path.starts_with("/api/");
+
     let worker = path == "/media-worker.js";
     let icon = matches!(
         path,
@@ -71,6 +73,26 @@ async fn respond(
     let bundle = fingerprinted(path);
     let page = !path.starts_with("/assets/") && !path.starts_with("/api/") && !worker && !icon;
     let mut r = next.run(req).await;
+    // Axum extractor rejections otherwise expose English diagnostics, sometimes
+    // including the submitted value. Preserve the status and protocol headers.
+    if api
+        && r.status().is_client_error()
+        && r.headers()
+            .get(header::CONTENT_TYPE)
+            .is_some_and(|v| v.as_bytes().starts_with(b"text/plain"))
+    {
+        let status = r.status();
+        let key = match status {
+            axum::http::StatusCode::PAYLOAD_TOO_LARGE => "请求内容过大",
+            axum::http::StatusCode::UNSUPPORTED_MEDIA_TYPE => "不支持的请求格式",
+            _ => "请求参数无效",
+        };
+        let mut localized = super::error::Error(status, key).into_response();
+        if let Some(allow) = r.headers().get(header::ALLOW) {
+            localized.headers_mut().insert(header::ALLOW, allow.clone());
+        }
+        r = localized;
+    }
     let mime = r
         .headers()
         .get(header::CONTENT_TYPE)

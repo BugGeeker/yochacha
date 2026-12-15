@@ -19,8 +19,9 @@
     "test:restore": "docker compose config --quiet && docker compose -p yochacha-check build && node tests/e2e/integration/space.mjs && node tests/e2e/integration/restore.mjs",
     "api:generate": "node packages/api-client/scripts/generate.mjs",
     "api:check": "node packages/api-client/scripts/generate.mjs --check",
+    "check:i18n": "node scripts/check-i18n.mjs",
     "check:boundaries": "node scripts/check-boundaries.mjs",
-    "check": "cargo fmt --all -- --check && pnpm api:check && pnpm check:boundaries && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
+    "check": "cargo fmt --all -- --check && pnpm api:check && pnpm check:boundaries && pnpm check:i18n && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },
   "devDependencies": {
     "turbo": "^2.7.0",

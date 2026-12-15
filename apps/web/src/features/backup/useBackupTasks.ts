@@ -3,9 +3,9 @@ import {
   downloadBackupUrl,
   type Backups,
 } from "@yochacha/api-client";
-import { onUnmounted, ref } from "vue";
-import { translate } from "../../locale";
-import { bytes, message } from "../../shared/format";
+import { onUnmounted, ref, watch } from "vue";
+import { locale } from "../../locale";
+import { remaining, message } from "../../shared/format";
 export function useBackupTasks(token: () => string | undefined) {
   const ctrl = new AbortController();
   const listing = ref<Backups>({ items: [], archives: [], libraries: [] }),
@@ -19,8 +19,10 @@ export function useBackupTasks(token: () => string | undefined) {
   async function refresh() {
     if (checking || token() === "") return;
     checking = true;
+    const language = locale.value;
     try {
       const result = await listBackups({ setupToken: token() }, ctrl.signal);
+      if (language !== locale.value) return;
       const next = new Map<
         string,
         { done: number; phase: string; time: number }
@@ -34,11 +36,7 @@ export function useBackupTasks(token: () => string | undefined) {
           t.done > last.done
         ) {
           const speed = ((t.done - last.done) * 1000) / (time - last.time);
-          rates.value[t.id] =
-            bytes(speed) +
-            translate("/秒 · 约 ") +
-            Math.ceil((t.total - t.done) / speed) +
-            translate(" 秒");
+          rates.value[t.id] = remaining(speed, t.total - t.done);
         }
         next.set(t.id, { done: t.done, phase: t.phase, time });
       }
@@ -49,9 +47,15 @@ export function useBackupTasks(token: () => string | undefined) {
       warning.value = message(e);
     } finally {
       checking = false;
+      if (!ctrl.signal.aborted && language !== locale.value) void refresh();
     }
   }
   void refresh();
+  watch(locale, () => {
+    rates.value = {};
+    listing.value.items = [];
+    void refresh();
+  });
   const interval = setInterval(() => {
     if (
       !document.hidden &&

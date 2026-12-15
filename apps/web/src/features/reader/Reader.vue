@@ -87,7 +87,9 @@ const { idle, remember } = useRetainedImages(
       v-if="album?.creatorId"
       :to="'/creators/' + album.creatorId"
       class="truncate"
-      >{{ $t("查看") }} {{ album.author }} {{ $t("的全部作品") }}</RouterLink
+      >{{
+        $t("查看 {name} 的全部作品", { name: album.author ?? "" })
+      }}</RouterLink
     >
     <button class="inline" @click="emit('top')">
       <ArrowUp />{{ $t("回到顶部") }}

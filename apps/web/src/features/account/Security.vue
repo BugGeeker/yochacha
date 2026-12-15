@@ -137,12 +137,13 @@ function save() {
             required
             v-model="newName"
           />
-          <small
-            >{{ $t("改名后，请用新用户名登录")
-            }}{{ encrypted ? $t("或恢复访问") : "" }}{{ $t("。密码")
-            }}{{ encrypted ? $t("、恢复密钥") : ""
-            }}{{ $t("和已有共享保持不变。") }}</small
-          >
+          <small>{{
+            encrypted
+              ? $t(
+                  "改名后，请用新用户名登录或恢复访问。密码、恢复密钥和已有共享保持不变。",
+                )
+              : $t("改名后，请用新用户名登录。密码和已有共享保持不变。")
+          }}</small>
         </template>
         <TextField
           :label="$t('当前密码')"

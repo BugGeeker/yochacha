@@ -13,8 +13,9 @@ defineProps<{ matches: Creator[] }>();
     >
       <span class="avatar" aria-hidden="true">{{ Array.from(p.name)[0] }}</span>
       <span class="truncate">{{ p.name }}</span>
-      <small>{{ p.count }} {{ $t("期") }}</small
-      ><ChevronRight />
+      <small>{{
+        $t("{count} 个作品集", { count: p.count })
+      }}</small><ChevronRight />
     </RouterLink>
   </div>
 </template>

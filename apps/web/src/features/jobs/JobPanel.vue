@@ -173,8 +173,8 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
         <template v-if="tab === '待补传'">
           <div v-if="open" :key="open.id" class="stack">
             <strong
-              >{{ $t("未提交的导入 ·") }} {{ open.count }}
-              {{ $t("项") }}</strong
+              >{{ $t("未提交的导入 ·") }}
+              {{ $t("{count} 项", { count: open.count }) }}</strong
             >
             <small v-if="open.processing.image || open.processing.video">{{
               processingSummary(open.processing)
@@ -185,8 +185,11 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
               :aria-label="$t('待补传')"
             />
             <p v-if="open.recipients" class="notice">
-              {{ $t("已共享给") }} {{ open.recipients }}
-              {{ $t("人。接收者也可下载自动保留的原文件。") }}
+              {{
+                $t("已共享给 {count} 人。接收者也可下载自动保留的原文件。", {
+                  count: open.recipients,
+                })
+              }}
             </p>
             <div class="commands">
               <Button
@@ -248,8 +251,8 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
             >
               <strong>{{ $t("文件校验与预览") }}</strong>
               <small v-if="data.covers.pending"
-                >{{ $t("评估中 · 剩余 ") }}{{ data.covers.pending }}
-                {{ $t("项") }}</small
+                >{{ $t("评估中 · 剩余 ")
+                }}{{ $t("{count} 项", { count: data.covers.pending }) }}</small
               >
               <div v-if="data.covers.failed" class="row">
                 <small class="notice"
@@ -329,7 +332,7 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
             <small v-if="j.mime">{{
               j.mime.split("/")[1]?.toUpperCase()
             }}</small>
-            <p v-if="j.notice" class="notice">{{ $t(j.notice) }}</p>
+            <p v-if="j.notice" class="notice">{{ j.notice }}</p>
             <template v-if="['running', 'pending'].includes(j.state)">
               <small
                 >{{ $t("授权至") }}
@@ -341,7 +344,7 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
                 >{{ $t("暂停处理") }}</Button
               >
             </template>
-            <p v-if="j.error">{{ $t(j.error) }}</p>
+            <p v-if="j.error">{{ j.error }}</p>
             <Button
               v-if="j.state === 'failed' && !needsAuthorization(j)"
               :disabled="busy"
@@ -393,10 +396,11 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
           >{{ $t("下一页") }}<ChevronRight
         /></Button>
       </footer>
-      <small v-else-if="tab === '当前任务'" class="task-help"
-        >{{ $t("授权有效期") }} {{ status.hours }}
-        {{ $t("小时，锁库将暂停处理。") }}</small
-      >
+      <small v-else-if="tab === '当前任务'" class="task-help">{{
+        $t("授权有效期为 {count} 小时，锁库将暂停处理。", {
+          count: status.hours ?? 0,
+        })
+      }}</small>
     </section>
   </Modal>
 </template>

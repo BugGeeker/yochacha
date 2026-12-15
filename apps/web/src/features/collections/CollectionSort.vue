@@ -182,9 +182,9 @@ function click(event: MouseEvent, c: Card, i: number) {
       <img v-if="full" class="full" :src="full" alt="" @error="full = ''" />
     </div>
     <span class="truncate">{{ dragged.title }}</span>
-    <small v-if="selected.has(dragged.id) && selected.size > 1"
-      >{{ $t("移动") }} {{ selected.size }} {{ $t("项") }}</small
-    >
+    <small v-if="selected.has(dragged.id) && selected.size > 1">{{
+      $t("移动 {count} 项", { count: selected.size })
+    }}</small>
   </aside>
 </template>
 <style scoped>

@@ -40,7 +40,8 @@ pub(super) async fn prepare(
     Json(req): Json<ResetRequest>,
 ) -> Reply<Id> {
     u.admin()?;
-    if req.phrase != crate::http::language::message("永久清空全部数据") {
+    // A generic fallback must never become a valid confirmation phrase.
+    if Some(req.phrase.as_str()) != crate::http::language::translated("永久清空全部数据") {
         return Err(bad("确认文字不匹配"));
     }
     if verify(&app, &h, req.password).await? != u.id {

@@ -14,18 +14,22 @@ const date = (time: number) =>
   <div class="stack restore-check">
     <h3>{{ $t("核对快照 ·") }} {{ date(plan.manifest.created) }}</h3>
     <p>
-      {{ plan.manifest.users }} {{ $t("个账号 ·") }}
-      {{ plan.manifest.collections }} {{ $t("个作品集 ·") }}
-      {{ plan.manifest.assets }} {{ $t("件媒体 ·") }}
-      {{ bytes(plan.manifest.db + plan.manifest.media) }}
+      {{
+        $t("账号 {users} · 作品集 {collections} · 媒体 {assets}", {
+          users: plan.manifest.users,
+          collections: plan.manifest.collections,
+          assets: plan.manifest.assets,
+        })
+      }}
+      · {{ bytes(plan.manifest.db + plan.manifest.media) }}
     </p>
     <p v-if="plan.shortfall" class="error">
-      {{ $t("还需要") }} {{ bytes(plan.shortfall) }} {{ $t("可用空间") }}
+      {{ $t("还需要 {size} 可用空间", { size: bytes(plan.shortfall) }) }}
     </p>
     <small
       >{{ $t("恢复期间画廊暂停服务。账号密码和共享权限将回到快照时的状态。")
       }}{{
-        setup ? "" : $t("现有数据保留在旧库，后续变更不会自动合并。")
+        setup ? "" : $t(" 现有数据保留在旧库，后续变更不会自动合并。")
       }}</small
     >
     <TextField :label="$t('快照中的管理员用户名')" v-model="admin" required />

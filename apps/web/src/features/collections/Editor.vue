@@ -81,7 +81,7 @@ function save() {
               {{ collectionLabel(a)
               }}{{
                 a.recipients
-                  ? $t(" · 将同步给 ") + a.recipients + $t(" 人")
+                  ? $t(" · 将同步给 {count} 人", { count: a.recipients })
                   : ""
               }}
             </option>

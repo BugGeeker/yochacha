@@ -28,6 +28,26 @@ export function url(
   return params.size ? path + "?" + params : path;
 }
 
+function requestFailure(headers: Record<string, string> | undefined) {
+  const tag = (
+    new Headers(headers).get("accept-language") ??
+    (typeof document === "undefined" ? "" : document.documentElement.lang)
+  )
+    .split(/[,;]/, 1)[0]!
+    .trim()
+    .toLowerCase();
+  switch (tag.split("-")[0]) {
+    case "zh":
+      return /-(tw|hant|hk|mo)\b/.test(tag) ? "請求未完成" : "请求未完成";
+    case "ko":
+      return "요청을 완료하지 못했습니다.";
+    case "ja":
+      return "リクエストが完了しませんでした。";
+    default:
+      return "The request could not be completed.";
+  }
+}
+
 export async function request<T>(
   method: string,
   path: string,
@@ -70,7 +90,7 @@ export async function request<T>(
     };
     throw new ApiError(
       response.status,
-      field("message") ?? "请求未完成，请检查输入或稍后重试",
+      field("message")?.trim() || requestFailure(headers),
       field("code"),
       field("requestId"),
     );
