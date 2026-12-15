@@ -10,8 +10,23 @@ running() {
         [[ "$pid" =~ ^[1-9][0-9]+$ ]] &&
         [[ "/proc/$pid/exe" -ef "$app/yochacha" ]]
 }
+lan_address() {
+    local iface
+    iface=$(ip -4 route show default | awk '{for(i=1;i<NF;i++) if ($i=="dev") {print $(i+1);exit}}')
+    ip -o -4 addr show scope global | awk -v preferred="$iface" '
+        $2 !~ /^(docker[0-9]+|br-[0-9a-f]+|veth.*|tun[0-9]+|tailscale[0-9]+)$/ {
+            split($4, addr, "/")
+            if (addr[1] !~ /^(10[.]|192[.]168[.]|172[.](1[6-9]|2[0-9]|3[01])[.])/) next
+            if ($2 == preferred) {preferred_found=1; print addr[1]; exit}
+            if (!fallback) fallback=addr[1]
+        }
+        END {if (!preferred_found && fallback) print fallback}
+    '
+}
 healthy() {
-    curl --noproxy '*' --fail --silent --max-time 2 http://127.0.0.1:4380/api/health >/dev/null
+    local address
+    read -r address < "$var/lan-address" || return 1
+    curl --noproxy '*' --fail --silent --max-time 2 "http://$address:4380/api/health" >/dev/null
 }
 stop_service() {
     if running; then
@@ -37,8 +52,19 @@ if [[ "$1" == stop ]]; then
 fi
 if running; then healthy; exit; fi
 export YOCHACHA_DATA="$var/data"
-export YOCHACHA_BIND=127.0.0.1:4380
-export YOCHACHA_SECURE=1
+if (( EUID == 0 )) || [[ $(id -un) != yochacha ]]; then
+    echo "Start Yochacha as its package user." >&2
+    exit 1
+fi
+export PATH="$PATH:/usr/sbin:/sbin"
+address=$(lan_address)
+if [[ -z "$address" ]]; then
+    echo "No private IPv4 address available for Yochacha." >&2
+    exit 1
+fi
+echo "$address" > "$var/lan-address"
+export YOCHACHA_BIND="$address:4380"
+export YOCHACHA_SECURE=0
 export YOCHACHA_LOCAL_SETUP=1
 mkdir -p "$YOCHACHA_DATA"
 cd "$app"

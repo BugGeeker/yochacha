@@ -55,7 +55,17 @@ def verify(package, fingerprint, version, platform):
     require(not sums, "Unsigned files")
     require(b"docker" not in (files["config/resource"] + files["manifest"]).lower(),
             "Unexpected Docker dependency")
+    privilege = json.loads(files["config/privilege"])
+    require(privilege == {"defaults": {"run-as": "package"}, "username": "yochacha",
+                          "groupname": "yochacha"}, "Unexpected service privileges")
     with tarfile.open(fileobj=io.BytesIO(files["app.tgz"]), mode="r:gz") as app:
+        icon = json.load(app.extractfile("ui/config"))[".url"]["yochacha.main"]
+        require(icon["type"] == "url" and icon["protocol"] == "http" and icon["port"] == "4380"
+                and icon["url"] == "/" and icon["noDisplay"] is False and icon["allUsers"] is True,
+                "Missing desktop launcher")
+        for size, source in [(64, "ICON.PNG"), (256, "ICON_256.PNG")]:
+            path = "ui/" + icon["icon"].format(size)
+            require(app.extractfile(path).read() == files[source], "Incorrect desktop icon")
         require(all("docker" not in PurePosixPath(name).parts for name in app.getnames()),
                 "Unexpected Docker payload")
         require(app.getmember("web/index.html").size and app.getmember("start.sh").mode & 0o111,
@@ -68,7 +78,9 @@ def verify(package, fingerprint, version, platform):
                     int.from_bytes(header[18:20], "little") == (62 if platform == "x86" else 183),
                     "Wrong ELF architecture for " + name)
     lines = files["manifest"].decode().splitlines()
-    for key, value in [("appname", "yochacha"), ("version", version), ("platform", platform)]:
+    for key, value in [("appname", "yochacha"), ("version", version), ("platform", platform),
+                       ("desktop_uidir", "ui"), ("desktop_applaunchname", "yochacha.main"),
+                       ("service_port", "4380")]:
         require([line.split("=", 1)[1].strip() for line in lines
                  if line.partition("=")[0].strip() == key] == [value], "Wrong " + key)
 

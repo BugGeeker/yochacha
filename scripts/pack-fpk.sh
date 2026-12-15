@@ -20,6 +20,11 @@ for arch in amd64 arm64; do
   root="$tmp/$arch"
   cp -R deploy/fpk "$root"
   mkdir -p "$root/wizard" "$root/app"
+  mkdir -p "$root/app/ui/images"
+  cp "$root/ICON.PNG" "$root/app/ui/images/icon_64.png"
+  cp "$root/ICON_256.PNG" "$root/app/ui/images/icon_256.png"
+  chmod 755 "$root/app" "$root/app/ui" "$root/app/ui/images"
+  chmod 644 "$root/app/ui/config" "$root/app/ui/images/"*.png
   sed "s/VERSION/$version/g;s/PLATFORM/$platform/g" deploy/fpk/manifest > "$root/manifest"
   name="yochacha-$version-linux-$arch"
   tar -xzf "$out/$name.tar.gz" -C "$tmp"

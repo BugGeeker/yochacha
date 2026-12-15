@@ -15,7 +15,7 @@
 
 ### Docker Hub 镜像
 
-主服务与可选的[独立回源](cdn/README.md)共用 `kcilnk/yochacha`，提供 amd64 与 arm64。推荐固定数字版本，例如 `docker pull kcilnk/yochacha:0.1.1`。需要跟随最新正式版时使用 `latest`。
+主服务与可选的[独立回源](cdn/README.md)共用 `kcilnk/yochacha`，提供 amd64 与 arm64。推荐固定数字版本，例如 `docker pull kcilnk/yochacha:0.1.2`。需要跟随最新正式版时使用 `latest`。
 
 v0.1.0 的原始附件仍指向 GHCR。已有 Compose 用户可以将镜像前缀 `ghcr.io/kci-lnk/` 改为 `kcilnk/`，保留项目名、挂载、端口和环境变量，再执行 `docker compose pull` 与 `docker compose up -d --wait`。同一版本在两个仓库的镜像摘要一致。
 
@@ -48,7 +48,11 @@ docker compose exec gallery cat /data/setup-token
 
 ### 飞牛 fnOS
 
-在应用中心手动安装与 CPU 匹配的签名 FPK。应用以专用用户运行，内置 FFmpeg 和 FFprobe，无需 Docker 或联网拉取镜像。设置 HTTPS 反向代理至 NAS 本机 `127.0.0.1:4380`，在 NAS 可信终端用 `cat /var/apps/yochacha/var/data/setup-token` 读取初始令牌。升级前备份应用数据目录 `/var/apps/yochacha/var/data`。
+在应用中心手动安装与 CPU 匹配的签名 FPK。应用以专用用户运行，内置 FFmpeg 和 FFprobe，无需 Docker 或联网拉取镜像。安装后点击飞牛桌面上的 **Yochacha 私匣**，浏览器将打开 `http://NAS局域网地址:4380/`。在 NAS 可信终端用 `cat /var/apps/yochacha/var/data/setup-token` 读取初始令牌。升级前备份应用数据目录 `/var/apps/yochacha/var/data`。
+
+**从 v0.1.1 升级** 服务改为监听 NAS 的私有 IPv4 地址，优先选择默认路由网卡。用 `cat /var/apps/yochacha/var/lan-address` 查看启动时选中的地址。已有反向代理请将上游从回环地址改成该地址的 4380 端口。多网卡设备请使用选中的地址访问，地址变更后重启应用。找不到私有地址时应用会停止启动。
+
+仅在可信局域网使用 HTTP。直连模式下 Cookie 不带 Secure，切勿将 4380 映射到公网。需要加密传输、CDN 或浏览器备份完整性校验时，请使用 HTTPS 反向代理并限制对上游端口的访问。
 
 **从 v0.1.0 Docker 型 FPK 迁移** 请先导出完整加密备份并妥善保管恢复密钥，停止旧应用并卸载，保留原数据卷 `yochacha-fnos-library`。安装原生版后恢复备份并验证图库。原生版不会自动接管旧卷，切勿直接覆盖升级。
 
