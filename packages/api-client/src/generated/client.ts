@@ -1,6 +1,7 @@
 // 自动生成。请修改 Rust 接口并执行 pnpm api:generate。
 import type { components } from "./schema";
 export type Account = components["schemas"]["Account"];
+export type Activity = components["schemas"]["Activity"];
 export type ArchiveFile = components["schemas"]["ArchiveFile"];
 export type Backups = components["schemas"]["Backups"];
 export type Batch = components["schemas"]["Batch"];
@@ -48,6 +49,7 @@ export type OrderMode = components["schemas"]["OrderMode"];
 export type Page = components["schemas"]["Page"];
 export type Password = components["schemas"]["Password"];
 export type PendingBatch = components["schemas"]["PendingBatch"];
+export type Performance = components["schemas"]["Performance"];
 export type Preview = components["schemas"]["Preview"];
 export type PreviewRequest = components["schemas"]["PreviewRequest"];
 export type Processing = components["schemas"]["Processing"];

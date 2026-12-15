@@ -6,7 +6,7 @@ pub use iso::{iso_media, simple_avif};
 mod picture;
 mod tools;
 pub use ffmpeg::{Info, Source};
-pub use picture::{Output, Picture, picture, thumbnail};
+pub use picture::{Output, Picture, image_pixels, picture, thumbnail};
 use std::io::Error;
 pub use tools::missing_tools;
 pub type Result<T> = std::result::Result<T, Failure>;

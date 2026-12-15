@@ -1,4 +1,4 @@
-import { published } from "../support/api.mjs";
+import { publishedBatch } from "../support/api.mjs";
 // 用互不重复的真实对象路径测量首屏与滚动加载。此页面只放测试用的图片列表。
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
@@ -14,7 +14,7 @@ export async function seedGallery(a, image) {
   for (const id of batch.items)
     await a("imports/" + batch.id + "/items/" + id, image, "PUT");
   await a("imports/" + batch.id + "/commit", {});
-  await published(a, batch.items.at(-1));
+  await publishedBatch(a, batch);
   return Promise.all(
     batch.items.map(async (id) => {
       const version = (await a("assets/" + id + "/playback")).items.find(

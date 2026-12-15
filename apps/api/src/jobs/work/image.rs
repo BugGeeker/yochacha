@@ -34,9 +34,11 @@ impl Task<'_> {
         &self,
         mime: &str,
         settings: crate::imports::settings::ImageSettings,
+        pixels: Option<u64>,
     ) -> Result<super::Outcome> {
         use crate::imports::settings::ImageFormat;
         use yo_media::Output;
+        let memory;
         let avif = mime == "image/avif";
         let mut output = match settings.format {
             ImageFormat::Original => Output::Original,
@@ -60,6 +62,16 @@ impl Task<'_> {
             if info.codec != "av1" || info.audio != 0 {
                 return Err(Failure::Probe.into());
             }
+            let area = info
+                .width
+                .checked_mul(info.height)
+                .and_then(|n| u64::try_from(n).ok());
+            memory = self
+                .app
+                .resources
+                .reserve(area, self.orig.size, false)
+                .await;
+            self.g.check()?;
             source_size = Some((info.width, info.height));
             let convert = output != Output::Original
                 || quality.is_some()
@@ -88,10 +100,20 @@ impl Task<'_> {
                 src.still().await?
             }
         } else {
+            memory = self
+                .app
+                .resources
+                .reserve(pixels, self.orig.size, false)
+                .await;
+            self.g.check()?;
             self.image_bytes().await?
         };
         self.progress(15).await?;
+        // Cancellation cannot stop a running blocking codec. Keep the reservation
+        // until both the codec and the async publication path have returned.
+        let encoding = memory.clone();
         let out = tokio::task::spawn_blocking(move || {
+            let _permit = encoding;
             yo_media::picture(data, output, width, quality, avif)
         })
         .await??;
@@ -112,8 +134,11 @@ impl Task<'_> {
                     self.meta(w, h, 0.).await?
                 } else {
                     let bytes = self.image_bytes().await?;
-                    let (w, h, _) =
-                        tokio::task::spawn_blocking(move || yo_media::thumbnail(&bytes)).await??;
+                    let (w, h, _) = tokio::task::spawn_blocking(move || {
+                        let _permit = memory;
+                        yo_media::thumbnail(&bytes)
+                    })
+                    .await??;
                     self.meta(w, h, 0.).await?;
                 }
                 Ok(super::Outcome::source(Some(

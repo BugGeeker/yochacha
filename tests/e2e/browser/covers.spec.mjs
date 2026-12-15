@@ -1,4 +1,4 @@
-import { published } from "../support/api.mjs";
+import { publishedBatch } from "../support/api.mjs";
 import { test, expect } from "@playwright/test";
 import { server, client, password, fixture } from "../support/api.mjs";
 test.use({ hasTouch: true });
@@ -50,7 +50,7 @@ test("封面选择与移动端回顶、刷新和历史位置", async ({ page }) 
     for (const id of batch.items)
       await a("imports/" + batch.id + "/items/" + id, image, "PUT");
     await a("imports/" + batch.id + "/commit", {});
-    await published(a, batch.items.at(-1));
+    await publishedBatch(a, batch);
     const p = "collections/" + (await a("collections")).items[0].id;
     await page.goto(s.base);
     await page.getByLabel("用户名", { exact: true }).fill(login.username);

@@ -7,6 +7,16 @@ use sha2::{Digest, Sha256};
 use sqlx::Row;
 
 pub(super) async fn verify(app: &App, g: &Grant, a: &str, obj: &Object) -> Result<Vec<u8>> {
+    Ok(inspect(app, g, a, obj, false).await?.0)
+}
+pub(super) async fn inspect(
+    app: &App,
+    g: &Grant,
+    a: &str,
+    obj: &Object,
+    dimensions: bool,
+) -> Result<(Vec<u8>, Option<u64>)> {
+    let mut pixels = None;
     let expected = sqlx::query_scalar::<_, Vec<u8>>("SELECT digest FROM integrity WHERE id=?")
         .bind(&obj.v)
         .fetch_optional(&app.db)
@@ -21,6 +31,9 @@ pub(super) async fn verify(app: &App, g: &Grant, a: &str, obj: &Object) -> Resul
         if part.is_empty() {
             return Err(Failure::Verify.into());
         }
+        if dimensions && pos == 0 {
+            pixels = yo_media::image_pixels(&part[..part.len().min(65536)]);
+        }
         pos += part.len() as u64;
         hash.update(part);
     }
@@ -28,7 +41,7 @@ pub(super) async fn verify(app: &App, g: &Grant, a: &str, obj: &Object) -> Resul
     if expected.as_ref().is_some_and(|d| d != &digest) {
         return Err(yo_storage::Error::Invalid.into());
     }
-    Ok(digest)
+    Ok((digest, pixels))
 }
 
 struct Checked {

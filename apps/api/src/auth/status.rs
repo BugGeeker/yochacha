@@ -47,6 +47,12 @@ pub(crate) struct Status {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     version: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    performance: Option<crate::jobs::Performance>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    workers: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parallelism: Option<usize>,
     processing: Option<Processing>,
     #[serde(skip_serializing_if = "Option::is_none")]
     cdn: Option<bool>,
@@ -120,7 +126,13 @@ pub(super) async fn status(State(app): State<App>, h: HeaderMap) -> Result<Json<
         Some(u) if u.step == Step::Ready => Some(Processing::profile(&app.db, &u.id).await?),
         _ => None,
     };
+    let admin = current
+        .as_ref()
+        .is_some_and(|u| u.admin && u.step == Step::Ready);
     Ok(Json(Status {
+        performance: admin.then(|| row.get("performance")),
+        workers: admin.then(|| row.get("workers")),
+        parallelism: admin.then(|| app.resources.cores),
         version: current.as_ref().map(|_| env!("CARGO_PKG_VERSION")),
         processing,
         locale,

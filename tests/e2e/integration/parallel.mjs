@@ -1,0 +1,108 @@
+import { server, client, fixture, password } from "../support/api.mjs";
+import assert from "node:assert/strict";
+import { setTimeout as sleep } from "node:timers/promises";
+import { DatabaseSync } from "node:sqlite";
+import { join } from "node:path";
+
+const s = await server(4586);
+const a = client(s.base);
+const login = { username: "owner", password: password() };
+const settings = (performance, workers, code = 200) =>
+  a(
+    "admin/settings",
+    { encrypted: true, hours: 24, performance, workers },
+    "PATCH",
+    code,
+  );
+const status = () => a("status");
+const jobs = async () => (await a("jobs?grouped=true")).activity;
+try {
+  await a("setup", { ...login, encrypted: true });
+  await a("sessions", login);
+  await a("vault/verify-recovery", await a("vault/setup", login));
+  const { performance, parallelism } = await status();
+  assert.equal(performance, "auto");
+  assert(parallelism >= 1 && parallelism <= 8);
+  await settings("custom", 0, 400);
+  await settings("custom", 9, 400);
+  await settings("custom", 2);
+  await settings("custom", undefined);
+  assert.equal((await status()).workers, 2);
+  const media = fixture();
+  const batch = await a("imports", {
+    request: password(),
+    items: Array.from({ length: 6 }, (_, i) => ({
+      kind: "image",
+      name: i + ".png",
+      group: "new:parallel",
+    })),
+    processing: { image: { format: "avif" } },
+  });
+  for (const id of batch.items)
+    await a("imports/" + batch.id + "/items/" + id, media, "PUT");
+  await a("imports/" + batch.id + "/commit", {});
+  const wait = async (check) => {
+    const end = Date.now() + 120000;
+    do {
+      const stats = await jobs();
+      if (check(stats)) return;
+      await sleep(40);
+    } while (Date.now() < end);
+    assert.fail(JSON.stringify(await a("jobs")));
+  };
+  await wait(({ running }) => running === Math.min(2, parallelism));
+  await a("vault/lock", {});
+  await a("sessions", login);
+  const after = (await a("jobs")).items;
+  assert(after.some((j) => j.state === "waiting"));
+  assert(after.every((j) => ["waiting", "done"].includes(j.state)));
+  await settings("eco");
+  await a("job-batches/" + batch.id + "/reauthorize", {});
+  await wait(({ running }) => {
+    assert(running <= 1);
+    return running === 1;
+  });
+  await settings("custom", 2);
+  await wait(({ running, queued }) => {
+    assert(running <= 2);
+    return !running && !queued;
+  });
+  const final = (await a("jobs")).items;
+  assert.equal(final.length, 6);
+  assert(
+    final.every((j) => j.state === "done" && j.mime === "image/avif"),
+    JSON.stringify(final),
+  );
+  const db = new DatabaseSync(join(s.data, "library.sqlite"), {
+    readOnly: true,
+  });
+  try {
+    assert.equal(
+      db
+        .prepare(
+          "SELECT count(*) n FROM variants WHERE purpose='main' AND verified=1",
+        )
+        .get().n,
+      6,
+    );
+    assert.equal(
+      db
+        .prepare(
+          "SELECT count(*) n FROM variants WHERE purpose NOT IN ('main','thumb')",
+        )
+        .get().n,
+      0,
+    );
+  } finally {
+    db.close();
+  }
+  await s.restart();
+  await a("sessions", login);
+  assert.equal((await status()).performance, "custom");
+  assert.equal((await status()).workers, 2);
+  console.log(
+    "PASS encrypted parallel processing, lock, reauthorization, live capacity and restart",
+  );
+} finally {
+  await s.close();
+}

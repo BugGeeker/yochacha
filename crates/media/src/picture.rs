@@ -134,6 +134,19 @@ fn decode(input: &[u8]) -> Result<Decoded> {
     })
 }
 
+/// A partial header is enough for common formats. Missing dimensions cause
+/// the scheduler to reserve its entire memory budget before decoding.
+pub fn image_pixels(header: &[u8]) -> Option<u64> {
+    let mut reader = ImageReader::new(Cursor::new(header))
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(16 << 20);
+    reader.limits(limits);
+    let (w, h) = reader.into_dimensions().ok()?;
+    Some(u64::from(w) * u64::from(h))
+}
+
 pub fn thumbnail(input: &[u8]) -> Result<(i64, i64, Vec<u8>)> {
     let img = decode(input)?.img;
     Ok((

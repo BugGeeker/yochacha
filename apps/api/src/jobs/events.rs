@@ -4,7 +4,17 @@ use axum::extract::State;
 use axum::response::IntoResponse;
 use serde_json::json;
 
-/// jobs 发送 [[未完成任务数,进度合计],封面版本]，locked 发送 locked，maintenance 发送 paused。
+// State changes such as pending -> running may leave both counts unchanged.
+// Reuse the per-owner revision to invalidate the client's cached snapshot.
+pub(super) fn changed(app: &App, owner: &str) {
+    *app.cover_events
+        .lock()
+        .unwrap()
+        .entry(owner.to_owned())
+        .or_default() += 1;
+}
+
+/// jobs 发送 [[未完成任务数,进度合计],任务与封面版本]，locked 发送 locked，maintenance 发送 paused。
 /// 后两者终止连接。网络中断时 EventSource 自动重连，下一次 jobs 为当前快照。
 #[utoipa::path(
     get,

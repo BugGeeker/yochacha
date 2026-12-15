@@ -103,3 +103,64 @@ test("大批次按需加载、历史筛选和移动端补传分页", async ({ pa
     await s.close();
   }
 });
+
+test("手机设置并发上限，任务概览只计算可执行项目", async ({ page }) => {
+  const s = await server(4587),
+    a = client(s.base);
+  const login = { username: "operator", password: password() };
+  try {
+    await a("setup", { ...login, encrypted: false });
+    await a("sessions", login);
+    await page.request.post(s.base + "/api/sessions", {
+      headers: { "x-yochacha": "1" },
+      data: login,
+    });
+    await page.setViewportSize({ width: 320, height: 680 });
+    await page.goto(s.base + "/settings");
+    const mode = page.getByLabel("转码性能", { exact: true });
+    await expect(mode).toHaveValue("auto");
+    await mode.selectOption("custom");
+    const cap = page.getByLabel("并发上限", { exact: true });
+    await cap.fill("3");
+    await page.getByRole("button", { name: "保存设置" }).click();
+    await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(cap).toHaveValue("3");
+    expect(
+      await page.evaluate(() => document.body.scrollWidth <= innerWidth),
+    ).toBe(true);
+    const batch = await a("imports", {
+      request: password(),
+      items: Array.from({ length: 6 }, (_, i) => ({
+        kind: "image",
+        name: i + ".png",
+      })),
+    });
+    const db = new DatabaseSync(join(s.data, "library.sqlite"));
+    try {
+      db.prepare(
+        "UPDATE imports SET state='committed',expires=0 WHERE id=?",
+      ).run(batch.id);
+      db.prepare(
+        "INSERT INTO jobs(asset,state,updated) SELECT id,CASE WHEN position<3 THEN 'done' WHEN position=3 THEN 'waiting' ELSE 'running' END,unixepoch()-30+position*5 FROM assets WHERE batch=?",
+      ).run(batch.id);
+    } finally {
+      db.close();
+    }
+    await page.goto(s.base);
+    await page.getByRole("button", { name: "打开导航" }).click();
+    await page.getByRole("button", { name: "处理任务", exact: true }).click();
+    const activity = page.locator(".task-activity");
+    await expect(activity).toContainText("2 处理中");
+    await expect(activity).toContainText("0 排队中");
+    await expect(activity).toContainText("项/分钟");
+    await expect(activity).toContainText("预计剩余");
+    expect(
+      await page
+        .getByRole("dialog")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+  } finally {
+    await s.close();
+  }
+});

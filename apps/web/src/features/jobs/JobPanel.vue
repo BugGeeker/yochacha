@@ -99,6 +99,33 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
         </button>
       </div>
       <p v-if="error" class="error" role="alert">{{ $t(error) }}</p>
+      <div
+        v-if="
+          overview &&
+          data?.activity &&
+          (data.activity.running || data.activity.queued)
+        "
+        class="task-activity"
+      >
+        <span
+          ><b>{{ data.activity.running }}</b> {{ $t("处理中") }}</span
+        >
+        <span
+          ><b>{{ data.activity.queued }}</b> {{ $t("排队中") }}</span
+        >
+        <span v-if="data.activity.perMinute"
+          ><b>{{
+            data.activity.perMinute.toLocaleString(locale, {
+              maximumFractionDigits: 1,
+            })
+          }}</b>
+          {{ $t("项/分钟") }}</span
+        >
+        <span v-if="data.activity.minutes"
+          >{{ $t("预计剩余") }} <b>{{ data.activity.minutes }}</b>
+          {{ $t("分钟") }}</span
+        >
+      </div>
       <div v-if="batch" class="row sub">
         <Button variant="ghost" :disabled="busy" @click="back"
           ><ArrowLeft />{{ $t("返回") }}</Button

@@ -161,11 +161,7 @@ impl Worker {
 }
 
 fn pulse(app: &App, u: &User) {
-    *app.cover_events
-        .lock()
-        .unwrap()
-        .entry(u.id.clone())
-        .or_default() += 1
+    super::events::changed(app, &u.id);
 }
 
 #[tokio::test]

@@ -71,6 +71,8 @@ pub(super) struct Config {
     locale: Option<String>,
     video_position: Option<String>,
     backup_retention_days: Option<i64>,
+    performance: Option<crate::jobs::Performance>,
+    workers: Option<i64>,
     hours: i64,
     encrypted: bool,
 }
@@ -97,6 +99,9 @@ pub(super) async fn settings(State(app): State<App>, u: User, Json(req): Json<Co
     {
         return Err(bad("请检查视频位置和保留天数"));
     }
+    if req.workers.is_some_and(|n| !(1..=8).contains(&n)) {
+        return Err(bad("并发上限须为 1 到 8"));
+    }
     if !(1..=8760).contains(&req.hours) {
         return Err(bad("请输入 1 到 8760 小时"));
     }
@@ -116,13 +121,23 @@ pub(super) async fn settings(State(app): State<App>, u: User, Json(req): Json<Co
             return Err(conflict("已有媒体或正在导入，不能更改存储模式"));
         }
     }
-    sqlx::query("UPDATE settings SET locale=coalesce(?,locale),video_position=coalesce(?,video_position),backup_retention_days=coalesce(?,backup_retention_days),hours=?,encrypted=?")
-.bind(req.locale).bind(req.video_position).bind(req.backup_retention_days)
-        .bind(req.hours)
-        .bind(req.encrypted)
-        .execute(&mut *tx)
-        .await?;
+    let (mode, n) = sqlx::query_as::<_, (crate::jobs::Performance, i64)>(
+        "UPDATE settings SET performance=coalesce(?,performance),workers=coalesce(?,workers),
+         locale=coalesce(?,locale),video_position=coalesce(?,video_position),
+         backup_retention_days=coalesce(?,backup_retention_days),hours=?,encrypted=?
+         RETURNING performance,workers",
+    )
+    .bind(req.performance)
+    .bind(req.workers)
+    .bind(req.locale)
+    .bind(req.video_position)
+    .bind(req.backup_retention_days)
+    .bind(req.hours)
+    .bind(req.encrypted)
+    .fetch_one(&mut *tx)
+    .await?;
     tx.commit().await?;
+    app.resources.configure(mode, n);
     if u.encrypted != req.encrypted {
         for user in app.sessions.write().await.drain().map(|(_, v)| v) {
             user.cancel.cancel()

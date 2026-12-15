@@ -2,7 +2,7 @@ use crate::state::Tx;
 #[cfg(test)]
 use sqlx::{Row, SqlitePool};
 
-pub(crate) const SCHEMA: i64 = 8;
+pub(crate) const SCHEMA: i64 = 9;
 pub(crate) async fn migrate(
     tx: &mut Tx<'_>,
 ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -25,6 +25,7 @@ pub(crate) async fn migrate_to(
         include_str!("../../migrations/006_locales.sql"),
         include_str!("../../migrations/007_single_file.sql"),
         include_str!("../../migrations/008_task_indexes.sql"),
+        include_str!("../../migrations/009_processing.sql"),
     ];
     if !(0..=SCHEMA).contains(&target) || !(0..=target).contains(&version) {
         return Err("数据库版本较新".into());
@@ -101,6 +102,8 @@ async fn upgrade_v2_preserves_source_order_and_rolls_back() {
         .unwrap();
     assert_eq!(row.get::<i64, _>("original_position"), 17);
     assert_eq!(row.get::<i64, _>("hours"), 48);
+    assert_eq!(row.get::<&str, _>("performance"), "auto");
+    assert_eq!(row.get::<i64, _>("workers"), 2);
     assert_eq!(row.get::<i64, _>("backup_retention_days"), 7);
     assert_eq!(row.get::<&str, _>("order_mode"), "global");
     assert_eq!(row.get::<&str, _>("video_position"), "first");

@@ -57,6 +57,37 @@
         ],
         "type": "object"
       },
+      "Activity": {
+        "properties": {
+          "minutes": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "perMinute": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "queued": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "running": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "running",
+          "queued"
+        ],
+        "type": "object"
+      },
       "ArchiveFile": {
         "properties": {
           "id": {
@@ -573,9 +604,26 @@
               "null"
             ]
           },
+          "performance": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Performance"
+              }
+            ]
+          },
           "videoPosition": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "workers": {
+            "format": "int64",
+            "type": [
+              "integer",
               "null"
             ]
           }
@@ -1039,6 +1087,16 @@
       },
       "Jobs": {
         "properties": {
+          "activity": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Activity"
+              }
+            ]
+          },
           "covers": {
             "$ref": "#/components/schemas/CoverStatus"
           },
@@ -1468,6 +1526,16 @@
         ],
         "type": "object"
       },
+      "Performance": {
+        "enum": [
+          "auto",
+          "eco",
+          "balanced",
+          "fast",
+          "custom"
+        ],
+        "type": "string"
+      },
       "Preview": {
         "properties": {
           "id": {
@@ -1851,6 +1919,23 @@
               "null"
             ]
           },
+          "parallelism": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "performance": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Performance"
+              }
+            ]
+          },
           "processing": {
             "oneOf": [
               {
@@ -1895,6 +1980,13 @@
           },
           "videoPosition": {
             "$ref": "#/components/schemas/VideoPosition"
+          },
+          "workers": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -5021,7 +5113,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "jobs 发送 [[未完成任务数,进度合计],封面版本]，locked 发送 locked，maintenance 发送 paused。\n后两者终止连接。网络中断时 EventSource 自动重连，下一次 jobs 为当前快照。",
+        "summary": "jobs 发送 [[未完成任务数,进度合计],任务与封面版本]，locked 发送 locked，maintenance 发送 paused。\n后两者终止连接。网络中断时 EventSource 自动重连，下一次 jobs 为当前快照。",
         "tags": [
           "处理任务"
         ]

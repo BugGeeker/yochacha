@@ -46,6 +46,7 @@ pub async fn expire(app: &App) {
     app.grants.write().await.retain(|a, g| {
         if g.check().is_err() {
             g.cancel.cancel();
+            super::events::changed(app, &g.owner);
             expired.push(a.clone());
             false
         } else {

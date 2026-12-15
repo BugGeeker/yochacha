@@ -1,4 +1,4 @@
-import { published } from "../support/api.mjs";
+import { publishedBatch } from "../support/api.mjs";
 import { test, expect } from "@playwright/test";
 import { server, client, fixture, password } from "../support/api.mjs";
 import { mkdir, writeFile, rm, mkdtemp } from "node:fs/promises";
@@ -323,7 +323,7 @@ test("多页瀑布流与键盘编辑", async ({ page }) => {
     for (const id of batch.items)
       await a("imports/" + batch.id + "/items/" + id, src, "PUT");
     await a("imports/" + batch.id + "/commit", {});
-    await published(a, batch.items.at(-1));
+    await publishedBatch(a, batch);
     const firstPage = await a("gallery?view=assets");
     await a("vault/lock", {});
     let requests = 0;

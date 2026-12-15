@@ -149,6 +149,16 @@ export async function submitFile(
   return asset;
 }
 
+// Jobs may finish in any order. A batch query returns only unfinished jobs.
+export async function publishedBatch(req, batch) {
+  for (let i = 0; i < 600; i++) {
+    const { total, items } = await req("jobs?batch=" + batch.id + "&limit=1");
+    if (total === 0) return;
+    if (items[0]?.state === "failed") throw Error(JSON.stringify(items[0]));
+    await sleep(100);
+  }
+  throw Error("Batch publication timeout " + batch.id);
+}
 export async function published(req, asset) {
   for (let i = 0; i < 600; i++) {
     const job = (await req("jobs")).items.find((j) => j.id === asset);

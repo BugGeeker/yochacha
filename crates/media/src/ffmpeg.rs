@@ -389,7 +389,12 @@ impl Source {
             "pipe:1",
         ]);
         let mut p = self
-            .spawn("ffmpeg", &["-xerror", "-threads", "2"], &args, None)
+            .spawn(
+                "ffmpeg",
+                &["-xerror", "-threads", "2", "-filter_threads", "2"],
+                &args,
+                None,
+            )
             .await?;
         let mut stdout = p.stdout.take().ok_or(Failure::Encode)?;
         let mut buf = vec![0u8; 64 * 1024];

@@ -84,11 +84,19 @@ pub async fn run(app: &App, a: &str, g: &Grant) -> Result<()> {
     }
     // Check the immutable upload before decoding. A valid output digest cannot
     // establish that the encoder actually read the bytes accepted by PUT.
-    let source_digest = cleanup::verify(app, g, a, &t.orig).await?;
+    let (source_digest, pixels) = cleanup::inspect(
+        app,
+        g,
+        a,
+        &t.orig,
+        mime.starts_with("image/") && mime != "image/avif",
+    )
+    .await?;
     let mut outcome = if mime.starts_with("video/") {
         t.video(mime, settings.video.unwrap_or_default()).await?
     } else {
-        t.image(mime, settings.image.unwrap_or_default()).await?
+        t.image(mime, settings.image.unwrap_or_default(), pixels)
+            .await?
     };
     let digest = match &outcome.candidate {
         Some(candidate) => match cleanup::verify(app, g, a, candidate).await {
@@ -100,7 +108,7 @@ pub async fn run(app: &App, a: &str, g: &Grant) -> Result<()> {
                 if mime.starts_with("video/") {
                     t.video(mime, Default::default()).await?;
                 } else {
-                    t.image(mime, Default::default()).await?;
+                    t.image(mime, Default::default(), pixels).await?;
                 }
                 outcome = Outcome::source(Some("转换结果无法验证，已保留原文件"));
                 source_digest

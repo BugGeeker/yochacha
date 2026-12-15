@@ -33,6 +33,7 @@ pub(crate) struct Inner {
     pub(crate) sessions: RwLock<HashMap<String, User>>,
     pub(crate) grants: RwLock<HashMap<String, jobs::Grant>>,
     pub(crate) gate: Mutex<()>,
+    pub(crate) resources: jobs::Resources,
     pub(crate) kdf: Semaphore,
     pub(crate) attempts: Mutex<HashMap<String, Vec<i64>>>,
     pub(crate) cover_events: std::sync::Mutex<HashMap<String, u64>>,

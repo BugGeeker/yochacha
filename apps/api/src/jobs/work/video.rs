@@ -72,6 +72,9 @@ impl Task<'_> {
             )
             .await?;
         let info = src.probe().await?;
+        let pixels = (info.width as u64).saturating_mul(info.height as u64);
+        let _memory = self.app.resources.reserve(Some(pixels), 0, true).await;
+        self.g.check()?;
         self.meta(info.width, info.height, info.duration).await?;
         if self.existing("thumb").await?.is_none() {
             let (thumb, _) = src.poster(info.duration).await?;

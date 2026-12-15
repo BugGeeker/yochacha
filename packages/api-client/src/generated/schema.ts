@@ -471,7 +471,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * jobs 发送 [[未完成任务数,进度合计],封面版本]，locked 发送 locked，maintenance 发送 paused。
+         * jobs 发送 [[未完成任务数,进度合计],任务与封面版本]，locked 发送 locked，maintenance 发送 paused。
          *     后两者终止连接。网络中断时 EventSource 自动重连，下一次 jobs 为当前快照。
          */
         get: operations["events"];
@@ -973,6 +973,16 @@ export interface components {
             step: components["schemas"]["Step"];
             username: string;
         };
+        Activity: {
+            /** Format: int64 */
+            minutes?: number | null;
+            /** Format: double */
+            perMinute?: number | null;
+            /** Format: int64 */
+            queued: number;
+            /** Format: int64 */
+            running: number;
+        };
         ArchiveFile: {
             id: string;
             /** Format: int64 */
@@ -1092,7 +1102,10 @@ export interface components {
             /** Format: int64 */
             hours: number;
             locale?: string | null;
+            performance?: null | components["schemas"]["Performance"];
             videoPosition?: string | null;
+            /** Format: int64 */
+            workers?: number | null;
         };
         CoverStatus: {
             /** Format: int64 */
@@ -1215,6 +1228,7 @@ export interface components {
             total: number;
         };
         Jobs: {
+            activity?: null | components["schemas"]["Activity"];
             covers: components["schemas"]["CoverStatus"];
             groups: components["schemas"]["BatchSummary"][];
             /** Format: int64 */
@@ -1335,6 +1349,8 @@ export interface components {
             /** Format: int64 */
             remaining: number;
         };
+        /** @enum {string} */
+        Performance: "auto" | "eco" | "balanced" | "fast" | "custom";
         Preview: {
             id: string;
             manifest: components["schemas"]["Manifest"];
@@ -1425,6 +1441,8 @@ export interface components {
             locale?: string | null;
             maintenance?: boolean;
             missingTools?: string[] | null;
+            parallelism?: number | null;
+            performance?: null | components["schemas"]["Performance"];
             processing?: null | components["schemas"]["Processing"];
             restore?: null | components["schemas"]["Task"];
             setup: boolean;
@@ -1432,6 +1450,8 @@ export interface components {
             user: null | components["schemas"]["Account"];
             version?: string;
             videoPosition?: components["schemas"]["VideoPosition"];
+            /** Format: int64 */
+            workers?: number | null;
         };
         /** @enum {string} */
         Step: "ready" | "setup_key" | "verify_recovery" | "change_password";

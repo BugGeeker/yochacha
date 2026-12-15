@@ -49,6 +49,8 @@ struct BatchSummary {
 
 #[derive(serde::Serialize, utoipa::ToSchema)]
 pub(super) struct Jobs {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    activity: Option<super::metrics::Activity>,
     incomplete: i64,
     groups: Vec<BatchSummary>,
     items: Vec<Job>,
@@ -112,6 +114,7 @@ pub(super) async fn list(
         .bind(filter.offset)
         .fetch_all(&mut *tx)
         .await?;
+        let activity = super::metrics::snapshot(&mut tx, &u.id).await?;
         tx.commit().await?;
         let total = rows.first().map_or(0, |r| r.get("groups_count"));
         let groups = rows
@@ -128,6 +131,7 @@ pub(super) async fn list(
         let covers = covers::status(&app, &u).await?;
         u.check()?;
         return Ok(Json(Jobs {
+            activity: Some(activity),
             incomplete,
             groups,
             items: Vec::new(),
@@ -193,6 +197,7 @@ pub(super) async fn list(
     let covers = covers::status(&app, &u).await?;
     u.check()?;
     Ok(Json(Jobs {
+        activity: None,
         incomplete,
         groups: Vec::new(),
         items,
@@ -217,6 +222,7 @@ pub(super) async fn pause(State(app): State<App>, u: User, Path(asset): Path<Str
     if let Some(g) = app.grants.write().await.remove(&asset) {
         g.cancel.cancel()
     }
+    super::events::changed(&app, &u.id);
     ok()
 }
 
@@ -242,6 +248,7 @@ pub(super) async fn retry(State(app): State<App>, u: User, Path(asset): Path<Str
     );
     sqlx::query("UPDATE jobs SET state='pending',progress=0,error=NULL WHERE asset=? AND state='failed' RETURNING asset").bind(&asset).fetch_one(&app.db).await?;
     app.grants.write().await.insert(asset, grant);
+    super::events::changed(&app, &u.id);
     ok()
 }
 
@@ -281,6 +288,7 @@ pub(super) async fn authorize(State(app): State<App>, u: User, Path(batch): Path
         .await?;
     tx.commit().await?;
     app.grants.write().await.extend(grants);
+    super::events::changed(&app, &u.id);
     ok()
 }
 

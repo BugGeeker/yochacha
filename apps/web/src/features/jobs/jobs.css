@@ -243,3 +243,30 @@ progress::-webkit-progress-value {
     padding-top: 4px;
   }
 }
+
+.task-activity {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #9994ff0c;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.task-activity b {
+  font-size: 14px;
+  color: var(--fg);
+  font-weight: 550;
+}
+.task-activity span:first-child b {
+  color: var(--accent);
+}
+@media (max-width: 540px) {
+  .task-activity {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 8px;
+  }
+}

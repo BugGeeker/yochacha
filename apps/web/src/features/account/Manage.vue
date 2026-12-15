@@ -37,6 +37,15 @@ function selectTab(key: string, event: MouseEvent) {
   });
 }
 const tab = ref("general");
+const modes = {
+  auto: "自动",
+  eco: "节能",
+  balanced: "均衡",
+  fast: "高性能",
+  custom: "自定义",
+} as const;
+const performance = ref(props.status.performance ?? "auto");
+const workers = ref(props.status.workers ?? 2);
 const videoPosition = ref(props.status.videoPosition ?? "first"),
   backupRetentionDays = ref(props.status.backupRetentionDays ?? 7),
   hours = ref(props.status.hours ?? 24),
@@ -50,6 +59,8 @@ function save() {
         videoPosition: videoPosition.value,
         backupRetentionDays: backupRetentionDays.value,
         hours: hours.value,
+        performance: performance.value,
+        workers: performance.value === "custom" ? workers.value : undefined,
         encrypted: encrypted.value,
       },
     });
@@ -137,6 +148,35 @@ function save() {
               max="3650"
               v-model.number="backupRetentionDays"
             />
+          </label>
+          <label class="setting">
+            <span>{{ $t("转码性能") }}</span>
+            <CompactSelect :text="$t(modes[performance])">
+              <select :aria-label="$t('转码性能')" v-model="performance">
+                <option v-for="(label, key) in modes" :key="key" :value="key">
+                  {{ $t(label) }}
+                </option>
+              </select>
+            </CompactSelect>
+            <small>{{
+              $t("所有成员共用。视频占用更多资源，内存不足时会减少并发。")
+            }}</small>
+          </label>
+          <label class="setting" v-if="performance === 'custom'">
+            <span>{{ $t("并发上限") }}</span>
+            <input
+              type="number"
+              required
+              min="1"
+              max="8"
+              step="1"
+              v-model.number="workers"
+              :aria-label="$t('并发上限')"
+            />
+            <small
+              >{{ $t("本机并发上限") }} · {{ status.parallelism }} ·
+              {{ $t("保存后对后续调度生效。") }}</small
+            >
           </label>
           <label class="setting">
             <span>{{ $t("新任务后台授权时长（小时）") }}</span>

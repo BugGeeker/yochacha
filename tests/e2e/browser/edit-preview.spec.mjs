@@ -1,4 +1,4 @@
-import { published } from "../support/api.mjs";
+import { publishedBatch } from "../support/api.mjs";
 import { test, expect } from "@playwright/test";
 import { client, server, fixture, password } from "../support/api.mjs";
 test.use({ hasTouch: true, reducedMotion: "no-preference" });
@@ -36,7 +36,7 @@ test("编辑页关闭视频预览保留草稿、已选项目和路由", async ({
         "PUT",
       );
     await a("imports/" + batch.id + "/commit", {});
-    await published(a, batch.items.at(-1));
+    await publishedBatch(a, batch);
     const path = "collections/" + (await a("collections")).items[0].id;
     const url = s.base + "/" + path + "/edit";
     const media = url + "?media=" + batch.items[0];
