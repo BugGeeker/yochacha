@@ -3,6 +3,7 @@ import base64
 import hashlib
 import io
 import json
+import re
 from pathlib import PurePosixPath
 import subprocess
 import sys
@@ -58,9 +59,24 @@ def verify(package, fingerprint, version, platform):
     privilege = json.loads(files["config/privilege"])
     require(privilege == {"defaults": {"run-as": "package"}, "username": "yochacha",
                           "groupname": "yochacha"}, "Unexpected service privileges")
+    # Tagged rebuilds before 0.1.5 still have a fixed service port.
+    dynamic = tuple(map(int, version.split("."))) >= (0, 1, 5)
+    port = "${wizard_port}" if dynamic else "4380"
+    if dynamic:
+        for step in ("install", "config", "upgrade"):
+            items = json.loads(files["wizard/" + step])[0]["items"]
+            field, = [item for item in items if item.get("field") == "wizard_port"]
+            require(field["type"] == "text" and field["initValue"] == "4380"
+                    and any(rule.get("required") for rule in field["rules"]), "Invalid port field")
+            pattern, = [rule["pattern"] for rule in field["rules"] if "pattern" in rule]
+            for value in ("1024", "4380", "65535", "", "0", "1023", "04400", "65536", "80/tcp"):
+                require(bool(re.fullmatch(pattern, value)) == (value in ("1024", "4380", "65535")),
+                        "Invalid port validation in " + step)
+        require(b"wizard_port" in files["cmd/main"] and b"reconfigure" in files["cmd/config_callback"],
+                "Port setting is not connected to the launcher")
     with tarfile.open(fileobj=io.BytesIO(files["app.tgz"]), mode="r:gz") as app:
         icon = json.load(app.extractfile("ui/config"))[".url"]["yochacha.main"]
-        require(icon["type"] == "url" and icon["protocol"] == "http" and icon["port"] == "4380"
+        require(icon["type"] == "url" and icon["protocol"] == "http" and icon["port"] == port
                 and icon["url"] == "/" and icon["noDisplay"] is False and icon["allUsers"] is True,
                 "Missing desktop launcher")
         for size, source in [(64, "ICON.PNG"), (256, "ICON_256.PNG")]:
@@ -80,7 +96,7 @@ def verify(package, fingerprint, version, platform):
     lines = files["manifest"].decode().splitlines()
     for key, value in [("appname", "yochacha"), ("version", version), ("platform", platform),
                        ("desktop_uidir", "ui"), ("desktop_applaunchname", "yochacha.main"),
-                       ("service_port", "4380")]:
+                       ("service_port", port)] + ([("os_min_version", "1.2.1200"), ("checkport", "true")] if dynamic else []):
         require([line.split("=", 1)[1].strip() for line in lines
                  if line.partition("=")[0].strip() == key] == [value], "Wrong " + key)
 

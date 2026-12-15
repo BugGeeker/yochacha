@@ -1,5 +1,4 @@
 #!/bin/bash
-
-### This script is called after the user change environment variables in application setting page.
-
-exit 0
+set -eu
+# fnOS has applied the new wizard environment. Preserve the stopped state.
+exec "$(dirname "$0")/main" reconfigure

@@ -80,3 +80,7 @@ v0.1.2 起，签名验证同时核对桌面入口、64 和 256 像素图标、�
 候选流程在 amd64、arm64 原生运行器执行 `node tests/e2e/performance/image-memory.mjs /path/to/start.sh`。使用系统 FFmpeg 生成 4096×3072 JPEG 和 2800×2000 RGBA PNG，在临时加密图库连续导入两轮。每轮队列完成 4.2 秒后检查主进程 RSS 低于 128 MiB，并记录进程峰值和交换空间。该阈值仅用于固定样本的回归检查，不代表任意图库、并发负载或 FFmpeg 子进程的内存上限。
 
 Linux glibc 版默认将大块映射和堆回收阈值设为 256 KiB。已显式配置 `MALLOC_MMAP_THRESHOLD_`、`MALLOC_TRIM_THRESHOLD_` 或 `GLIBC_TUNABLES` 中的 `glibc.malloc.*` 时保留部署方配置。
+
+### 飞牛端口向导
+
+依据[飞牛开发文档](https://developer.fnnas.com/llms-full.txt)，安装、升级、配置向导统一使用 `wizard_port`。最低系统版本为 1.2.1200。签名验收同时检查三个向导、manifest 和桌面入口。实机测试请分别验证默认端口、自定义端口、配置变更后重新打开、占用冲突和已停止时改端口。CLI 安装可用 `appcenter-cli install-fpk 应用包.fpk --env config.env`，环境文件写入 `wizard_port=4380` 或目标端口。

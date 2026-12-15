@@ -8,7 +8,8 @@ maintainer = kci-lnk
 distributor = kci-lnk
 distributor_url = https://github.com/kci-lnk/yochacha
 ctl_stop = true
-service_port = 4380
+os_min_version = 1.2.1200
+service_port = ${wizard_port}
 checkport = true
 
 desktop_uidir = ui

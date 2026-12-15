@@ -82,7 +82,7 @@ docker compose up -d --wait
 | Linux、NAS | Docker，amd64 / arm64 | 主镜像自带 |
 | Windows amd64 | Docker Desktop，Linux 容器模式 | 主镜像自带 |
 | Linux、macOS | amd64 / arm64 原生包 | 内置精简版 FFmpeg 和 FFprobe |
-| 飞牛 fnOS | amd64 / arm64 原生签名 FPK | 内置媒体工具，无需 Docker |
+| 飞牛 fnOS ≥ 1.2.1200 | amd64 / arm64 原生签名 FPK | 安装和配置向导可选端口，内置媒体工具，无需 Docker |
 
 首次使用推荐上方的 Docker Hub 镜像。预构建制品以 [Releases](https://github.com/kci-lnk/yochacha/releases) 中已发布的版本为准。查看[安装步骤、数据目录与升级说明](deploy/install.md)。
 

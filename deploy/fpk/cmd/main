@@ -4,14 +4,27 @@ umask 077
 app=${TRIM_APPDEST:?}
 var=${TRIM_PKGVAR:?}
 pidfile="$var/yochacha.pid"
+portfile="$var/yochacha.port"
 pid=
+fail() {
+    echo "$1" >&2
+    if [[ -n ${TRIM_TEMP_LOGFILE:-} ]]; then
+        printf '%s\n' "$1" > "$TRIM_TEMP_LOGFILE"
+    fi
+    exit 1
+}
+port=${wizard_port-${TRIM_SERVICE_PORT-4380}}
+if [[ $1 != stop ]]; then
+    [[ "$port" =~ ^[1-9][0-9]{3,4}$ ]] && (( port >= 1024 && port <= 65535 )) ||
+        fail "请在私匣配置中填写 1024 到 65535 之间的 HTTP 服务端口。"
+fi
 running() {
     [[ -r "$pidfile" ]] && read -r pid < "$pidfile" &&
         [[ "$pid" =~ ^[1-9][0-9]+$ ]] &&
         [[ "/proc/$pid/exe" -ef "$app/yochacha" ]]
 }
 healthy() {
-    curl --noproxy '*' --fail --silent --max-time 2 http://127.0.0.1:4380/api/health >/dev/null
+    curl --noproxy '*' --fail --silent --max-time 2 "http://127.0.0.1:$port/api/health" >/dev/null
 }
 stop_service() {
     if running; then
@@ -22,11 +35,11 @@ stop_service() {
         done
         if running; then return 1; fi
     fi
-    rm -f "$pidfile"
+    rm -f "$pidfile" "$portfile"
 }
 case "$1" in
-    status) running && healthy || exit 3; exit 0 ;;
-    start|stop) ;;
+    status) running && [[ $(cat "$portfile" 2>/dev/null) == "$port" ]] && healthy || exit 3; exit 0 ;;
+    start|stop|reconfigure) ;;
     *) exit 1 ;;
 esac
 exec 9>"$var/service.lock"
@@ -35,18 +48,31 @@ if [[ "$1" == stop ]]; then
     stop_service
     exit 0
 fi
-if running; then healthy; exit; fi
+if [[ "$1" == reconfigure ]] && ! running; then exit 0; fi
 export YOCHACHA_DATA="$var/data"
 if (( EUID == 0 )) || [[ $(id -un) != yochacha ]]; then
     echo "Start Yochacha as its package user." >&2
     exit 1
 fi
 # Linux dual-stack wildcard accepts IPv4 and IPv6 on the same socket.
-export YOCHACHA_BIND=0.0.0.0:4380
+export YOCHACHA_BIND="0.0.0.0:$port"
 if [[ -r /proc/net/if_inet6 ]] &&
     [[ $(cat /proc/sys/net/ipv6/bindv6only 2>/dev/null) == 0 ]] &&
     [[ $(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null) == 0 ]]; then
-    export YOCHACHA_BIND='[::]:4380'
+    export YOCHACHA_BIND="[::]:$port"
+fi
+if running; then
+    # A matching PID alone does not tell us whether the port has changed.
+    if [[ $(cat "$portfile" 2>/dev/null) == "$port" ]]; then
+        healthy
+        exit
+    fi
+    # Config callbacks do not necessarily pass through fnOS's start-time check.
+    # Keep the existing process alive if another listener owns the requested port.
+    if awk -v suffix="$(printf ':%04X$' "$port")" '$4 == "0A" && $2 ~ suffix {found=1} END {exit !found}' /proc/net/tcp*; then
+        fail "端口 $port 已被占用。私匣仍在原端口运行，请在配置向导中选择其他端口。"
+    fi
+    stop_service || fail "停止私匣失败，请检查应用状态后重试。"
 fi
 export YOCHACHA_SECURE=0
 if [[ -f "$var/https-only" ]]; then export YOCHACHA_SECURE=1; fi
@@ -58,9 +84,11 @@ pid=$!
 echo "$pid" > "$pidfile"
 for ((i=0; i<150; i++)); do
     kill -0 "$pid" 2>/dev/null || break
-    if running && healthy && running; then exit 0; fi
+    if running && healthy && running; then
+        echo "$port" > "$portfile"
+        exit 0
+    fi
     sleep 0.2
 done
 stop_service
-echo "Yochacha failed to start. Check $var/service.log" >&2
-exit 1
+fail "私匣未能在端口 $port 启动。请检查端口占用和数据目录权限，详见 $var/service.log。"

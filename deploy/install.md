@@ -13,7 +13,7 @@
 | Linux、NAS | Docker，amd64 / arm64 | 主镜像自带 |
 | Windows amd64 | Docker Desktop，Linux 容器模式 | 主镜像自带 |
 | Linux、macOS | amd64 / arm64 原生包 | 内置精简版 FFmpeg 和 FFprobe |
-| 飞牛 fnOS | amd64 / arm64 原生签名 FPK | 内置媒体工具，无需 Docker |
+| 飞牛 fnOS ≥ 1.2.1200 | amd64 / arm64 原生签名 FPK | 安装和配置向导可选端口，内置媒体工具，无需 Docker |
 
 ### Docker Hub 镜像
 
@@ -48,9 +48,11 @@ docker compose up -d --build --wait
 
 ### 飞牛 fnOS
 
-在应用中心手动安装与 CPU 匹配的签名 FPK。应用以专用用户运行，内置 FFmpeg 和 FFprobe，无需 Docker 或联网拉取镜像。安装后点击飞牛桌面上的 **Yochacha 私匣**，浏览器将打开 `http://NAS主机地址:4380/`。在首次访问页面创建管理员。升级前备份应用数据目录 `/var/apps/yochacha/var/data`。
+v0.1.5 起需要 **fnOS 1.2.1200 或更高版本**。在应用中心手动安装与 CPU 匹配的签名 FPK。安装和升级向导可填写 HTTP 服务端口，默认为 4380，请选择 1024–65535 内未占用的端口。应用以专用用户运行，内置 FFmpeg 和 FFprobe，无需 Docker 或联网拉取镜像。安装后点击飞牛桌面上的 **Yochacha 私匣**，浏览器将打开所选端口，例如 `http://NAS主机地址:4380/`。在首次访问页面创建管理员。升级前备份应用数据目录 `/var/apps/yochacha/var/data`。
 
-**从 v0.1.1 升级** 服务将在所有 IPv4 网卡上监听 4380，支持双栈的 Linux 系统还会监听 IPv6。应用不限制客户端来源网段。原有本机反向代理可继续使用 `127.0.0.1:4380`。升级前请检查防火墙规则，尤其是直连公网的 IPv6 地址。
+安装后可在应用中心的私匣配置向导修改端口。请先完成上传，记录原端口。修改后运行中的服务会重启，已停止的服务保持停止。请从桌面重新打开应用，同步更新浏览器书签、反向代理和防火墙规则。若提示端口占用，重新配置为空闲端口或改回原值。升级时请确认向导内的端口。
+
+服务将在所有 IPv4 网卡上监听所选端口，支持双栈的 Linux 系统还会监听 IPv6。应用不限制客户端来源网段。本机反向代理请指向 `127.0.0.1:所选端口`。升级前请检查防火墙规则，尤其是直连公网的 IPv6 地址。
 
 **公网访问** 请配置 HTTPS 反向代理并限制后端端口的直接访问。应用不会自动开放防火墙或配置端口映射。默认 HTTP 直连模式下 Cookie 不带 Secure。使用 HTTPS 站点时，可在 NAS 上执行 `touch /var/apps/yochacha/var/https-only` 并重启应用，启用 Secure Cookie。此时请使用 HTTPS 站点地址登录，桌面图标的 HTTP 直连无法保持会话。CDN 与浏览器备份完整性校验也需要安全上下文。
 
