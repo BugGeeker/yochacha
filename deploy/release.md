@@ -65,7 +65,7 @@ scripts/pack-fpk.sh "$version" --nosign
 
 发布 GitHub 正式版后，Sync published release to Docker Hub 会从 main 调度 Publish Docker Hub。工作流检查版本、源码提交、amd64 与 arm64 平台，将 GHCR 版本镜像按摘要复制到 `kcilnk/yochacha`，再匿名核对摘要。仅当前最新正式版更新 `latest`。遇到已有但内容不同的版本会停止。
 
-补发时从 main 运行 `gh workflow run dockerhub.yml -r main -f tag=v0.1.7`，替换为对应的已发布标签。若通过工作流自己的 GITHUB_TOKEN 发布正式版，需在同一流程里显式调用 dockerhub.yml，避免依赖二次事件触发。
+补发时从 main 运行 `gh workflow run dockerhub.yml -r main -f tag=v0.1.8`，替换为对应的已发布标签。若通过工作流自己的 GITHUB_TOKEN 发布正式版，需在同一流程里显式调用 dockerhub.yml，避免依赖二次事件触发。
 
 ### 签名预检
 

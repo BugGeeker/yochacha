@@ -7,7 +7,7 @@ resolver = "3"
 rav1e = { path = "crates/media/compat/rav1e" }
 
 [workspace.package]
-version = "0.1.7"
+version = "0.1.8"
 edition = "2024"
 
 [profile.dev]
