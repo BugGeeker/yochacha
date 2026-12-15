@@ -117,8 +117,8 @@ p {
   letter-spacing: -0.65px;
   gap: 10px;
 }
-.brand svg {
-  color: #b1b3ff;
+.brand img {
+  flex: none;
 }
 .btn,
 .icon {

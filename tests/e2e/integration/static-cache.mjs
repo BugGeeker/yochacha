@@ -31,6 +31,9 @@ try {
   assert.notEqual(validated.headers.get("cache-control"), "no-store");
   for (const [path, policy] of [
     ["/favicon.svg", "public, max-age=86400"],
+    ["/favicon.svg?v=2", "public, max-age=86400"],
+    ["/favicon.ico", "public, max-age=86400"],
+    ["/apple-touch-icon.png", "public, max-age=86400"],
     ["/settings", "private, max-age=60, must-revalidate"],
     ["/assets/missing-abcdefgh.js", "no-store"],
     ["/api/status", "no-store"],

@@ -1,1 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="13" fill="#20212d"/><path fill="none" stroke="#c7c5ff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M10 16 24 8l14 8v16l-14 8-14-8zM10 16l14 9 14-9M24 25v15"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <radialGradient id="ink" cx=".32" cy="0" r="1.1">
+      <stop stop-color="#39385b"/>
+      <stop offset="1" stop-color="#151428"/>
+    </radialGradient>
+    <linearGradient id="sky" x2=".3" y2="1">
+      <stop stop-color="#fff9ee"/>
+      <stop offset="1" stop-color="#ffdfc9"/>
+    </linearGradient>
+    <linearGradient id="left" x2=".65" y2="1">
+      <stop stop-color="#eeeaff"/>
+      <stop offset="1" stop-color="#aca5ff"/>
+    </linearGradient>
+    <linearGradient id="right" x2=".6" y2="1">
+      <stop stop-color="#c1b5ff"/>
+      <stop offset="1" stop-color="#7863ff"/>
+    </linearGradient>
+    <clipPath id="opening">
+      <path d="M16 8h96v32L64 65 16 40z"/>
+    </clipPath>
+  </defs>
+  <rect width="128" height="128" rx="31" fill="url(#ink)"/>
+  <g clip-path="url(#opening)">
+    <g transform="rotate(-10 64 50)">
+      <rect x="29" y="20" width="75" height="58" rx="8" fill="url(#sky)"/>
+      <circle cx="49" cy="37" r="10" fill="#ff8040"/>
+      <path fill="#6c5dda" d="M29 62l13-12q4-4 8 0l8 8 20-21q4-4 8 0l18 18v23H29z"/>
+    </g>
+  </g>
+  <path fill="url(#left)" d="M18 50l42 22v39L24 92q-6-3-6-10z"/>
+  <path fill="url(#right)" d="M110 50L68 72v39l36-19q6-3 6-10z"/>
+</svg>

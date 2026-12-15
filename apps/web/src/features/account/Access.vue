@@ -17,7 +17,6 @@ import {
   Button,
   TextField,
   ArrowRight,
-  ShieldCheck,
   LockKeyhole,
   KeyRound,
 } from "@yochacha/ui";
@@ -278,7 +277,7 @@ function submit() {
           />
         </g>
       </svg>
-      <footer class="row"><span>Yochacha 私匣</span><ShieldCheck /></footer>
+      <footer><Mark /></footer>
     </aside>
   </main>
 </template>

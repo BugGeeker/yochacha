@@ -64,7 +64,10 @@ async fn respond(
     }
     let path = req.uri().path();
     let worker = path == "/media-worker.js";
-    let icon = path == "/favicon.svg";
+    let icon = matches!(
+        path,
+        "/favicon.svg" | "/favicon.ico" | "/apple-touch-icon.png"
+    );
     let bundle = fingerprinted(path);
     let page = !path.starts_with("/assets/") && !path.starts_with("/api/") && !worker && !icon;
     let mut r = next.run(req).await;
@@ -94,7 +97,12 @@ async fn respond(
         )
     {
         Some("public, max-age=31536000, immutable")
-    } else if icon && mime == "image/svg+xml" {
+    } else if icon
+        && matches!(
+            mime,
+            "image/svg+xml" | "image/png" | "image/x-icon" | "image/vnd.microsoft.icon"
+        )
+    {
         Some("public, max-age=86400")
     } else if page && mime == "text/html" {
         Some("private, max-age=60, must-revalidate")

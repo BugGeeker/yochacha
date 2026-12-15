@@ -80,12 +80,18 @@
   width: min(107%, 91vh);
   filter: drop-shadow(0 0 5px #9188ff4d);
 }
+.art footer .brand {
+  font-size: 14px;
+  letter-spacing: normal;
+}
+.art footer .brand img {
+  width: 22px;
+  height: 22px;
+}
 .art footer {
   position: absolute;
   inset: auto 32px 26px;
   color: #b9bad4;
-  font-size: 12px;
-  letter-spacing: 0.23em;
 }
 
 @media (max-width: 870px) {
@@ -109,4 +115,10 @@
 }
 .credentials {
   max-width: 100%;
+}
+@media (max-width: 340px) {
+  .front header .brand {
+    font-size: 16px;
+    gap: 6px;
+  }
 }
