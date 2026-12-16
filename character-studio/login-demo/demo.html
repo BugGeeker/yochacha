@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>云端相册 · 私匣登录页预览</title>
+<style>
+  body { margin:0;background:#101013;overflow:hidden }
+  iframe,video,img { display:block;width:100vw;height:100dvh;object-fit:contain;border:0 }
+</style>
+<body>
+<script>
+  const compact=matchMedia('(max-width:870px)').matches;
+  const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const el=document.createElement(compact?(still?'img':'video'):'iframe');
+  if(compact&&!still) {el.autoplay=true;el.muted=true;el.loop=true;el.playsInline=true;el.controls=true}
+  el.title='柚匣 · 云端相册';
+  el.src=compact?(still?'preview.png':'page.mp4'):'index.html';
+  document.body.append(el);
+</script>
+</body>
+</html>

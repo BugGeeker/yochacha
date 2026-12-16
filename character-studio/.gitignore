@@ -1,0 +1,23 @@
+# 本机依赖、开发工具与构建缓存
+node_modules/
+dist/
+.tools/
+.vite/
+*.tsbuildinfo
+.venv/
+.ruff_cache/
+.pytest_cache/
+__pycache__/
+*.py[cod]
+
+# Blender 自动备份与本地导出，仅保留可编辑的正式工程
+*.blend[0-9]*
+*.blend@
+/blender/output/*
+!/blender/output/character.blend
+
+# 试渲、网页录像、批量导出和测试产物。文档样图单独保存在 docs 下。
+/previews/
+test-results/
+playwright-report/
+coverage/

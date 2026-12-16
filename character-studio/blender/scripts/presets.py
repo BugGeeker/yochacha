@@ -1,0 +1,130 @@
+def pair(key, v):
+    return {key + ".L": v, key + ".R": [v[0], -v[1], -v[2]]}
+
+
+def both(a, b):
+    return {**pair("UpperArm", a), **pair("LowerArm", b)}
+
+
+poses = {
+    "自然站立": {},
+    "挥手招呼": {
+        "UpperArm.L": [-20, -12, 37],
+        "LowerArm.L": [-8, -14, 57],
+        "Hand.L": [10, 0, -18],
+        "Head": [1, 8, 7],
+        "Ear.R": [0, 0, 10],
+        "UpperArm.R": [-4, 0, 0],
+    },
+    "轻轻鞠躬": {
+        "Spine": [17, 0, 0],
+        "Head": [12, 0, 0],
+        **both([-28, -15, 0], [-35, -46, -5]),
+        "Tail": [0, 0, 9],
+    },
+    "向左介绍": {
+        "UpperArm.R": [-13, 7, -29],
+        "LowerArm.R": [-15, 18, -37],
+        "Head": [-2, -21, 5],
+        "Hand.R": [0, 0, 18],
+    },
+    "向右介绍": {
+        "UpperArm.L": [-13, -7, 29],
+        "LowerArm.L": [-15, -18, 37],
+        "Head": [-2, 21, -5],
+        "Hand.L": [0, 0, -18],
+    },
+    "欢迎光临": {**both([-12, -16, 35], [-14, -10, 35]), "Head": [-6, 0, -6], "Tail": [0, 0, 11]},
+    "跃起定格": {
+        **both([-26, -27, 36], [-4, -10, 38]),
+        "UpperLeg.L": [-22, 0, 19],
+        "LowerLeg.L": [66, 0, 1],
+        "UpperLeg.R": [0, 0, -15],
+        "Foot.R": [19, 0, 0],
+        "Head": [-4, 0, -8],
+        "Tail": [0, 0, -12],
+        "lift": 0.28,
+    },
+    "歪头好奇": {
+        "Head": [4, -12, 17],
+        "Spine": [0, 0, 4],
+        "Ear.L": [0, 0, -17],
+        "Ear.R": [0, 0, -8],
+        "UpperArm.R": [-6, 0, -17],
+        "Tip": [0, 0, -11],
+    },
+    "欢呼": {
+        **both([-18, -14, 42], [-10, -17, 52]),
+        "Head": [-7, -8, 4],
+        **pair("Ear", [0, 0, -10]),
+    },
+    "收好照片": {**both([-35, -20, -9], [-40, -59, -12]), "Head": [10, 7, -6], "Chest": [5, 0, 0]},
+    "小步前行": {
+        "UpperLeg.L": [-32, 0, 4],
+        "LowerLeg.L": [13, 0, 0],
+        "UpperLeg.R": [16, 0, 0],
+        "LowerLeg.R": [13, 0, 0],
+        "UpperArm.L": [24, 0, 0],
+        "UpperArm.R": [-28, 0, -4],
+        "Chest": [0, 10, 0],
+        "Head": [0, -14, 3],
+    },
+    "回眸": {
+        "Chest": [0, -21, 0],
+        "Head": [0, -39, 5],
+        "Hips": [0, -14, 0],
+        "UpperArm.L": [13, 0, 5],
+        "Tail": [0, 21, 6],
+    },
+    "坐在匣边": {
+        **pair("UpperLeg", [-74, 0, 4]),
+        **pair("LowerLeg", [80, 0, 0]),
+        **both([-22, 0, 0], [-28, -19, 0]),
+        "Head": [5, 0, -5],
+        "lift": -0.34,
+    },
+    "伸个懒腰": {
+        **both([0, -19, 47], [0, -13, 39]),
+        "Head": [-15, 0, 10],
+        "Spine": [-4, 0, 4],
+        **pair("Ear", [0, 0, -18]),
+    },
+    "平衡练习": {
+        **both([0, 0, 54], [0, 0, 0]),
+        "Spine": [0, 0, -9],
+        "UpperLeg.L": [5, 0, 28],
+        "LowerLeg.L": [36, 0, 0],
+        "Head": [2, 12, 15],
+    },
+    "小小失落": {
+        "Head": [16, 0, -10],
+        "Lock.L": [-12, 0, 12],
+        "Chest": [8, 0, 0],
+        **pair("Ear", [15, 0, -25]),
+        **both([-15, 0, 1], [-24, 0, 1]),
+        "Tail": [0, 0, -18],
+    },
+}
+faces = {
+    "Neutral": {},
+    "Happy": {"JoyLeft": 1, "JoyRight": 1, "Grin": 0.8, "Open": 0.65},
+    "Smile": {"Grin": 1},
+    "Laugh": {"JoyLeft": 1, "JoyRight": 1, "Grin": 1, "Open": 1, "Blush": 1},
+    "Sad": {"Pout": 1, "Worry": 1},
+    "Angry": {"Frown": 1, "Pout": 0.72},
+    "Surprised": {"Wide": 1, "Open": 0.95, "Round": 1, "RaiseLeft": 1, "RaiseRight": 1},
+    "Shy": {"Blush": 1, "Grin": 0.4, "Worry": 0.5},
+    "Confused": {"RaiseLeft": 1, "Worry": 0.6, "Round": 0.5, "Open": 0.3},
+    "Sleepy": {"WinkLeft": 1, "WinkRight": 1, "Round": 0.9, "Open": 0.44, "Worry": 0.7},
+    "Thinking": {"RaiseRight": 1, "Pout": 0.35, "Round": 0.7},
+    "Excited": {"Wide": 0.65, "Open": 0.9, "Grin": 1},
+    "WinkLeft": {"WinkLeft": 1},
+    "WinkRight": {"WinkRight": 1},
+    "Blink": {"WinkLeft": 1, "WinkRight": 1},
+    "MouthOpen": {"Open": 1},
+    "A": {"Open": 1},
+    "I": {"Grin": 1, "Open": 0.18},
+    "U": {"Round": 1, "Open": 0.35},
+    "E": {"Grin": 1, "Open": 0.56},
+    "O": {"Round": 1, "Open": 0.85},
+}

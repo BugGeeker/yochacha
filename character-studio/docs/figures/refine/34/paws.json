@@ -1,0 +1,36 @@
+{
+  "Mochi.L": {
+    "non_manifold_edges": 0,
+    "zero_area": 0,
+    "self_intersections": 0
+  },
+  "Beans.L": {
+    "non_manifold_edges": 0,
+    "zero_area": 0,
+    "self_intersections": 0
+  },
+  "pad_root_contacts.L": [
+    30,
+    26,
+    30,
+    26,
+    60
+  ],
+  "Mochi.R": {
+    "non_manifold_edges": 0,
+    "zero_area": 0,
+    "self_intersections": 0
+  },
+  "Beans.R": {
+    "non_manifold_edges": 0,
+    "zero_area": 0,
+    "self_intersections": 0
+  },
+  "pad_root_contacts.R": [
+    30,
+    26,
+    30,
+    26,
+    60
+  ]
+}

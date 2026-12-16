@@ -1,0 +1,107 @@
+{
+  "Neutral": {
+    "Porcelain": 0,
+    "UpperLip": 0,
+    "LowerLip": 0
+  },
+  "Happy": {
+    "Porcelain": 0,
+    "UpperLip": 0,
+    "LowerLip": 0
+  },
+  "Smile": {
+    "Porcelain": 0,
+    "UpperLip": 0,
+    "LowerLip": 0
+  },
+  "Laugh": {
+    "Porcelain": 0,
+    "UpperLip": 0,
+    "LowerLip": 0
+  },
+  "Sad": {
+    "Porcelain": 0,
+    "UpperLip": 0,
+    "LowerLip": 0
+  },
+  "Angry": {
+    "Porcelain": 0,
+    "UpperLip": 0,
+    "LowerLip": 0
+  },
+  "Surprised": {
+    "Porcelain": 0,
+    "UpperLip": 0,
+    "LowerLip": 0
+  },
+  "Shy": {
+    "Porcelain": 0,
+    "UpperLip": 0,
+    "LowerLip": 0
+  },
+  "Confused": {
+    "Porcelain": 0,
+    "UpperLip": 0,
+    "LowerLip": 0
+  },
+  "Sleepy": {
+    "Porcelain": 0,
+    "UpperLip": 0,
+    "LowerLip": 0
+  },
+  "Thinking": {
+    "Porcelain": 0,
+    "UpperLip": 0,
+    "LowerLip": 0
+  },
+  "Excited": {
+    "Porcelain": 0,
+    "UpperLip": 0,
+    "LowerLip": 0
+  },
+  "WinkLeft": {
+    "Porcelain": 0,
+    "UpperLip": 0,
+    "LowerLip": 0
+  },
+  "WinkRight": {
+    "Porcelain": 0,
+    "UpperLip": 0,
+    "LowerLip": 0
+  },
+  "Blink": {
+    "Porcelain": 0,
+    "UpperLip": 0,
+    "LowerLip": 0
+  },
+  "MouthOpen": {
+    "Porcelain": 0,
+    "UpperLip": 0,
+    "LowerLip": 0
+  },
+  "A": {
+    "Porcelain": 0,
+    "UpperLip": 0,
+    "LowerLip": 0
+  },
+  "I": {
+    "Porcelain": 0,
+    "UpperLip": 0,
+    "LowerLip": 0
+  },
+  "U": {
+    "Porcelain": 0,
+    "UpperLip": 0,
+    "LowerLip": 0
+  },
+  "E": {
+    "Porcelain": 0,
+    "UpperLip": 0,
+    "LowerLip": 0
+  },
+  "O": {
+    "Porcelain": 0,
+    "UpperLip": 0,
+    "LowerLip": 0
+  }
+}
