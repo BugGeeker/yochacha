@@ -22,7 +22,8 @@ use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub(crate) fn enabled() -> bool {
-    std::env::var("YOCHACHA_FPK").as_deref() == Ok("1")
+    cfg!(unix)
+        && std::env::var("YOCHACHA_FPK").as_deref() == Ok("1")
         && std::env::var_os("TRIM_APPDEST").is_some()
 }
 pub(crate) struct Runtime {

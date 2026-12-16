@@ -32,7 +32,9 @@ CDN 可选，默认由主站直连提供媒体。**仅加密库可以启用 CDN*
 
 沿用主站进程和端口，无需加载 `compose.cdn.yaml`。不要设置 `YOCHACHA_CDN_KEY_FILE`、`YOCHACHA_CDN_KEY` 或 `YOCHACHA_CDN_SOCKET`，任一变量存在都会选择独立模式。设置 `YOCHACHA_CDN_SITES` 后只能选择清单中的地址。
 
-首次保存时，主站在活动库数据目录写入 `distribution.key`（权限 `0600`）和 `distribution.sealed`。能同时读取两者的人可以解密配置。请限制目录权限，部署密钥只留在主站。接下来直接[保存配置](#保存配置)。
+[Windows 托盘](../windows/README.md)支持主站直连和内置回源。Windows 版通过当前用户的 DPAPI 保护 `distribution.key`，不提供独立回源进程。换账号或跨设备恢复后重新配置。托盘修改端口后，请更新代理示例中的端口。
+
+在 Linux 和 macOS 上首次保存时，主站在活动库数据目录写入 `distribution.key`（权限 `0600`）和 `distribution.sealed`。能同时读取两者的人可以解密配置。请限制目录权限，部署密钥只留在主站。接下来直接[保存配置](#保存配置)。
 
 ## 独立回源
 
@@ -76,7 +78,7 @@ docker compose -f compose.yaml -f compose.cdn.yaml exec -T origin sh -ec 'test -
 
 从源码构建时使用仓库根目录的 `compose.yaml`，省略 `YOCHACHA_IMAGE`，先用两个文件执行 `build gallery`，再启动两项服务。外置媒体目录请单独只读挂载到 `origin` 的 `/objects`，保留目录结构。不要把整个图库卷或部署密钥挂给回源进程。
 
-### 原生包
+### Linux 和 macOS 原生包
 
 用相同 UID 运行 `./start.sh` 和 `./yo-origin`，两者设置相同的 `YOCHACHA_CDN_SOCKET` 绝对路径，父目录权限 `0700`。
 

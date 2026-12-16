@@ -1,20 +1,24 @@
 //! Keep the library and prefix directories pinned during every operation.
 //! The on-disk name is independent of the original ID used for authentication.
 use crate::{Error, Result, Store};
-use rustix::fs::{
-    AtFlags, FileType, Mode, OFlags, RenameFlags, fsync, linkat, mkdirat, open, openat,
-    renameat_with, statat, unlinkat,
-};
-use rustix::io::Errno;
+#[cfg(unix)]
+mod unix;
+#[cfg(unix)]
+use unix::*;
+#[cfg(windows)]
+mod windows;
 use std::{fs::File, io, path::Path, sync::Arc};
 use uuid::Uuid;
+#[cfg(windows)]
+use windows::*;
 
-const READ: OFlags = OFlags::RDONLY
-    .union(OFlags::CLOEXEC)
-    .union(OFlags::NOFOLLOW)
-    .union(OFlags::NONBLOCK);
 const PREFIX: usize = 3;
 pub const PREFIX_DIRS: u64 = 1 << (4 * PREFIX);
+
+#[cfg(unix)]
+pub(super) type Root = File;
+#[cfg(windows)]
+pub(super) type Root = tokio::sync::RwLock<Option<File>>;
 
 fn optional<T>(r: io::Result<T>) -> io::Result<Option<T>> {
     match r {
@@ -22,49 +26,6 @@ fn optional<T>(r: io::Result<T>) -> io::Result<Option<T>> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }
-}
-
-fn directory(root: &File, name: &str, create: bool) -> io::Result<File> {
-    let prefix = &name[..PREFIX];
-    let get = || openat(root, prefix, READ | OFlags::DIRECTORY, Mode::empty());
-    let fd = match get() {
-        Err(Errno::NOENT) if create => {
-            match mkdirat(root, prefix, Mode::RWXU) {
-                Ok(()) | Err(Errno::EXIST) => (),
-                Err(e) => return Err(e.into()),
-            }
-            fsync(root)?;
-            get()?
-        }
-        other => other?,
-    };
-    Ok(fd.into())
-}
-
-fn size(dir: &File, name: &str) -> io::Result<u64> {
-    let st = statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?;
-    if FileType::from_raw_mode(st.st_mode) != FileType::RegularFile || st.st_size < 0 {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-    Ok(st.st_size as u64)
-}
-
-fn read(dir: &File, name: &str) -> io::Result<File> {
-    let file = File::from(openat(dir, name, READ, Mode::empty())?);
-    if !file.metadata()?.is_file() {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-    Ok(file)
-}
-
-fn create(dir: &File, name: &str) -> io::Result<File> {
-    Ok(openat(
-        dir,
-        name,
-        OFlags::WRONLY | OFlags::CLOEXEC | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW,
-        Mode::RUSR | Mode::WUSR,
-    )?
-    .into())
 }
 
 fn lookup<T>(root: &File, name: &str, op: impl Fn(&File, &str) -> io::Result<T>) -> io::Result<T> {
@@ -104,7 +65,7 @@ impl Pending {
 impl Drop for Pending {
     fn drop(&mut self) {
         if let Some(name) = self.name.as_deref() {
-            let _ = unlinkat(&self.dir, name, AtFlags::empty());
+            let _ = unlink(&self.dir, name);
         }
     }
 }
@@ -112,13 +73,33 @@ impl Drop for Pending {
 impl Store {
     pub async fn existing(path: &Path) -> Result<Self> {
         let path = path.to_owned();
-        let fd = tokio::task::spawn_blocking(move || {
-            open(path, READ | OFlags::DIRECTORY, Mode::empty())
-        })
-        .await
-        .map_err(io::Error::other)?
-        .map_err(io::Error::from)?;
-        Ok(Self(Arc::new(fd.into())))
+        let fd = tokio::task::spawn_blocking(move || open_root(&path))
+            .await
+            .map_err(io::Error::other)??;
+        #[cfg(windows)]
+        let fd = Root::new(Some(fd));
+        Ok(Self(Arc::new(fd)))
+    }
+
+    #[cfg(unix)]
+    async fn root(&self) -> Result<Arc<File>> {
+        Ok(self.0.clone())
+    }
+
+    #[cfg(windows)]
+    async fn root(&self) -> Result<tokio::sync::OwnedRwLockReadGuard<Option<File>, File>> {
+        tokio::sync::OwnedRwLockReadGuard::try_map(
+            self.0.clone().read_owned().await,
+            Option::as_ref,
+        )
+        .map_err(|_| Error::Invalid)
+    }
+
+    // The root denies FILE_SHARE_DELETE. Release it across all clones only
+    // after the generation switch commits, waiting for active filesystem calls.
+    #[cfg(windows)]
+    pub async fn close(&self) {
+        self.0.write().await.take();
     }
 
     async fn run<T: Send + 'static>(
@@ -130,7 +111,7 @@ impl Store {
             .map_err(|_| Error::Invalid)?
             .simple()
             .to_string();
-        let root = self.0.clone();
+        let root = self.root().await?;
         Ok(tokio::task::spawn_blocking(move || op(&root, &name))
             .await
             .map_err(io::Error::other)??)
@@ -176,7 +157,7 @@ impl Store {
         self.run(id, |root, name| {
             if let Some((dir, _)) = unique(root, name)? {
                 let parent = dir.as_ref().unwrap_or(root);
-                unlinkat(parent, name, AtFlags::empty())?;
+                unlink(parent, name)?;
                 fsync(parent)?;
             }
             Ok(())
@@ -187,17 +168,13 @@ impl Store {
     // Only for the retired base library. Its database is retained until all
     // batches are durable, so interrupted batches can safely be replayed.
     pub async fn retire_batch(&self, ids: Vec<Uuid>) -> Result<()> {
-        let root = self.0.clone();
+        let root = self.root().await?;
         tokio::task::spawn_blocking(move || -> io::Result<()> {
             let mut dirs = std::collections::BTreeMap::new();
             for id in ids {
                 let name = id.simple().to_string();
                 if let Some((dir, _)) = unique(&root, &name)? {
-                    unlinkat(
-                        dir.as_ref().unwrap_or(&root),
-                        name.as_str(),
-                        AtFlags::empty(),
-                    )?;
+                    unlink(dir.as_ref().unwrap_or(&root), &name)?;
                     if let Some(dir) = dir {
                         dirs.insert(name[..PREFIX].to_owned(), dir);
                     }
@@ -206,10 +183,8 @@ impl Store {
             for (prefix, dir) in dirs {
                 fsync(&dir)?;
                 // Never recurse into a shared bucket or remove foreign entries.
-                match unlinkat(&root, prefix.as_str(), AtFlags::REMOVEDIR) {
-                    Ok(()) | Err(Errno::NOTEMPTY | Errno::EXIST | Errno::NOENT) => (),
-                    Err(e) => return Err(e.into()),
-                }
+                drop(dir);
+                remove_bucket(&root, &prefix)?;
             }
             fsync(&root)?;
             Ok(())
@@ -220,7 +195,10 @@ impl Store {
     }
 
     pub async fn snapshot(&self, dest: &Store, id: &str, expected: u64) -> Result<()> {
-        let dest = dest.0.clone();
+        if Arc::ptr_eq(&self.0, &dest.0) {
+            return Err(Error::Invalid);
+        }
+        let dest = dest.root().await?;
         self.run(id, move |root, name| {
             let (dir, len) = unique(root, name)?.ok_or(io::ErrorKind::NotFound)?;
             if len != expected {
@@ -228,7 +206,7 @@ impl Store {
             }
             let src = dir.as_ref().unwrap_or(root);
             let dst = directory(&dest, name, true)?;
-            if linkat(src, name, &dst, name, AtFlags::empty()).is_err() {
+            if link(src, name, &dst).is_err() {
                 let mut input = read(src, name)?;
                 let mut out = create(&dst, name)?;
                 if io::copy(&mut input, &mut out)? != expected {
@@ -270,7 +248,7 @@ impl Migration<'_> {
                     dir
                 } else {
                     let dir = directory(root, name, true)?;
-                    renameat_with(root, name, &dir, name, RenameFlags::NOREPLACE)?;
+                    relocate(root, name, &dir)?;
                     dir
                 };
                 Ok((name[..PREFIX].to_owned(), dir, moved))
@@ -284,7 +262,7 @@ impl Migration<'_> {
         if self.dirs.is_empty() {
             return Ok(());
         }
-        let root = self.store.0.clone();
+        let root = self.store.root().await?;
         tokio::task::spawn_blocking(move || -> io::Result<()> {
             for dir in self.dirs.values() {
                 fsync(dir)?;
@@ -315,10 +293,33 @@ fn unique(root: &File, name: &str) -> io::Result<Option<(Option<File>, u64)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{
-        fs,
-        os::unix::fs::{MetadataExt, symlink},
-    };
+    use std::fs;
+    #[cfg(unix)]
+    use std::os::unix::fs::{MetadataExt, symlink};
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn retiring_a_generation_releases_the_pinned_directory_for_all_clones() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("retiring");
+        let store = Store::init(&path).await.unwrap();
+        let other = store.clone();
+        let active = store.root().await.unwrap();
+        assert!(fs::remove_dir(&path).is_err());
+        assert!(
+            tokio::time::timeout(std::time::Duration::ZERO, other.close())
+                .await
+                .is_err()
+        );
+        drop(active);
+        store.close().await;
+        other.close().await;
+        fs::remove_dir(&path).unwrap();
+        // A stale worker must never follow a reused path to its replacement.
+        fs::create_dir(&path).unwrap();
+        assert!(other.begin(&Uuid::new_v4().to_string()).await.is_err());
+        assert_eq!(fs::read_dir(&path).unwrap().count(), 0);
+    }
 
     #[tokio::test]
     async fn replay_preserves_ciphertext_and_file_identity() {
@@ -360,8 +361,12 @@ mod tests {
             assert!(!store.migration().relocate(&id, meta.len()).await.unwrap());
             assert_eq!(reader.part(0, n - 1).await.unwrap(), b"private media");
             assert_eq!(fs::read(&new).unwrap(), before);
-            let after = fs::metadata(&new).unwrap();
-            assert_eq!((meta.dev(), meta.ino()), (after.dev(), after.ino()));
+            #[cfg(unix)]
+            {
+                let after = fs::metadata(&new).unwrap();
+                assert_eq!((meta.dev(), meta.ino()), (after.dev(), after.ino()));
+            }
+            drop(reader);
             assert!(!old.exists());
             store.read(&id, key, n).await.unwrap();
             store.delete(&id).await.unwrap();
@@ -385,17 +390,38 @@ mod tests {
         assert!(store.write("../x", None).await.is_err());
         assert!(store.migration().relocate(&id, 3).await.is_err());
         fs::write(&old, b"old").unwrap();
+        #[cfg(unix)]
         symlink(outside.path(), &prefix).unwrap();
+        #[cfg(windows)]
+        fs::create_dir(root.join("outside")).unwrap();
+        #[cfg(windows)]
+        assert!(
+            std::process::Command::new("cmd.exe")
+                .args(["/d", "/c", "mklink", "/J", "bucket"])
+                .arg(root.join("outside"))
+                .current_dir(root)
+                .status()
+                .unwrap()
+                .success()
+        );
+        #[cfg(windows)]
+        fs::rename(root.join("bucket"), &prefix).unwrap();
         assert!(store.open_raw(&id).await.is_err());
         assert!(store.delete(&id).await.is_err());
         assert!(store.migration().relocate(&id, 3).await.is_err());
         assert!(!new.exists());
+        #[cfg(windows)]
+        fs::remove_dir(&prefix).unwrap();
+        #[cfg(unix)]
         fs::remove_file(&prefix).unwrap();
         fs::create_dir(&prefix).unwrap();
-        symlink(&old, &new).unwrap();
-        assert!(store.open_raw(&id).await.is_err());
-        assert!(store.check_size(&id, false, 3).await.is_err());
-        fs::remove_file(&new).unwrap();
+        #[cfg(unix)]
+        {
+            symlink(&old, &new).unwrap();
+            assert!(store.open_raw(&id).await.is_err());
+            assert!(store.check_size(&id, false, 3).await.is_err());
+            fs::remove_file(&new).unwrap();
+        }
         fs::write(&new, b"new").unwrap();
         assert!(store.open_raw(&id).await.is_err());
         assert!(store.migration().relocate(&id, 3).await.is_err());
@@ -414,7 +440,7 @@ mod tests {
     #[test]
     fn missing_old_path_after_concurrent_move_retries_new_path() {
         let tmp = tempfile::tempdir().unwrap();
-        let root = File::open(tmp.path()).unwrap();
+        let root = open_root(tmp.path()).unwrap();
         let name = Uuid::new_v4().simple().to_string();
         let dir = directory(&root, &name, true).unwrap();
         fs::write(tmp.path().join(&name), b"old").unwrap();
@@ -422,7 +448,7 @@ mod tests {
         let len = lookup(&root, &name, |fd, n| {
             let result = size(fd, n);
             if calls.replace(calls.get() + 1) == 0 {
-                renameat_with(&root, n, &dir, n, RenameFlags::NOREPLACE).unwrap();
+                relocate(&root, n, &dir).unwrap();
             }
             result
         })
@@ -433,7 +459,7 @@ mod tests {
     #[test]
     fn permission_denial_never_falls_back_to_a_legacy_object() {
         let tmp = tempfile::tempdir().unwrap();
-        let root = File::open(tmp.path()).unwrap();
+        let root = open_root(tmp.path()).unwrap();
         let name = Uuid::new_v4().simple().to_string();
         let _dir = directory(&root, &name, true).unwrap();
         fs::write(tmp.path().join(&name), b"old").unwrap();

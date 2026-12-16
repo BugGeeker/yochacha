@@ -106,14 +106,8 @@ pub(super) async fn confirm(
                     return Err(e);
                 }
             };
-            for (_, user) in app.sessions.write().await.drain() {
-                user.cancel.cancel();
-            }
-            for (_, grant) in app.grants.write().await.drain() {
-                grant.cancel.cancel();
-            }
             c.live.lock().await.clear();
-            app.db.close().await;
+            super::identity::retire(&app).await;
             if resume(&next).await.is_err() {
                 c.reset_failed.store(true, Ordering::SeqCst);
                 tracing::error!("清盘未完成，请检查存储权限后重启服务继续清理");

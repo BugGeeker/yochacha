@@ -12,11 +12,12 @@
 | 设备 | 安装方式 | 默认数据位置 |
 | --- | --- | --- |
 | Linux、NAS、Docker Desktop（Linux 容器） | [Docker Hub 镜像](#docker-hub-镜像) | Compose 卷 `library`，挂载到 `/data` |
+| Windows 10 / 11 x64 | [当前用户安装程序与托盘](windows/README.md) | 首次启动选择本地固定 NTFS 目录，默认 `%LOCALAPPDATA%\Yochacha\Library` |
 | Linux、macOS | [原生包](#linux-与-macos-原生包) | 运行用户的 `$HOME/.yochacha` |
 | 飞牛 fnOS ≥ 1.2.1200 | [签名 FPK](#飞牛-fnos) | `/var/apps/yochacha/var/data` |
 | 本地开发或试用源码 | [从源码构建 Docker 镜像](#从源码构建-docker-镜像) | Compose 卷 `library` |
 
-Docker 镜像、原生包和飞牛 FPK 均自带 [PDF 藏品](pdf.md) 处理工具。安装后即可导入和阅读，无需另装 Poppler。原生包请完整解压，保留同级的 `bin/` 和 `share/`，用 `./start.sh` 启动。
+Docker 镜像、原生包和飞牛 FPK 均自带 [PDF 藏品](pdf.md) 处理工具。安装后即可导入和阅读，无需另装 Poppler。Linux 和 macOS 原生包请完整解压，保留同级的 `bin/` 和 `share/`，用 `./start.sh` 启动。
 
 发行包和镜像均自带 FFmpeg 与 FFprobe。Intel / AMD 64 位选 `amd64`，Apple 芯片或 64 位 ARM 选 `arm64`。原生包和 FPK 从 [GitHub Releases](https://github.com/kci-lnk/yochacha/releases) 下载，核对同一版本的 `SHA256SUMS`。
 
@@ -89,7 +90,7 @@ docker compose up -d --build --wait
 
 1. 在可信主机上配置 HTTPS 反向代理，转发到 `127.0.0.1:4380` 或实际端口。容器中的回环地址指向容器自身，分容器部署请使用私有网络。
 2. 保留 Host、Cookie、Range 和流式响应，允许大文件上传，关闭代理缓存与请求、响应落盘缓冲。限制后端端口直连。
-3. Compose 在 `.env` 中设 `YOCHACHA_SECURE=1` 并运行 `docker compose up -d --wait`。原生包用 `YOCHACHA_SECURE=1 ./start.sh` 启动。该选项控制 Cookie，TLS 证书仍需由代理提供。
+3. Compose 在 `.env` 中设 `YOCHACHA_SECURE=1` 并运行 `docker compose up -d --wait`。Linux 和 macOS 原生包用 `YOCHACHA_SECURE=1 ./start.sh` 启动。该选项控制 Cookie，TLS 证书仍需由代理提供。
 4. 从 HTTPS 地址验证登录、上传和视频拖动。仅当加密库需要分发媒体时再配置 [CDN](cdn/README.md)，登录和管理请求始终走主站。
 
 ## 备份、升级与回滚
@@ -102,7 +103,8 @@ docker compose up -d --build --wait
 | --- | --- |
 | 发行镜像 | 比对目标版 Compose 附件，保留本地配置。已使用 `latest` 时直接运行下方命令。原来使用数字标签的实例可先在 `.env` 中改为 `YOCHACHA_VERSION=latest` 或指定目标标签 |
 | 源码 Compose | 切到目标源码，重新执行 `docker compose up -d --build --wait` |
-| 原生包 | 停止旧进程，将新包解压到独立目录，用原用户、数据目录和媒体路径启动 |
+| Windows | 备份后以原 Windows 用户运行新版安装程序，保留图库和配置，详见[升级与卸载](windows/README.md#升级与卸载) |
+| Linux、macOS 原生包 | 停止旧进程，将新包解压到独立目录，用原用户、数据目录和媒体路径启动 |
 | 原生 FPK | 停服备份应用数据，在应用中心覆盖升级，确认端口和数据目录 |
 
 ```sh

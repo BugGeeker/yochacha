@@ -65,14 +65,8 @@ impl Candidate {
         };
         match restore {
             Ok(ready) => {
-                for (_, user) in app.sessions.write().await.drain() {
-                    user.cancel.cancel()
-                }
-                for (_, grant) in app.grants.write().await.drain() {
-                    grant.cancel.cancel()
-                }
                 let _ = fs::remove_file(app.backup.data().join("setup-token")).await;
-                app.db.close().await;
+                crate::backup::identity::retire(&app).await;
                 install(ready)
             }
             Err(e) => {

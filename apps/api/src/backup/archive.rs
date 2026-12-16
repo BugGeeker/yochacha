@@ -382,6 +382,9 @@ impl Reader {
             }
             out.flush().await?;
             out.sync_all().await?;
+            #[cfg(windows)]
+            drop(dir);
+            #[cfg(unix)]
             if let Some(dir) = dir {
                 dir.sync_all().await?;
             }

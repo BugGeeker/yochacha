@@ -4,7 +4,7 @@ use crate::state::App;
 use axum::extract::DefaultBodyLimit;
 use axum::http::StatusCode;
 use std::path::Path as FsPath;
-use tokio::fs::{self, File};
+use tokio::fs;
 use uuid::Uuid;
 mod archive;
 mod export;
@@ -15,7 +15,7 @@ mod upload;
 
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
-        tracing::warn!(kind=?e.kind(),"备份存储操作失败");
+        tracing::warn!(kind=?e.kind(), os_code=?e.raw_os_error(),"备份存储操作失败");
         Self(
             StatusCode::INTERNAL_SERVER_ERROR,
             "请检查备份文件、磁盘空间与读写权限",
@@ -51,13 +51,44 @@ async fn private(path: &FsPath) -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
+fn free(path: &FsPath) -> Result<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let path = path
+        .as_os_str()
+        .encode_wide()
+        .chain([0])
+        .collect::<Vec<_>>();
+    let mut available = 0;
+    // SAFETY: nul-terminated path and one valid output pointer.
+    if unsafe {
+        GetDiskFreeSpaceExW(
+            path.as_ptr(),
+            &mut available,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    } == 0
+    {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(available)
+}
+
+#[cfg(unix)]
 fn free(path: &FsPath) -> Result<u64> {
     let v = rustix::fs::statvfs(path).map_err(std::io::Error::from)?;
     Ok((v.f_bavail as u64).saturating_mul(v.f_frsize as u64))
 }
 
 async fn sync_dir(path: &FsPath) -> Result<()> {
-    File::open(path).await?.sync_all().await?;
+    #[cfg(unix)]
+    fs::File::open(path).await?.sync_all().await?;
+    #[cfg(windows)]
+    if !fs::symlink_metadata(path).await?.is_dir() {
+        return Err(invalid());
+    }
     Ok(())
 }
 mod control;

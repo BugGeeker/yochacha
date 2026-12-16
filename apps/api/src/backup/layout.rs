@@ -53,6 +53,10 @@ pub(super) async fn mark_new(c: &Control) -> Result<()> {
 // Hold access across each bounded batch so reset/restore can never switch under us.
 // Only contend for unlink if free. Backups and deletes take priority between batches.
 async fn step(app: &App) -> Result<Option<Duration>> {
+    #[cfg(windows)]
+    let Some(_batch) = crate::bootstrap::desktop::batch() else {
+        return Ok(Some(BUSY));
+    };
     let c = &app.backup;
     let Ok(_access) = c.access.try_read() else {
         return Ok(Some(BUSY));

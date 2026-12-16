@@ -1,11 +1,14 @@
 use super::{App, Path, Result, crypto};
 use axum::{Router, extract::Request, http::HeaderMap, response::IntoResponse};
-use std::{
-    env, fs,
-    io::{Read, Write},
-    os::unix::fs::PermissionsExt,
-};
+use std::{env, io::Write};
+#[cfg(unix)]
+use std::{fs, io::Read, os::unix::fs::PermissionsExt};
 use tower::ServiceExt;
+#[cfg(windows)]
+#[path = "dpapi.rs"]
+mod dpapi;
+#[cfg(windows)]
+use dpapi::read;
 
 pub(super) fn managed() -> bool {
     [
@@ -19,6 +22,7 @@ pub(super) fn managed() -> bool {
 pub(super) fn editable() -> bool {
     managed() && env::var_os("YOCHACHA_CDN_SITES").is_none()
 }
+#[cfg(unix)]
 fn read(path: &Path) -> Option<crypto::Key> {
     use rustix::fs::{Mode, OFlags, open};
     let fd = open(
@@ -48,11 +52,16 @@ pub(super) fn persist(file: &Path, key: &crypto::Key) -> Result<()> {
     let path = file.with_extension("key");
     if !path.try_exists()? && !file.try_exists()? {
         let mut tmp = tempfile::NamedTempFile::new_in(file.parent().unwrap())?;
+        #[cfg(unix)]
         tmp.as_file()
             .set_permissions(fs::Permissions::from_mode(0o600))?;
+        #[cfg(windows)]
+        tmp.write_all(&dpapi::protect(key)?)?;
+        #[cfg(unix)]
         tmp.write_all(zeroize::Zeroizing::new(crypto::encode(key)).as_bytes())?;
         tmp.as_file().sync_all()?;
         tmp.persist_noclobber(&path).map_err(|e| e.error)?;
+        #[cfg(unix)]
         fs::File::open(file.parent().unwrap())?.sync_all()?;
     }
     if read(&path).as_ref() != Some(key) {
@@ -107,7 +116,7 @@ pub(crate) fn with_origin(app: &App, gallery: Router) -> Router {
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     #[test]

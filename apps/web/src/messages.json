@@ -3430,11 +3430,11 @@
     "{edge} の証明書と DNS を設定し、オリジンと Host ヘッダーには {origin} のホスト名を指定してください。",
     "{edge}의 인증서와 DNS를 설정하세요. 원본 서버와 Host 헤더에는 {origin}의 호스트 이름을 사용하세요."
   ],
-  "将 HTTPS 443 转发至主服务端口（默认 4380）。": [
-    "將 HTTPS 443 轉送至主服務連接埠（預設 4380）。",
-    "Forward HTTPS traffic on port 443 to the main service port (4380 by default).",
-    "HTTPS のポート 443 からメインサービスのポート（既定値 4380）に転送してください。",
-    "HTTPS 443 포트의 트래픽을 메인 서비스 포트(기본값 4380)로 전달하세요."
+  "将 HTTPS 443 转发至主服务端口 {port}。": [
+    "將 HTTPS 443 轉送至主服務連接埠 {port}。",
+    "Forward HTTPS traffic on port 443 to the main service port {port}.",
+    "HTTPS のポート 443 からメインサービスのポート {port}に転送してください。",
+    "HTTPS 443 포트의 트래픽을 메인 서비스 포트 {port}(으)로 전달하세요."
   ],
   "将 HTTPS 443 转发至本机 4381 端口。": [
     "將 HTTPS 443 轉送至本機的 4381 連接埠。",

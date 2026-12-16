@@ -1492,6 +1492,8 @@ export interface components {
             editable: boolean;
             invalid: boolean;
             managed: boolean;
+            /** Format: int32 */
+            managed_port?: number | null;
             origin_key?: string | null;
             revision: string;
             signing_key?: string | null;

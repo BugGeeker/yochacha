@@ -12,7 +12,7 @@ use axum::{
     extract::{Path, Query, State},
 };
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, io::Read, os::unix::fs::MetadataExt, sync::Arc};
+use std::{collections::HashSet, io::Read, sync::Arc};
 use utoipa::ToSchema;
 
 // A directory lookup may have waited on a slow NAS or the external gateway.
@@ -170,6 +170,11 @@ fn collect(
             scan.skipped += 1;
             continue;
         };
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        #[cfg(windows)]
+        let _ = &seen;
+        #[cfg(unix)]
         if !seen.insert((m.dev(), m.ino())) {
             continue;
         }

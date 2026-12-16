@@ -4,6 +4,7 @@ use crate::state::Inner;
 use sha2::{Digest, Sha256};
 use std::sync::Weak;
 use subtle::ConstantTimeEq;
+#[cfg(unix)]
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{UnixListener, UnixStream},
@@ -15,6 +16,9 @@ static ACTIVE: RwLock<Weak<Inner>> = RwLock::new(Weak::new());
 pub(crate) fn activate(app: &App) {
     *ACTIVE.write().unwrap() = Arc::downgrade(&app.0)
 }
+#[cfg(windows)]
+pub(crate) fn listen() {}
+#[cfg(unix)]
 pub(crate) fn listen() {
     let Some(path) = env::var_os("YOCHACHA_CDN_SOCKET") else {
         return;

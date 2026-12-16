@@ -8,7 +8,6 @@ use axum::{
 use sha2::{Digest, Sha256};
 use std::{io::SeekFrom, path::PathBuf, sync::Arc};
 use tokio::{
-    fs::File,
     io::{AsyncReadExt, AsyncSeekExt},
     sync::Semaphore,
     time::{Duration, timeout},
@@ -118,6 +117,23 @@ async fn serve(
     } else {
         let (disk, offset, len) = span(size, blocks, index).ok_or(invalid)?;
         // 逐层固定目录描述符，拒绝代际目录和对象符号链接。FIFO 也不能阻塞读取线程。
+        #[cfg(windows)]
+        let mut file = {
+            let mut path = state.dir;
+            if generation != "base" {
+                path.push(format!(
+                    "library-{}",
+                    Uuid::parse_str(&generation).map_err(|_| invalid)?
+                ));
+            }
+            yo_storage::Store::existing(&path)
+                .await
+                .map_err(|_| invalid)?
+                .open_raw(&version.to_string())
+                .await
+                .map_err(|_| invalid)?
+        };
+        #[cfg(unix)]
         let mut file = tokio::task::spawn_blocking(move || {
             use rustix::fs::{Mode, OFlags, open, openat};
             let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
@@ -127,7 +143,7 @@ async fn serve(
                 dir = openat(&dir, name, flags | OFlags::DIRECTORY, Mode::empty()).ok()?;
             }
             let file = yo_storage::open_object(&dir.into(), version).ok()?;
-            Some(File::from_std(file))
+            Some(tokio::fs::File::from_std(file))
         })
         .await
         .ok()

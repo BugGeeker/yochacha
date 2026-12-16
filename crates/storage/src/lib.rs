@@ -29,7 +29,7 @@ impl From<yo_crypto::Invalid> for Error {
 }
 pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Clone)]
-pub struct Store(Arc<std::fs::File>);
+pub struct Store(Arc<layout::Root>);
 impl Store {
     pub async fn init(path: &Path) -> Result<Self> {
         fs::create_dir_all(path).await?;
@@ -169,6 +169,7 @@ impl Writer {
         }
         self.file.flush().await?;
         self.file.sync_all().await?;
+        #[cfg(unix)]
         File::from_std(self.pending.dir.try_clone()?)
             .sync_all()
             .await?;

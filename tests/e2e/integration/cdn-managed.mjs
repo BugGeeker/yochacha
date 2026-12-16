@@ -20,6 +20,7 @@ try {
   await a("vault/verify-recovery", await a("vault/setup", login));
   const state = await a("admin/cdn");
   assert(state.available && state.managed && state.editable);
+  assert.equal(state.managed_port, Number(new URL(s.base).port));
   const config = {
     ...state.config,
     edge: "https://cdn.example.com",

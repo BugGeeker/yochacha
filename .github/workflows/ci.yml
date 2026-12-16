@@ -5,6 +5,10 @@ on:
     branches: [main]
   workflow_dispatch:
   workflow_call:
+    inputs:
+      migration:
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -31,6 +35,15 @@ jobs:
       - run: pnpm check
       - run: node tests/e2e/integration/static-cache.mjs
       - run: pnpm test:integration
+      - if: inputs.migration
+        run: node scripts/windows/migration.mjs create target/ycb-fixtures
+      - if: inputs.migration
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-ycb-input
+          path: target/ycb-fixtures/
+          retention-days: 1
+          if-no-files-found: error
       - run: pnpm test:e2e
       - run: pnpm test:cdn
       - run: pnpm test:dev
@@ -40,4 +53,33 @@ jobs:
         with:
           name: web
           path: apps/web/dist/
+          if-no-files-found: error
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22.22.3
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: node scripts/check-release-version.mjs
+      - run: choco install nsis --no-progress -y
+      - run: python scripts/windows/package.py --probe
+      - run: corepack pnpm install --frozen-lockfile
+      - run: corepack pnpm --filter @yochacha/web build
+      - run: cargo test --workspace --locked
+      - run: cargo build --release --locked --bin yochacha
+      - run: python scripts/windows/package.py
+      - name: Install and test the offline Windows package
+        run: ./scripts/windows/verify-installer.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-amd64
+          path: |
+            dist/*-windows-amd64.exe
+            dist/*-windows-amd64.exe.sha256
+          compression-level: 0
           if-no-files-found: error

@@ -1,8 +1,15 @@
-use crate::http::error::{Result, bad, conflict, denied, missing};
+use crate::http::error::{Result, conflict, denied};
+#[cfg(unix)]
+use crate::http::error::{bad, missing};
+#[cfg(unix)]
 use axum::body::Bytes;
+#[cfg(unix)]
 use http_body_util::{BodyExt, Full, Limited};
+#[cfg(unix)]
 use hyper::Request;
+#[cfg(unix)]
 use hyper_util::rt::TokioIo;
+#[cfg(unix)]
 use rustix::fs::{self, AtFlags, FileType, Mode, OFlags};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -10,7 +17,6 @@ use std::{
     collections::BTreeMap,
     env,
     fs::File,
-    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 use utoipa::ToSchema;
@@ -29,6 +35,11 @@ pub(super) struct FnosEntry {
     pub size: u64,
 }
 
+#[cfg(windows)]
+async fn gateway(_: String, _: &Path) -> Option<Vec<String>> {
+    None
+}
+#[cfg(unix)]
 async fn gateway(token: String, socket: &Path) -> Option<Vec<String>> {
     let conn = tokio::net::UnixStream::connect(socket).await.ok()?;
     let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(conn))
@@ -106,6 +117,7 @@ pub(super) fn directory_name(path: &Path) -> String {
         .to_string_lossy()
         .into_owned()
 }
+#[cfg(unix)]
 fn validate(path: &str) -> Result<()> {
     if !path.is_empty()
         && path
@@ -144,11 +156,25 @@ fn open_root(path: &Path, flags: OFlags) -> Result<std::os::fd::OwnedFd> {
     }
     Ok(dir)
 }
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(unix, not(target_os = "linux")))]
 fn open_root(path: &Path, flags: OFlags) -> Result<std::os::fd::OwnedFd> {
     fs::open(path, flags, Mode::empty()).map_err(|_| denied())
 }
 
+#[cfg(windows)]
+impl FnosRef {
+    pub(super) fn open(&self, _: &Roots) -> Result<File> {
+        Err(denied())
+    }
+    pub(super) fn list(&self, _: &File) -> Result<Vec<FnosEntry>> {
+        Err(denied())
+    }
+}
+#[cfg(windows)]
+pub(super) fn stamp(_: &std::fs::Metadata) -> String {
+    String::new()
+}
+#[cfg(unix)]
 impl FnosRef {
     // Traverse by descriptor. No string prefix comparison, canonicalize/open race,
     // symlinks, or blocking reads from a FIFO.
@@ -227,7 +253,9 @@ impl FnosRef {
         Ok(items)
     }
 }
+#[cfg(unix)]
 pub(super) fn stamp(meta: &std::fs::Metadata) -> String {
+    use std::os::unix::fs::MetadataExt;
     format!(
         "{}:{}:{}:{}:{}:{}:{}",
         meta.dev(),
@@ -240,6 +268,7 @@ pub(super) fn stamp(meta: &std::fs::Metadata) -> String {
     )
 }
 
+#[cfg(unix)]
 #[cfg(test)]
 mod tests {
     use super::*;

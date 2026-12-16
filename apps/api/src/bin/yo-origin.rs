@@ -1,11 +1,20 @@
 // 独立二进制。没有 App、SQLite、会话、媒体密钥或解密路径。
+#[cfg(unix)]
 #[path = "../origin.rs"]
 mod origin;
+#[cfg(unix)]
 use std::{env, path::PathBuf};
+#[cfg(unix)]
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, UnixStream},
 };
+#[cfg(windows)]
+fn main() -> std::process::ExitCode {
+    eprintln!("Windows 仅支持内置回源");
+    std::process::ExitCode::FAILURE
+}
+#[cfg(unix)]
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
     let dir = PathBuf::from(env::var_os("YOCHACHA_MEDIA").expect("缺少媒体目录"));

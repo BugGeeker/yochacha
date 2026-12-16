@@ -8,7 +8,6 @@ use crate::{
 use std::process::Stdio;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    process::Command,
     time::{Duration, timeout},
 };
 
@@ -27,7 +26,7 @@ impl Task<'_> {
             .store
             .read(&self.orig.v, fk, self.orig.size)
             .await?;
-        let mut command = Command::new(bin);
+        let mut command = yo_media::command(bin);
         command
             .env("LC_ALL", "C")
             .args(args)

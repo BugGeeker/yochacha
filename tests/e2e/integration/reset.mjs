@@ -45,22 +45,47 @@ try {
     join(s.data, "backups", exp.taskId + ".ycb"),
     join(s.data, "backups", password() + ".ycb"),
   );
-  const plan = await a("admin/restores/preview", {
-    ...proof,
-    source: exp.taskId,
-    server: true,
-  });
-  await a("admin/restores/" + plan.id + "/start", {
-    ...proof,
-    confirm: true,
-    admin: login.username,
-    adminPassword: login.password,
-  });
-  for (let i = 0; i < 200; i++) {
-    await sleep(100);
-    if (!(await a("status")).maintenance) break;
+  async function restoreArchive() {
+    const plan = await a("admin/restores/preview", {
+      ...proof,
+      source: exp.taskId,
+      server: true,
+    });
+    await a("admin/restores/" + plan.id + "/start", {
+      ...proof,
+      confirm: true,
+      admin: login.username,
+      adminPassword: login.password,
+    });
+    for (let i = 0; i < 200; i++) {
+      await sleep(100);
+      if (!(await a("status")).maintenance) break;
+    }
+    await a("sessions", login);
+    assert((await a("status")).user);
   }
-  await a("sessions", login);
+  await restoreArchive();
+  assert.deepEqual(
+    (await a("admin/backups")).libraries.map((lib) => lib.id),
+    ["base"],
+  );
+  // Retire a non-base directory without restarting the service. Background
+  // workers may still hold clones of the previous generation's store.
+  await restoreArchive();
+  const retired = (await a("admin/backups")).libraries.find(
+    (lib) => lib.id !== "base",
+  );
+  assert(retired);
+  await a("admin/libraries/" + retired.id + "/remove", {
+    ...proof,
+    confirm: retired.id,
+  });
+  assert(
+    !(await readdir(join(s.data, "objects"))).includes("library-" + retired.id),
+  );
+  console.log(
+    "PASS removed retired library after two restores without restart",
+  );
   await other("sessions", login);
   assert.equal((await a("admin/backups")).libraries.length, 1);
   const sentinels = ["", "backups", "objects", "transfers"].map((dir) =>
@@ -76,6 +101,7 @@ try {
   await a(confirm, { ...valid, confirm: false }, "POST", 400);
   assert.equal((await a("collections")).items.length, 1);
   await a(confirm, valid);
+  console.log("PASS normal reset of restored encrypted library");
   await a(confirm, valid, "POST", 401);
   assert((await other("status")).setup);
   await s.restart();
@@ -120,9 +146,14 @@ try {
   });
   const block = join(s.data, "transfers", upload.id + ".part");
   await mkdir(block);
+  console.log("Testing intentional cleanup failure (expected HTTP 409)");
   await a(confirm, await ticket(), "POST", 409);
-  assert((await a("status")).maintenance);
-  assert((await a("status")).resetFailed);
+  const paused = await a("status");
+  assert(paused.maintenance && paused.resetFailed);
+  assert.equal(paused.restore, null);
+  // The old session cannot query restore records after its pool has closed.
+  await a("admin/restores/" + upload.id, undefined, "GET", 403);
+  console.log("PASS maintenance status available, retired session denied");
   await rmdir(block);
   await s.restart();
   assert((await a("status")).setup);

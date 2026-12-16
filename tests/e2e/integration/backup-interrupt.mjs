@@ -21,10 +21,10 @@ const login = { username: "curator", password: password() },
 const admin = "admin/backups",
   control = join(s.data, "transfers", "control.sqlite");
 const proof = { password: login.password };
-async function waitUntil(fn) {
-  for (let i = 0; i < 450; i++) {
+async function waitUntil(fn, interval = 50) {
+  for (let elapsed = 0; elapsed < 22500; elapsed += interval) {
     if (await fn()) return;
-    await sleep(50);
+    await sleep(interval);
   }
   throw Error("状态等待超时");
 }
@@ -107,40 +107,47 @@ try {
   await start(first.id);
   await b("gallery", undefined, "GET", 503);
   await b("admin/restores/" + first.id, undefined, "GET", 403);
-  await waitUntil(async () =>
-    ["checking", "unpacking"].includes(
-      (await a("admin/restores/" + first.id)).phase,
-    ),
-  );
-  await s.stop();
-  const ledger = new DatabaseSync(control);
-  const staged = ledger
-    .prepare("SELECT id FROM libraries WHERE state='staging'")
-    .get();
-  assert(staged);
-  assert.equal(
-    ledger.prepare("SELECT id FROM libraries WHERE state='active'").get().id,
-    "base",
-  );
-  ledger.close();
-  await s.restart();
-  await a("sessions", login);
-  assert.equal((await a("collections")).items.length, 1);
-  await assert.rejects(stat(join(s.data, "library-" + staged.id)), {
-    code: "ENOENT",
-  });
-  assert.equal((await a("admin/restores/" + first.id)).phase, "failed");
-  // 再次在新库自检阶段停止。活动库指针必须仍选择原库。
+  async function interruptRestore(id, phases) {
+    let phase;
+    await waitUntil(async () => {
+      phase = (await a("admin/restores/" + id)).phase;
+      return phases.includes(phase);
+    }, 5);
+    await s.stop();
+    const ledger = new DatabaseSync(control);
+    let staged;
+    try {
+      staged = ledger
+        .prepare("SELECT id FROM libraries WHERE state='staging'")
+        .get();
+      assert(staged);
+      assert.equal(
+        ledger.prepare("SELECT id FROM libraries WHERE state='active'").get()
+          .id,
+        "base",
+      );
+    } finally {
+      ledger.close();
+    }
+    await s.restart();
+    await a("sessions", login);
+    assert.equal((await a("collections")).items.length, 1);
+    for (const root of [s.data, join(s.data, "objects")]) {
+      await assert.rejects(stat(join(root, "library-" + staged.id)), {
+        code: "ENOENT",
+      });
+    }
+    assert.equal((await a("admin/restores/" + id)).phase, "failed");
+    console.log(
+      "PASS interrupted restore during",
+      phase,
+      "original library active, staging cleaned",
+    );
+  }
+  await interruptRestore(first.id, ["unpacking", "checking"]);
   const checking = await plan();
   await start(checking.id);
-  await waitUntil(
-    async () => (await a("admin/restores/" + checking.id)).phase === "checking",
-  );
-  await s.stop();
-  await s.restart();
-  await a("sessions", login);
-  assert.equal((await a("collections")).items.length, 1);
-  assert.equal((await a("admin/restores/" + checking.id)).phase, "failed");
+  await interruptRestore(checking.id, ["checking"]);
   const other = await plan();
   await start(other.id);
   await waitUntil(async () => {

@@ -622,6 +622,14 @@
           "managed": {
             "type": "boolean"
           },
+          "managed_port": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "origin_key": {
             "type": [
               "string",

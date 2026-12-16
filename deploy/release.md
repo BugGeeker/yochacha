@@ -9,7 +9,7 @@
 | 阶段 | 操作 | 完成标志 |
 | --- | --- | --- |
 | 核对版本 | 同步 Cargo、锁文件和 OpenAPI | 版本检查和 CI 通过 |
-| 构建候选 | 在 `main` 运行 `Release candidate`，保持 `draft=false` | 四个平台的原生包和媒体源码包可从 Actions 下载，Linux 镜像通过启动测试 |
+| 构建候选 | 在 `main` 运行 `Release candidate`，保持 `draft=false` | Linux、macOS 四个原生包、Windows x64 安装程序和媒体源码包可从 Actions 下载，Linux 镜像通过启动测试 |
 | 暂存制品 | 在同一提交运行 `Release candidate`，开启 `draft` | 生成签名 FPK、发布草稿及 GHCR 双架构版本镜像 |
 | 正式发布 | 校验附件、完成实机验收，再发布 GitHub 正式版 | 未登录用户可下载完整附件 |
 | 核对镜像 | 检查 `Sync published release to Docker Hub` 和 `Publish Docker Hub` | 版本标签匿名可读，两个 Linux 平台的启动测试通过 |
@@ -44,10 +44,24 @@ git diff -- Cargo.toml Cargo.lock packages/api-client
 
 开启 `draft` 时会先检查签名凭据和证书指纹。签名任务校验 fnpack、证书、包内文件清单、架构、版本、端口向导、图标和桌面入口。常规 CI、外部 PR 和不生成草稿的候选构建不读取签名凭据。
 
+## Windows 安装包
+
+CI 在 Windows x64 上构建网页、Rust 服务和托盘，用 NSIS 生成未签名安装程序。通过静默安装、媒体和恢复测试后，Actions 的 `windows-amd64` 制品提供 EXE 和对应的 `.sha256` 文件。候选流程复用本次 CI 的安装包，验证 Linux → Windows → macOS 的普通和加密图库迁移。暂存发布前核对该 EXE 的摘要，再将其加入统一的 `SHA256SUMS`。
+
+在 Windows 上本地构建需要 Node.js 22、pnpm、Rust MSVC x64 工具链、Python 3.12、7-Zip 和 NSIS 3。首次构建按锁定的 SHA-256 下载媒体依赖。
+
+```powershell
+corepack pnpm install --frozen-lockfile
+corepack pnpm --filter @yochacha/web build
+cargo build --release --locked --bin yochacha
+python scripts/windows/package.py
+```
+
 ## 发布前验收
 
-下载草稿中的全部附件到独立目录，运行 `shasum -a 256 -c SHA256SUMS` 或 `sha256sum -c SHA256SUMS`。校验清单应覆盖 4 个原生包、1 个媒体源码包、2 个 FPK 和 `compose.release.yaml`。
+下载草稿中的全部附件到独立目录，运行 `shasum -a 256 -c SHA256SUMS` 或 `sha256sum -c SHA256SUMS`。校验清单应覆盖 4 个原生压缩包、1 个 Windows EXE、1 个媒体源码包、2 个 FPK 和 `compose.release.yaml`。
 
+- [ ] **Windows**　在 Windows 10 和 11 x64 上按[安装说明](windows/README.md)用普通用户确认安装、升级和托盘启动。复核 Windows 媒体二进制、依赖、许可和对应源码，单独核对发行附件。
 - [ ] **原生包**　在 Linux 和 macOS 的 amd64、arm64 上解压启动，验证包内媒体工具、PDF 页数与封面、加密导入、转码、播放、升级和空目录恢复。
 - [ ] **容器**　检查 GHCR 清单包含 `linux/amd64` 与 `linux/arm64`。在正式发布前用暂存镜像测试，发行模板默认指向 Docker Hub。验证健康检查、重建保留卷、恢复，以及 Windows Docker Desktop 的 Linux 容器模式。
 - [ ] **飞牛**　在两种架构实机上验证签名安装、启停、端口变更与占用冲突、桌面入口、升级及卸载保留数据。验证从授权目录导入 PDF 后的封面、页数、打开和翻页。核对应用中心版本、进程用户和 `/api/health`，确认重新安装能读取原数据。

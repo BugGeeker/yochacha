@@ -11,7 +11,7 @@ pub use picture::{
     Output, Picture, image_pixels, picture, profile_picture, reading_preview, thumbnail,
 };
 use std::io::Error;
-pub use tools::missing_tools;
+pub use tools::{command, missing_tools};
 pub type Result<T> = std::result::Result<T, Failure>;
 #[derive(Debug, thiserror::Error)]
 pub enum Failure {

@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { hash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -12,8 +13,12 @@ export const password = () => randomUUID();
 // Upgrade and packaging tests may start a pre-PoW executable on the same port.
 const externalServers = new Set();
 export async function server(port = 4498, initialBinary, secure = false) {
+  const app = process.platform === "win32" && process.env.YO_TEST_WINDOWS_APP;
+  const current = app
+    ? join(app, "yochacha.exe")
+    : resolve(root, "target/debug/yochacha");
   // Choose a free loopback port for parallel suites, then keep it on restart.
-  if (port === 0 || process.env.YO_TEST_DYNAMIC_PORTS === "1") {
+  if (app || port === 0 || process.env.YO_TEST_DYNAMIC_PORTS === "1") {
     const probe = createServer();
     probe.listen(0, "127.0.0.1");
     await once(probe, "listening");
@@ -29,21 +34,43 @@ export async function server(port = 4498, initialBinary, secure = false) {
     JSON.stringify({ checked_at: Math.floor(Date.now() / 1000), tag: null }),
   );
   let child;
-  async function start(binary = resolve(root, "target/debug/yochacha")) {
+  async function start(binary = current) {
     child = spawn(binary, [], {
-      cwd: root,
+      cwd: app || root,
+      windowsHide: true,
       env: {
         ...process.env,
+        ...(app ? { YOCHACHA_TRAY: "1" } : {}),
         ...(binary === initialBinary ? { YOCHACHA_SETUP_TOKEN: token } : {}),
         YOCHACHA_DATA: data,
         YOCHACHA_BACKUPS: join(data, "backups"),
-        YOCHACHA_WEB: resolve(root, "apps/web/dist"),
+        YOCHACHA_WEB: app ? join(app, "web") : resolve(root, "apps/web/dist"),
         YOCHACHA_MEDIA: join(data, "objects"),
         YOCHACHA_BIND: "127.0.0.1:" + port,
         YOCHACHA_SECURE: secure ? "1" : "0",
       },
-      stdio: ["ignore", "ignore", "inherit"],
+      stdio: app
+        ? ["pipe", "pipe", "inherit"]
+        : ["ignore", "ignore", "inherit"],
     });
+    if (app) {
+      // Require this child's private readiness signal before any destructive
+      // test request. An unrelated listener cannot satisfy this check.
+      const lines = createInterface({ input: child.stdout });
+      try {
+        const [line] = await once(lines, "line", {
+          signal: AbortSignal.timeout(30000),
+        });
+        if (line !== "READY")
+          throw Error("Windows service startup failed: " + line);
+        return;
+      } catch (error) {
+        await stop();
+        throw error;
+      } finally {
+        lines.close();
+      }
+    }
     // Intel macOS binaries may need a cold translation pass on Apple silicon.
     const attempts = process.env.YO_TEST_START ? 1200 : 100;
     for (let i = 0; i < attempts; i++) {
@@ -61,7 +88,8 @@ export async function server(port = 4498, initialBinary, secure = false) {
   async function stop() {
     if (child.exitCode === null && !child.killed) {
       const done = new Promise((r) => child.once("exit", r));
-      child.kill();
+      if (!child.kill() && app)
+        throw Error("Failed to stop disposable test service");
       await done;
     }
   }
@@ -83,7 +111,7 @@ export async function server(port = 4498, initialBinary, secure = false) {
     close: async () => {
       externalServers.delete(base);
       await stop();
-      await rm(data, { recursive: true, force: true });
+      await rm(data, { recursive: true, force: true, maxRetries: 5 });
     },
   };
 }
@@ -120,18 +148,21 @@ export function client(base) {
       .join("; ");
     if (path === "sessions" && method === "POST")
       body = await loginBody(base, body, cookie);
+    const streaming = body instanceof ReadableStream;
     const r = await fetch(base + "/api/" + path, {
       method,
       headers: {
         connection: "close",
-        "content-type": Buffer.isBuffer(body)
-          ? "application/octet-stream"
-          : "application/json",
+        "content-type":
+          Buffer.isBuffer(body) || streaming
+            ? "application/octet-stream"
+            : "application/json",
         "x-yochacha": "1",
         cookie,
         ...extra,
       },
-      body: Buffer.isBuffer(body) ? body : JSON.stringify(body),
+      body: Buffer.isBuffer(body) || streaming ? body : JSON.stringify(body),
+      ...(streaming ? { duplex: "half" } : {}),
     });
     for (const line of r.headers.getSetCookie()) {
       const pair = line.split(";")[0];

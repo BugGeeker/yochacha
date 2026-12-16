@@ -190,6 +190,8 @@ struct CdnSettings {
     configured: bool,
     available: bool,
     managed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    managed_port: Option<u16>,
     editable: bool,
     invalid: bool,
     sites: Vec<String>,
@@ -325,6 +327,11 @@ impl Service {
             configured: !c.auth.is_empty(),
             available: self.key.is_some(),
             managed: managed(),
+            managed_port: env::var("YOCHACHA_BIND")
+                .ok()
+                .and_then(|addr| addr.parse::<std::net::SocketAddr>().ok())
+                .map(|addr| addr.port())
+                .filter(|port| managed() && *port != 0),
             editable: editable(),
             invalid: self.blocked(),
             sites: sites(),
@@ -426,6 +433,7 @@ async fn save(
     tmp.write_all(&crypto::seal(key, "distribution/v1", &bytes)?)?;
     tmp.as_file().sync_all()?;
     tmp.persist(&service.file).map_err(|e| e.error)?;
+    #[cfg(unix)]
     if std::fs::File::open(service.file.parent().unwrap())
         .and_then(|dir| dir.sync_all())
         .is_err()

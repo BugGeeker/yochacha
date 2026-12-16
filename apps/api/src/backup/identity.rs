@@ -7,6 +7,10 @@ use yo_crypto as crypto;
 use zeroize::Zeroizing;
 
 pub(super) async fn actor(app: &App, h: &HeaderMap) -> Result<String> {
+    let _identity = app.backup.identity.read().await;
+    if app.db.is_closed() {
+        return Err(denied());
+    }
     if let Some(user) = auth::lookup(app, h).await? {
         user.admin()?;
         if user.step != crate::auth::Step::Ready {
@@ -25,6 +29,21 @@ pub(super) async fn actor(app: &App, h: &HeaderMap) -> Result<String> {
         return Ok(format!("setup:{:x}", Sha256::digest(token)));
     }
     Err(denied())
+}
+
+// After committing a switch, finish outstanding identity checks before
+// revoking sessions. A late status poll cannot reopen a session in the old DB.
+pub(super) async fn retire(app: &App) {
+    let _identity = app.backup.identity.write().await;
+    for (_, user) in app.sessions.write().await.drain() {
+        user.cancel.cancel();
+    }
+    for (_, grant) in app.grants.write().await.drain() {
+        grant.cancel.cancel();
+    }
+    app.db.close().await;
+    #[cfg(windows)]
+    app.store.close().await;
 }
 
 pub(crate) async fn verify(app: &App, h: &HeaderMap, pass: String) -> Result<String> {

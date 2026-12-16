@@ -30,6 +30,10 @@ impl Pool {
             return Ok(false);
         };
         let _gate = app.gate.lock().await;
+        #[cfg(windows)]
+        if crate::bootstrap::desktop::stopping() {
+            return Ok(false);
+        }
         // Only skip queued videos when another one is already running. Otherwise
         // leave the last slot free long enough for the oldest video to start.
         let row = sqlx::query_as::<_, (String, bool)>(

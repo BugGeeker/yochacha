@@ -6,7 +6,7 @@ use std::{
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    process::{Child, Command},
+    process::Child,
 };
 use yo_storage::Writer;
 pub struct Source {
@@ -32,7 +32,7 @@ impl Source {
         after: &[&str],
         at_ms: Option<u64>,
     ) -> Result<Child> {
-        let mut cmd = Command::new(tool);
+        let mut cmd = crate::tools::ff_command(tool);
         // 清单仅使用服务端生成的回环端口和随机凭据，不拼接客户端输入。
         if self
             .url
@@ -46,9 +46,7 @@ impl Source {
         {
             return Err(Failure::Probe);
         }
-        cmd.env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-            .args(["-v", "error"])
+        cmd.args(["-v", "error"])
             .args(if tool == "ffmpeg" {
                 vec!["-nostdin"]
             } else {
@@ -61,7 +59,7 @@ impl Source {
                 "-protocol_whitelist",
                 "http,tcp",
                 "-/headers",
-                "/dev/stdin",
+                crate::tools::HEADERS,
                 "-f",
                 self.format,
                 "-i",
@@ -130,7 +128,10 @@ impl Source {
         if data.len() as u64 == max {
             return Err(Error::new(ErrorKind::InvalidData, "输出过大").into());
         }
-        if !p.wait().await?.success() {
+        let status = p.wait().await?;
+        if !status.success() {
+            #[cfg(windows)]
+            eprintln!("媒体处理失败 {tool} {status}");
             return Err(Failure::Probe);
         }
         Ok(data)
@@ -405,7 +406,10 @@ impl Source {
             }
             writer.push(&buf[..n]).await?;
         }
-        if !p.wait().await?.success() {
+        let status = p.wait().await?;
+        if !status.success() {
+            #[cfg(windows)]
+            eprintln!("视频编码失败 {status}");
             return Err(Failure::Encode);
         }
         Ok(())

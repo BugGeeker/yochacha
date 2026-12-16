@@ -11,6 +11,8 @@ permissions:
 jobs:
   tests:
     uses: ./.github/workflows/ci.yml
+    with:
+      migration: true
   credentials:
     if: inputs.draft && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
@@ -109,9 +111,51 @@ jobs:
           name: ${{ matrix.platform }}
           path: dist/*.tar.gz
           if-no-files-found: error
+  windows:
+    needs: tests
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22.22.3
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-amd64
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: synthetic-ycb-input
+          path: target/ycb-fixtures
+      - name: Verify migration with the installer built by CI
+        run: ./scripts/windows/verify-installer.ps1 -Migration target/ycb-fixtures
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-ycb-output
+          path: target/ycb-fixtures/
+          retention-days: 1
+          if-no-files-found: error
+  verify-migration:
+    needs: windows
+    if: always() && !cancelled() && needs.windows.result == 'success'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22.22.3
+      - uses: actions/download-artifact@v4
+        with:
+          name: synthetic-ycb-output
+          path: target/ycb-fixtures
+      - run: |
+          brew install ffmpeg
+          cargo build --locked --bin yochacha
+          node scripts/windows/migration.mjs check target/ycb-fixtures
   sign:
     if: inputs.draft && github.ref == 'refs/heads/main'
-    needs: [tests, native]
+    needs: [tests, native, windows, verify-migration]
     runs-on: ubuntu-24.04
     environment: release
     steps:
@@ -150,7 +194,7 @@ jobs:
       - run: scripts/media/test-fpk.sh ${{ matrix.arch }}
   stage:
     if: inputs.draft && github.ref == 'refs/heads/main'
-    needs: [native, sign, check-fpk]
+    needs: [native, windows, sign, check-fpk]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -166,20 +210,25 @@ jobs:
         with:
           name: signed-fpk
           path: dist
-      - name: Prepare signed release files
+      - name: Prepare release files
         run: |
           version=$(awk -F'"' '/^version = /{print $2;exit}' Cargo.toml)
           echo "VERSION=$version" >> "$GITHUB_ENV"
           for platform in linux-arm64 linux-amd64 macos-arm64 macos-amd64; do
             test -f "dist/yochacha-$version-$platform.tar.gz"
           done
+          windows="yochacha-$version-windows-amd64.exe"
+          test -s "dist/$windows"
+          (cd dist && sha256sum "$windows" | diff - "$windows.sha256")
+          rm "dist/$windows.sha256"
           test -f "dist/yochacha-$version-media-sources.tar.gz"
           for arch in amd64 arm64; do
             test -s "dist/yochacha-$version-fnos-$arch.fpk"
           done
           cp compose.release.yaml dist/
           cd dist
-          sha256sum *.tar.gz *.fpk compose.release.yaml > SHA256SUMS
+          sha256sum *.tar.gz "$windows" *.fpk compose.release.yaml > SHA256SUMS
+          sha256sum --check SHA256SUMS
       - name: Combine native images and stage verified release files
         env:
           GH_TOKEN: ${{ github.token }}

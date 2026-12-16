@@ -126,6 +126,7 @@ function copy(value: string) {
     note.value = "已复制，请妥善保管并及时清空剪贴板。";
   });
 }
+const managedPort = computed(() => state.value?.managed_port ?? 4380);
 const sample = computed(
   () =>
     config.value &&
@@ -143,7 +144,7 @@ const sample = computed(
       '    proxy_set_header Cookie "";',
       '    proxy_set_header Authorization "";',
       "    proxy_pass http://127.0.0.1:" +
-        (state.value?.managed ? "4380" : "4381") +
+        (state.value?.managed ? managedPort.value : 4381) +
         ";",
       "}",
       "location / {",
@@ -418,7 +419,9 @@ const sample = computed(
               }}
               {{
                 state.managed
-                  ? $t("将 HTTPS 443 转发至主服务端口（默认 4380）。")
+                  ? $t("将 HTTPS 443 转发至主服务端口 {port}。", {
+                      port: managedPort,
+                    })
                   : $t("将 HTTPS 443 转发至本机 4381 端口。")
               }}
               {{ $t("覆盖回源请求头 {header}。", { header: config.header }) }}

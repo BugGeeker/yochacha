@@ -24,12 +24,14 @@ pub struct Control {
     pub generation: String,
     pub(super) db: SqlitePool,
     pub access: Arc<RwLock<()>>,
+    // Status polling must work during maintenance, when access is write-locked.
+    pub(super) identity: Arc<RwLock<()>>,
     pub unlink: Arc<RwLock<()>>,
     pub(super) live: Arc<Mutex<HashMap<String, Option<Zeroizing<String>>>>>,
     pub(super) reset_failed: Arc<AtomicBool>,
     pub(super) reset: Arc<Mutex<Option<super::reset::Challenge>>>,
     pub(super) maintenance: Arc<AtomicBool>,
-    pub(super) operation: Arc<Mutex<()>>,
+    pub(crate) operation: Arc<Mutex<()>>,
     pub(super) leases: Arc<RwLock<()>>,
 }
 
@@ -63,6 +65,7 @@ impl Control {
             reset: Default::default(),
             maintenance: Default::default(),
             access: Default::default(),
+            identity: Default::default(),
             unlink: Default::default(),
             ..self.clone()
         }
@@ -79,6 +82,10 @@ impl Control {
         private(&temp).await?;
         private(&formal).await?;
         let known = temp.join("control.sqlite").is_file();
+        #[cfg(windows)]
+        if !known && root.join("library.sqlite").exists() {
+            return Err(conflict("活动库记录缺失"));
+        }
         if known && !objects.is_dir() {
             return Err(conflict("媒体挂载目录缺失"));
         }
@@ -145,6 +152,7 @@ impl Control {
             generation,
             db,
             access: Default::default(),
+            identity: Default::default(),
             unlink: Default::default(),
             live: Default::default(),
             operation: Default::default(),

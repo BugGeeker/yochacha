@@ -38,7 +38,7 @@
 
 ## 快速开始
 
-推荐用 Docker Compose 在本机启动。也可以从 [Releases](https://github.com/kci-lnk/yochacha/releases) 下载 [Linux / macOS 原生包](deploy/install.md#linux-与-macos-原生包)或[飞牛 fnOS 安装包](deploy/install.md#飞牛-fnos)。
+推荐用 Docker Compose 在本机启动。也可以从 [Releases](https://github.com/kci-lnk/yochacha/releases) 下载 [Windows x64 安装包](deploy/windows/README.md)、[Linux / macOS 原生包](deploy/install.md#linux-与-macos-原生包)或[飞牛 fnOS 安装包](deploy/install.md#飞牛-fnos)。
 
 > [!WARNING]
 > **请在可信网络中完成初始化。** 创建首位管理员之前，任何能访问空实例的人都可以创建管理员或发起备份恢复。旧版未初始化的实例升级后也一样。
@@ -126,7 +126,7 @@ pnpm test:restore
 
 ## 许可证
 
-Yochacha 私匣采用 [GNU AGPL-3.0](LICENSE)。[shadcn-vue](packages/ui/src/shadcn-vue/LICENSE) 保留上游许可。原生包内媒体组件的许可和构建参数见 `licenses/media/`。
+Yochacha 私匣采用 [GNU AGPL-3.0](LICENSE)。[shadcn-vue](packages/ui/src/shadcn-vue/LICENSE) 保留上游许可。Linux 和 macOS 原生包内媒体组件的许可和构建参数见 `licenses/media/`。Windows 安装目录下的 `licenses` 收录媒体依赖清单和许可文件。
 
 ## 交流与反馈
 
