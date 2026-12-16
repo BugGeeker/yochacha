@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { readFile, readdir } from "node:fs/promises";
+import { objectFiles } from "../support/objects.mjs";
+import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
+import { basename } from "node:path";
 import {
   client,
   loginBody,
@@ -203,11 +204,9 @@ async function run(encrypted) {
       grant: null,
     });
     if (encrypted)
-      for (const file of await readdir(join(service.data, "objects"))) {
+      for (const file of await objectFiles(service.data)) {
         assert.equal(
-          (await readFile(join(service.data, "objects", file))).includes(
-            src.subarray(0, 32),
-          ),
+          (await readFile(file)).includes(src.subarray(0, 32)),
           false,
         );
       }
@@ -231,8 +230,10 @@ async function run(encrypted) {
     const version = await a("assets/" + exclusive + "/playback");
     await a(deletion + current.revision, undefined, "DELETE");
     await a("assets/" + exclusive + "/playback", undefined, "GET", 404);
-    const files = await readdir(join(service.data, "objects"));
-    assert(!files.includes(version.id.replaceAll("-", "")));
+    const files = await objectFiles(service.data);
+    assert(
+      !files.some((file) => basename(file) === version.id.replaceAll("-", "")),
+    );
     assert.equal((await a("collections/" + dup.id)).items[0].id, asset);
     const all = (await a("gallery?view=assets")).items;
     assert.deepEqual(all.map((x) => x.id).sort(), [asset, unrelated].sort());

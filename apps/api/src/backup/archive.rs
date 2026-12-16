@@ -3,17 +3,18 @@ use crate::backup::{Control, free, invalid, sync_dir, uuid};
 use crate::db::migrations::SCHEMA;
 use crate::http::error::{Result, bad};
 use crate::state::{App, id, now};
+use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::{Row, SqlitePool};
 use std::path::Path as FsPath;
-use std::path::PathBuf;
-use tokio::fs;
 use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
+use uuid::Uuid;
 use yo_crypto as crypto;
 use yo_crypto::Key;
+use yo_storage::Store;
 use zeroize::Zeroizing;
 const BLOCK: usize = 1 << 20;
 const MAGIC: &[u8; 4] = b"YCB1";
@@ -41,50 +42,35 @@ impl Manifest {
     }
 }
 
-pub async fn inventory(db: &SqlitePool) -> Result<Vec<(String, u64)>> {
+// Stream the SQLite rows and keep only the compact UUID and disk length per entry.
+pub async fn inventory(db: &SqlitePool) -> Result<Vec<(Uuid, u64)>> {
     let mut files = vec![];
-    for r in sqlx::query("SELECT id,size,wrapped IS NOT NULL FROM variants ORDER BY id")
-        .fetch_all(db)
-        .await?
-    {
-        let name: String = r.try_get(0)?;
-        uuid(&name)?;
+    let mut rows =
+        sqlx::query("SELECT id,size,wrapped IS NOT NULL FROM variants ORDER BY id").fetch(db);
+    while let Some(r) = rows.try_next().await? {
+        let id = uuid(r.try_get(0)?)?;
         let size = u64::try_from(r.try_get::<i64, _>(1)?).map_err(|_| invalid())?;
         if size == 0 || size > 1 << 40 {
             return Err(invalid());
         }
-        let extra = if r.try_get::<bool, _>(2)? {
-            size.div_ceil(yo_storage::BLOCK as u64) * crypto::OVERHEAD as u64
-                + 16
-                + crypto::OVERHEAD as u64
-        } else {
-            0
-        };
-        files.push((name, size + extra))
+        files.push((id, Store::encoded_len(size, r.try_get(2)?)?))
     }
     Ok(files)
 }
 
-fn object(root: &FsPath, name: &str) -> Result<PathBuf> {
-    Ok(root.join(uuid(name)?.simple().to_string()))
-}
-
 struct Snapshot {
     manifest: Manifest,
-    entries: Vec<(String, u64)>,
+    entries: Vec<(Uuid, u64)>,
+}
+
+struct Scratch {
     db: tempfile::TempDir,
     media: tempfile::TempDir,
 }
 
-async fn snapshot(app: &App, task: &str) -> Result<Snapshot> {
+async fn snapshot(app: &App, task: &str, dirs: &Scratch) -> Result<Snapshot> {
     let c = &app.backup;
-    let db = tempfile::Builder::new()
-        .prefix(&format!("snapshot-{task}-"))
-        .tempdir_in(&c.temp)?;
-    let media = tempfile::Builder::new()
-        .prefix(&format!(".yo-snapshot-{task}-"))
-        .tempdir_in(c.media())?;
-    let file = db.path().join("library.sqlite");
+    let file = dirs.db.path().join("library.sqlite");
     // 只等到不可变对象有独立引用。传输期间不占用业务库连接，也不阻塞清理。
     let _hold = c.unlink.write().await;
     let created = now();
@@ -108,16 +94,9 @@ async fn snapshot(app: &App, task: &str) -> Result<Snapshot> {
     let (schema,users,assets,collections):(i64,i64,i64,i64)=sqlx::query_as("SELECT (SELECT user_version FROM pragma_user_version),(SELECT count(*) FROM users),(SELECT count(*) FROM assets WHERE original_size IS NOT NULL),(SELECT count(*) FROM collections)").fetch_one(&copy).await?;
     copy.close().await;
     let mut size = 0u64;
+    let dest = Store::existing(dirs.media.path()).await?;
     for (i, (name, n)) in entries.iter().enumerate() {
-        let src = object(&c.media(), name)?;
-        let dst = object(media.path(), name)?;
-        let meta = fs::symlink_metadata(&src).await?;
-        if !meta.is_file() || meta.len() != *n {
-            return Err(bad("媒体文件缺失或长度不符"));
-        }
-        if fs::hard_link(&src, &dst).await.is_err() {
-            fs::copy(src, dst).await?;
-        }
+        app.store.snapshot(&dest, &name.to_string(), *n).await?;
         size = size.checked_add(*n).ok_or_else(invalid)?;
         if i % 128 == 0 {
             c.progress(task, "snapshot", i as u64, entries.len() as u64)
@@ -138,8 +117,6 @@ async fn snapshot(app: &App, task: &str) -> Result<Snapshot> {
             encrypted: false,
         },
         entries,
-        db,
-        media,
     })
 }
 
@@ -227,7 +204,37 @@ pub async fn encode<W: AsyncWrite + Unpin>(
     out: &mut W,
     volume: Option<&FsPath>,
 ) -> Result<u64> {
-    let mut snap = snapshot(app, task).await?;
+    let dirs = Scratch {
+        db: tempfile::Builder::new()
+            .prefix(&format!("snapshot-{task}-"))
+            .tempdir_in(&app.backup.temp)?,
+        media: tempfile::Builder::new()
+            .prefix(&format!(".yo-snapshot-{task}-"))
+            .tempdir_in(app.backup.media())?,
+    };
+    let result = pack(app, task, pass, out, volume, &dirs).await;
+    // TempDir drops synchronously. A failed or completed snapshot can contain
+    // millions of hard links. Keep the task lease until cleanup has finished.
+    tokio::task::spawn_blocking(move || {
+        for dir in [dirs.media, dirs.db] {
+            if let Err(error) = dir.close() {
+                tracing::warn!(?error, "备份临时目录清理失败");
+            }
+        }
+    })
+    .await?;
+    result
+}
+
+async fn pack<W: AsyncWrite + Unpin>(
+    app: &App,
+    task: &str,
+    pass: Option<Zeroizing<String>>,
+    out: &mut W,
+    volume: Option<&FsPath>,
+    dirs: &Scratch,
+) -> Result<u64> {
+    let mut snap = snapshot(app, task, dirs).await?;
     snap.manifest.encrypted = pass.is_some();
     let total = snap.manifest.total()?;
     if let Some(dir) = volume
@@ -249,11 +256,13 @@ pub async fn encode<W: AsyncWrite + Unpin>(
     let mut done = 0;
     let mut mark = 0;
     app.backup.progress(task, "packing", 0, total).await?;
-    for (name, size) in std::iter::once((String::new(), snap.manifest.db)).chain(snap.entries) {
-        let path = if name.is_empty() {
-            snap.db.path().join("library.sqlite")
+    let media = Store::existing(dirs.media.path()).await?;
+    let entries = snap.entries.into_iter().map(|(id, n)| (id.to_string(), n));
+    for (name, size) in std::iter::once((String::new(), snap.manifest.db)).chain(entries) {
+        let mut input = if name.is_empty() {
+            File::open(dirs.db.path().join("library.sqlite")).await?
         } else {
-            object(snap.media.path(), &name)?
+            media.open_raw(&name).await?
         };
         codec
             .write(
@@ -261,7 +270,6 @@ pub async fn encode<W: AsyncWrite + Unpin>(
                 serde_json::to_vec(&(&name, size)).map_err(|_| invalid())?,
             )
             .await?;
-        let mut input = File::open(path).await?;
         let mut left = size;
         let mut hash = Sha256::new();
         while left > 0 {
@@ -332,6 +340,7 @@ impl Reader {
         let total = self.manifest.total()?;
         let mut done = 0;
         let mut mark = 0;
+        let media = Store::existing(&c.media()).await?;
         for index in 0..=self.manifest.files {
             let (name, size): (String, u64) =
                 serde_json::from_slice(&self.codec.read(&mut self.file).await?)
@@ -339,15 +348,19 @@ impl Reader {
             if size == 0 || size > total - done {
                 return Err(invalid());
             }
-            let path = if index == 0 {
+            let (mut out, dir) = if index == 0 {
                 if !name.is_empty() || size != self.manifest.db {
                     return Err(invalid());
                 }
-                c.data().join("library.sqlite")
+                (
+                    File::create_new(c.data().join("library.sqlite")).await?,
+                    None,
+                )
             } else {
-                object(&c.media(), &name)?
+                uuid(&name)?;
+                let (file, dir) = media.restore_file(&name).await?;
+                (file, Some(dir))
             };
-            let mut out = File::create_new(path).await?;
             let mut hash = Sha256::new();
             let mut left = size;
             while left > 0 {
@@ -369,6 +382,9 @@ impl Reader {
             }
             out.flush().await?;
             out.sync_all().await?;
+            if let Some(dir) = dir {
+                dir.sync_all().await?;
+            }
         }
         if done != total
             || self.codec.read(&mut self.file).await?
@@ -381,4 +397,46 @@ impl Reader {
         sync_dir(&c.media()).await?;
         Ok(self.manifest)
     }
+}
+
+#[tokio::test]
+#[ignore = "large synthetic backup inventory, run separately"]
+async fn million_object_inventory() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            SqliteConnectOptions::new()
+                .filename(temp.path().join("inventory.sqlite"))
+                .create_if_missing(true),
+        )
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        "
+        CREATE TABLE variants(id TEXT PRIMARY KEY, size INTEGER, wrapped BLOB);
+        WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n+1 FROM seq WHERE n<999999)
+        INSERT INTO variants SELECT printf('%08x-1234-4000-8000-000000000000',n),1048577,
+            CASE WHEN n%2 THEN X'01' END FROM seq;
+    ",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let start = std::time::Instant::now();
+    let files = inventory(&db).await.unwrap();
+    println!(
+        "inventory rows={} capacity_bytes={} time_ms={}",
+        files.len(),
+        files.capacity() * std::mem::size_of::<(Uuid, u64)>(),
+        start.elapsed().as_millis()
+    );
+    assert_eq!(files.len(), 1_000_000);
+    let sealed = Store::encoded_len(1048577, true).unwrap();
+    assert!(
+        files
+            .chunks_exact(2)
+            .all(|pair| pair[0].1 == 1048577 && pair[1].1 == sealed)
+    );
+    db.close().await;
 }

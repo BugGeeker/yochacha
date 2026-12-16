@@ -1,10 +1,9 @@
 use crate::backup::restore::Manifest;
-use crate::backup::{Control, archive, invalid, uuid};
+use crate::backup::{Control, archive, invalid};
 use crate::db::migrations::{SCHEMA, migrate, migrate_to};
 use crate::http::error::{Result, bad};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::{Row, SqlitePool};
-use tokio::fs;
 use yo_crypto as crypto;
 use zeroize::Zeroizing;
 
@@ -37,13 +36,6 @@ async fn check_database(
     pass: Zeroizing<String>,
     task: &str,
 ) -> Result<()> {
-    if sqlx::query_scalar::<_, i64>("PRAGMA user_version")
-        .fetch_one(db)
-        .await?
-        != m.schema
-    {
-        return Err(invalid());
-    }
     check_schema(db, m.schema).await?;
     let stats:(i64,i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM users),(SELECT count(*) FROM assets WHERE original_size IS NOT NULL),(SELECT count(*) FROM collections)").fetch_one(db).await?;
     if stats != (m.users, m.assets, m.collections) {
@@ -72,14 +64,12 @@ async fn check_database(
     if entries.len() as u64 != m.files {
         return Err(invalid());
     }
+    let media = yo_storage::Store::existing(&c.media()).await?;
     for (i, (name, n)) in entries.iter().enumerate() {
-        if fs::metadata(c.media().join(uuid(name)?.simple().to_string()))
-            .await?
-            .len()
-            != *n
-        {
-            return Err(invalid());
-        }
+        media
+            .check_size(&name.to_string(), false, *n)
+            .await
+            .map_err(|_| invalid())?;
         if i % 128 == 0 {
             c.progress(task, "checking", i as u64, m.files).await?
         }
@@ -157,6 +147,14 @@ async fn restore_allows_shares_but_rejects_cross_account_ownership() {
 }
 
 async fn check_schema(db: &SqlitePool, version: i64) -> Result<()> {
+    // v13 and v14 have identical tables but require different storage readers.
+    if sqlx::query_scalar::<_, i64>("PRAGMA user_version")
+        .fetch_one(db)
+        .await?
+        != version
+    {
+        return Err(invalid());
+    }
     // 归档中只接受本应用生成的表与索引，不执行外来迁移、触发器或视图。
     let reference = SqlitePoolOptions::new()
         .max_connections(1)

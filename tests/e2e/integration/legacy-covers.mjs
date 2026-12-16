@@ -1,3 +1,4 @@
+import { objectPath } from "../support/objects.mjs";
 import { setup } from "../support/cover-fixture.mjs";
 import { backupTask, server, client, password } from "../support/api.mjs";
 import { execFileSync as exec } from "node:child_process";
@@ -5,6 +6,7 @@ import { execFileSync as exec } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { existsSync } from "node:fs";
 import { rename } from "node:fs/promises";
 import { createHash } from "node:crypto";
 const binary = process.argv[2];
@@ -67,7 +69,7 @@ for (const encrypted of [false, true]) {
     const expected = versions();
     assert.equal(expected.split("\n").length, 2);
     await s.restart();
-    assert.equal(sql("pragma user_version"), "13");
+    assert.equal(sql("pragma user_version"), "14");
     await sleep(600);
     assert.equal(
       sql("select count(*) from cover_analysis where phase='scan'"),
@@ -79,7 +81,11 @@ for (const encrypted of [false, true]) {
         "select id from variants where purpose='main' AND mime LIKE 'video/%'",
       )
         .split("\n")
-        .map((id) => join(s.data, "objects", id.replaceAll("-", "")));
+        .map((id) =>
+          existsSync(objectPath(s.data, id))
+            ? objectPath(s.data, id)
+            : join(s.data, "objects", id.replaceAll("-", "")),
+        );
       for (const path of files) await rename(path, path + ".held");
       await a("sessions", login);
       for (let i = 0; i < 150; i++) {

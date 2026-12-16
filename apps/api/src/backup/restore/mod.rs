@@ -6,6 +6,7 @@ use crate::state::App;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
+use futures_util::TryStreamExt;
 use serde::Deserialize;
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
@@ -70,7 +71,11 @@ fn deficit(c: &Control, m: &Manifest) -> Result<u64> {
     let data = free(&c.root)?;
     let media = free(&c.objects)?;
     let db = m.db.saturating_add(8 << 20);
-    let objects = m.media.saturating_add(m.files.saturating_mul(4096));
+    let objects = m.media.saturating_add(
+        m.files
+            .saturating_add(m.files.min(yo_storage::PREFIX_DIRS))
+            .saturating_mul(4096),
+    );
     #[cfg(unix)]
     let same = {
         use std::os::unix::fs::MetadataExt;
@@ -223,20 +228,24 @@ pub(super) async fn erase_library(c: &Control, g: &str) -> Result<()> {
                 .fetch_one(&db)
                 .await?;
             let objects = if version < 7 {
-                "SELECT id FROM variants UNION SELECT id FROM staging UNION SELECT original FROM cleanup_tasks"
+                "SELECT id FROM variants UNION SELECT id FROM staging UNION SELECT original FROM cleanup_tasks ORDER BY 1"
             } else {
-                "SELECT id FROM variants UNION SELECT id FROM staging"
+                "SELECT id FROM variants UNION SELECT id FROM staging ORDER BY 1"
             };
-            let ids = sqlx::query_scalar::<_, String>(objects)
-                .fetch_all(&db)
-                .await?;
-            db.close().await;
-            for name in ids {
-                let path = c.objects.join(uuid(&name)?.simple().to_string());
-                if fs::try_exists(&path).await? {
-                    fs::remove_file(path).await?
+            let media = yo_storage::Store::existing(&c.objects).await?;
+            let mut ids = sqlx::query_scalar::<_, String>(objects).fetch(&db);
+            let mut batch = Vec::new();
+            while let Some(name) = ids.try_next().await? {
+                batch.push(uuid(&name)?);
+                if batch.len() == 64 {
+                    media.retire_batch(std::mem::take(&mut batch)).await?;
                 }
             }
+            if !batch.is_empty() {
+                media.retire_batch(batch).await?;
+            }
+            drop(ids);
+            db.close().await;
             crate::backup::sync_dir(&c.objects).await?;
             for name in ["library.sqlite-shm", "library.sqlite-wal", "library.sqlite"] {
                 let path = c.root.join(name);
@@ -256,7 +265,7 @@ mod switch;
 mod validation;
 use recovery::discard;
 
-pub(crate) use recovery::recover;
+pub(crate) use recovery::{recover, snapshots};
 use switch::Candidate;
 use validation::validate;
 

@@ -23,27 +23,31 @@ pub async fn recover(c: &Control) -> Result<()> {
             .execute(&c.db)
             .await?;
     }
-    // 仅回收本库已登记导出任务下的临时目录，避免误删挂载点中同前缀文件夹。
-    let tasks = sqlx::query_scalar::<_, String>(
-        "SELECT id FROM tasks WHERE library=? AND kind IN ('server','stream','browser')",
-    )
-    .bind(&c.generation)
-    .fetch_all(&c.db)
-    .await?
-    .into_iter()
-    .collect::<std::collections::HashSet<_>>();
+    if !c.media().is_dir() || !c.temp.is_dir() {
+        return Err(conflict("活动库目录缺失"));
+    }
+    Ok(())
+}
+
+pub(crate) async fn snapshots(c: &Control, tasks: std::collections::HashSet<String>) -> Result<()> {
+    // 只回收启动前已登记的本库导出快照，不能匹配同时开始的备份。
     for (root, prefix) in [(c.temp.clone(), "snapshot-"), (c.media(), ".yo-snapshot-")] {
         if !root.is_dir() {
             return Err(conflict("活动库目录缺失"));
         }
         let mut list = fs::read_dir(root).await?;
+        let mut count = 0;
         while let Some(e) = list.next_entry().await? {
-            if e.file_type().await?.is_dir()
-                && let Some(name) = e.file_name().to_str().and_then(|s| s.strip_prefix(prefix))
+            count += 1;
+            if count % 1024 == 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            if let Some(name) = e.file_name().to_str().and_then(|s| s.strip_prefix(prefix))
                 && let Some((task, suffix)) = name.rsplit_once('-')
                 && tasks.contains(task)
                 && suffix.len() == 6
                 && suffix.bytes().all(|b| b.is_ascii_alphanumeric())
+                && e.file_type().await?.is_dir()
             {
                 fs::remove_dir_all(e.path()).await?
             }

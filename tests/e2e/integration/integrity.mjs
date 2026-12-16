@@ -1,3 +1,4 @@
+import { objectPath } from "../support/objects.mjs";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -27,7 +28,7 @@ for (const encrypted of [false, true]) {
   const db = new DatabaseSync(join(s.data, "library.sqlite"), {
     readOnly: true,
   });
-  const disk = (id) => join(s.data, "objects", id.replaceAll("-", ""));
+  const disk = (id) => objectPath(s.data, id);
   const version = (asset, purpose) =>
     db
       .prepare("SELECT id FROM variants WHERE asset=? AND purpose=?")

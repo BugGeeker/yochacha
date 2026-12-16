@@ -1,3 +1,4 @@
+import { objectPath } from "../support/objects.mjs";
 import { seedGallery, measureGallery } from "../performance/cdn-reader.mjs";
 import {
   loginBody,
@@ -10,7 +11,15 @@ import {
 } from "../support/api.mjs";
 import { edge } from "../../../deploy/cdn/local.mjs";
 import { chromium, firefox, webkit } from "@playwright/test";
-import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
+import {
+  mkdtemp,
+  rm,
+  readFile,
+  rename,
+  symlink,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { spawn, execFileSync } from "node:child_process";
 import {
@@ -260,7 +269,7 @@ try {
   );
   assert(t.ticket);
   const [url] = t.ticket.urls;
-  const disk = await readFile(data + "/objects/" + version.replaceAll("-", ""));
+  const disk = await readFile(objectPath(data, version));
   const measured = async (url) => {
     const start = performance.now();
     const r = await fetch(url);
@@ -276,6 +285,17 @@ try {
   const first = await measured(url);
   assert.deepEqual(first, disk.subarray(0, 1048616));
   const originPath = new URL(url).pathname;
+  // Read through the independent origin, bypassing the populated edge cache.
+  const sharded = objectPath(data, version);
+  const legacy = data + "/objects/" + version.replaceAll("-", "");
+  await rename(sharded, legacy);
+  const oldResponse = await raw(originPath, keys.origin_key);
+  assert.equal(oldResponse.status, 200);
+  assert.deepEqual(Buffer.from(await oldResponse.arrayBuffer()), first);
+  await symlink(legacy, sharded);
+  assert.equal((await raw(originPath, keys.origin_key)).status, 404);
+  await unlink(sharded);
+  await rename(legacy, sharded);
   const head = await fetch(origin + originPath, {
     method: "HEAD",
     headers: { [config.header]: keys.origin_key },

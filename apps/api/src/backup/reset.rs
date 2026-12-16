@@ -134,6 +134,7 @@ async fn stage(app: &App, next: &Control, u: &User) -> Result<App> {
         .bind(now())
         .execute(&c.db)
         .await?;
+    crate::backup::layout::mark_new(next).await?;
     fs::create_dir(next.data()).await?;
     fs::create_dir(next.media()).await?;
     fs::File::create_new(next.data().join("library.sqlite"))

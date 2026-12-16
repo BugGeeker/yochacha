@@ -1,3 +1,4 @@
+import { objectPath } from "../support/objects.mjs";
 import {
   server,
   client,
@@ -7,13 +8,21 @@ import {
 } from "../support/api.mjs";
 import { randomUUID, randomBytes } from "node:crypto";
 import assert from "node:assert/strict";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { writeFile, stat, unlink, rename } from "node:fs/promises";
+import {
+  mkdir,
+  readFile,
+  writeFile,
+  stat,
+  unlink,
+  rename,
+} from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 const s = await server(4492),
   a = client(s.base);
-const disk = (id) => join(s.data, "objects", id.replaceAll("-", ""));
+const legacy = (id) => join(s.data, "objects", id.replaceAll("-", ""));
+const disk = (id) => objectPath(s.data, id);
 try {
   const owner = { username: "test", password: password() };
   await a("setup", { locale: "en-US", ...owner, encrypted: true });
@@ -51,11 +60,15 @@ try {
   // Simulate interruption on either side of unlinking retired objects.
   const staged = randomUUID(),
     gone = randomUUID(),
+    conflict = randomUUID(),
     unrelated = randomUUID();
-  for (const id of [staged, gone])
+  for (const id of [staged, gone, conflict])
     db.prepare("INSERT INTO staging VALUES(?)").run(id);
+  await mkdir(dirname(disk(conflict)), { recursive: true });
+  await writeFile(disk(conflict), "new");
+  await writeFile(legacy(conflict), "old");
   for (const id of [staged, unrelated])
-    await writeFile(disk(id), randomBytes(90));
+    await writeFile(legacy(id), randomBytes(90));
   db.prepare("DELETE FROM variants WHERE id=?").run(oldThumb(photo));
   // An unresolved legacy main and a missing thumb represent one blocker.
   db.prepare(
@@ -68,8 +81,18 @@ try {
   for (const id of [photo, movie]) await unlink(disk(oldThumb(id)));
   await s.restart();
   for (const id of [staged, gone])
-    await assert.rejects(stat(disk(id)), { code: "ENOENT" });
-  await stat(disk(unrelated));
+    await assert.rejects(stat(legacy(id)), { code: "ENOENT" });
+  await stat(legacy(unrelated));
+  assert.equal(await readFile(disk(conflict), "utf8"), "new");
+  assert.equal(await readFile(legacy(conflict), "utf8"), "old");
+  const ledger = new DatabaseSync(join(s.data, "library.sqlite"), {
+    readOnly: true,
+  });
+  assert(ledger.prepare("SELECT id FROM staging WHERE id=?").get(conflict));
+  ledger.close();
+  await unlink(disk(conflict));
+  await s.restart();
+  await assert.rejects(stat(legacy(conflict)), { code: "ENOENT" });
   await a("sessions", owner);
   for (let i = 0; i < 120; i++) {
     if ((await a("jobs")).covers.failed) break;

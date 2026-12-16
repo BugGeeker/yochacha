@@ -32,6 +32,10 @@ pub(crate) async fn run() -> std::result::Result<(), Box<dyn std::error::Error +
         .await
         .map_err(|e| e.1)?;
     let app = open_library(backup, secure).await?;
+    let listener = tokio::net::TcpListener::bind(&address).await?;
+    let layout = backup::layout::prepare(app.clone())
+        .await
+        .map_err(|e| e.1)?;
     install(app);
     crate::media::cdn::listen();
     let router = Router::new().fallback(move |req: axum::extract::Request| {
@@ -39,10 +43,10 @@ pub(crate) async fn run() -> std::result::Result<(), Box<dyn std::error::Error +
         let service = host.read().unwrap().clone();
         async move { service.oneshot(req).await.unwrap() }
     });
-    let listener = tokio::net::TcpListener::bind(&address).await?;
     // Library restores replace the inner router. Keep one checker per process.
     let router = router.layer(axum::Extension(crate::updates::start(cache).await));
     tracing::info!(%address,"画廊服务已启动");
+    tokio::spawn(layout);
     axum::serve(listener, router).await?;
     drop(lock);
     Ok(())

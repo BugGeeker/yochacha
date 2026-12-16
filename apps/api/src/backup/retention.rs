@@ -55,10 +55,15 @@ pub async fn retention(app: App) {
         if app.db.is_closed() {
             return;
         }
-        if !app.backup.paused() {
-            let _ = sweep(&app).await;
-        }
-        tokio::time::sleep(std::time::Duration::from_secs(600)).await;
+        // Startup snapshot cleanup holds a read lease. Retry a missed sweep
+        // without queueing a writer in front of new backups.
+        let blocked = !app.backup.paused() && sweep(&app).await == Err(busy());
+        tokio::time::sleep(std::time::Duration::from_secs(if blocked {
+            2
+        } else {
+            600
+        }))
+        .await;
     }
 }
 

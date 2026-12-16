@@ -99,6 +99,13 @@ impl Control {
             .await?;
         sqlx::raw_sql("CREATE TABLE IF NOT EXISTS libraries(id TEXT PRIMARY KEY, state TEXT NOT NULL,created INTEGER NOT NULL);
  CREATE UNIQUE INDEX IF NOT EXISTS single_active ON libraries(state) WHERE state='active';
+ CREATE TABLE IF NOT EXISTS media_layout_v1(
+   library TEXT PRIMARY KEY REFERENCES libraries(id) ON DELETE CASCADE,
+   cursor TEXT NOT NULL DEFAULT '',scanned INTEGER NOT NULL DEFAULT 0);
+ CREATE TABLE IF NOT EXISTS media_layout_retry(
+   library TEXT REFERENCES media_layout_v1(library) ON DELETE CASCADE,
+   id TEXT,after_time INTEGER NOT NULL,PRIMARY KEY(library,id));
+ CREATE INDEX IF NOT EXISTS layout_retry_time ON media_layout_retry(library,after_time);
  CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,library TEXT,owner TEXT,kind TEXT,phase TEXT,total INTEGER DEFAULT 0,done INTEGER DEFAULT 0,updated INTEGER,error TEXT,identity TEXT,source TEXT);
  CREATE TABLE IF NOT EXISTS blocks(task TEXT REFERENCES tasks ON DELETE CASCADE,idx INTEGER,digest TEXT,bytes INTEGER,PRIMARY KEY(task,idx));
  UPDATE tasks SET phase='failed',error='服务中断，请重试' WHERE phase NOT IN ('ready','upload','failed','done','preview');").execute(&db).await?;

@@ -213,7 +213,8 @@ async fn retiring_respects_readers_and_snapshot_pins() {
     let mut writer = objects::stage(&app, &old, None).await.unwrap();
     writer.push(b"old").await.unwrap();
     writer.finish().await.unwrap();
-    let path = objects.join(uuid::Uuid::parse_str(&old).unwrap().simple().to_string());
+    let name = old.replace('-', "");
+    let path = objects.join(&name[..3]).join(&name);
     let mut worker = Worker {
         retired: vec![old.clone()],
         ..Default::default()

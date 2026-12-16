@@ -1,3 +1,4 @@
+import { objectPath } from "../support/objects.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
@@ -100,7 +101,7 @@ async function run(encrypted) {
       "3",
     );
     const main = await a("assets/" + first + "/playback");
-    const object = join(s.data, "objects", main.id.replaceAll("-", ""));
+    const object = objectPath(s.data, main.id);
     await rename(object, object + ".missing");
     await a(path, await confirm(a, all), "POST", 500);
     assert.equal(db("select count(*) from zip_downloads"), "0");

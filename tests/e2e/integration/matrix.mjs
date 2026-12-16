@@ -1,3 +1,4 @@
+import { objectPath } from "../support/objects.mjs";
 import {
   activeJobs,
   server,
@@ -10,7 +11,6 @@ import {
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import { randomUUID, randomBytes } from "node:crypto";
-import { join } from "node:path";
 import { readFile, writeFile } from "node:fs/promises";
 const s = await server(4495);
 const a = client(s.base),
@@ -221,7 +221,7 @@ try {
   const created = await a(second + "/shares", { username: loginB.username });
   assert.notEqual(created.id, share2.id);
   await b(file + grant2, undefined, "GET", 404);
-  const disk = join(s.data, "objects", original.id.replaceAll("-", ""));
+  const disk = objectPath(s.data, original.id);
   const bytes = await readFile(disk);
   bytes[bytes.length - 1] ^= 1;
   await writeFile(disk, bytes);

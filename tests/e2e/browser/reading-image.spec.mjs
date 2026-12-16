@@ -1,3 +1,4 @@
+import { objectPath } from "../support/objects.mjs";
 import { readingFixture } from "../support/reading-fixture.mjs";
 import { test, expect } from "@playwright/test";
 import { createHash } from "node:crypto";
@@ -58,9 +59,7 @@ test("加密 JPEG 自适应阅读，预览和下载保持主图", async ({
     const asset = await importFile(a, jpeg, "试样.jpg", "new:试样");
     const path = "assets/" + asset;
     const original = await a(path + "/playback");
-    const encrypted = await readFile(
-      join(s.data, "objects", original.id.replaceAll("-", "")),
-    );
+    const encrypted = await readFile(objectPath(s.data, original.id));
     expect(encrypted.includes(jpeg.subarray(0, 32))).toBe(false);
     const album = (await a("collections")).items[0];
     const card = (await a("collections/" + album.id)).items[0];

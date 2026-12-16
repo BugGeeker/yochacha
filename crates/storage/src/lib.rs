@@ -1,14 +1,16 @@
 //! 不可变文件。每个完整块独立认证，末尾是认证后的格式、块长和明文总长度。
+mod layout;
+pub use layout::{Migration, PREFIX_DIRS, open_object};
 use sha2::{Digest, Sha256};
 use std::{
     io::{self, SeekFrom},
-    path::{Path, PathBuf},
+    path::Path,
+    sync::Arc,
 };
 use tokio::{
     fs::{self, File},
     io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt},
 };
-use uuid::Uuid;
 use yo_crypto::{Key, OVERHEAD, open, seal};
 pub const BLOCK: usize = 1 << 20;
 const FOOTER: usize = 16 + OVERHEAD;
@@ -27,26 +29,17 @@ impl From<yo_crypto::Invalid> for Error {
 }
 pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Clone)]
-pub struct Store(PathBuf);
+pub struct Store(Arc<std::fs::File>);
 impl Store {
     pub async fn init(path: &Path) -> Result<Self> {
         fs::create_dir_all(path).await?;
-        Ok(Self(path.to_owned()))
-    }
-    fn path(&self, id: &str) -> Result<PathBuf> {
-        let id = Uuid::parse_str(id).map_err(|_| Error::Invalid)?;
-        Ok(self.0.join(id.simple().to_string()))
+        Self::existing(path).await
     }
     pub async fn write(&self, id: &str, key: Option<Key>) -> Result<Writer> {
-        let path = self.path(id)?;
-        let file = File::options()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .await?;
+        let (file, pending) = self.begin(id).await?;
         Ok(Writer {
             file,
-            path: Some(path),
+            pending,
             id: id.to_owned(),
             key,
             hash: Sha256::new(),
@@ -56,18 +49,25 @@ impl Store {
     }
     // Preflight a batch without opening all its files or reading any payload.
     pub async fn check_size(&self, id: &str, encrypted: bool, length: u64) -> Result<()> {
-        let meta = fs::metadata(self.path(id)?).await?;
-        let overhead = if encrypted { Self::overhead(length) } else { 0 };
-        if !meta.is_file() || length == 0 || meta.len().checked_sub(length) != Some(overhead) {
+        let disk = self.disk_size(id).await?;
+        if disk != Self::encoded_len(length, encrypted)? {
             return Err(Error::Invalid);
         }
         Ok(())
     }
-    fn overhead(length: u64) -> u64 {
-        length.div_ceil(BLOCK as u64) * OVERHEAD as u64 + FOOTER as u64
+    pub fn encoded_len(length: u64, encrypted: bool) -> Result<u64> {
+        if length == 0 {
+            return Err(Error::Invalid);
+        }
+        let extra = if encrypted {
+            length.div_ceil(BLOCK as u64) * OVERHEAD as u64 + FOOTER as u64
+        } else {
+            0
+        };
+        length.checked_add(extra).ok_or(Error::Invalid)
     }
     pub async fn read(&self, id: &str, key: Option<Key>, length: u64) -> Result<Reader> {
-        let mut file = File::open(self.path(id)?).await?;
+        let mut file = self.open_raw(id).await?;
         let disk = file.metadata().await?.len();
         if length == 0 || disk < length {
             return Err(Error::Invalid);
@@ -91,7 +91,7 @@ impl Store {
         length: u64,
         disk: u64,
     ) -> Result<[u8; FOOTER]> {
-        if length == 0 || disk.checked_sub(length) != Some(Self::overhead(length)) {
+        if disk != Self::encoded_len(length, true)? {
             return Err(Error::Invalid);
         }
         file.seek(SeekFrom::End(-(FOOTER as i64))).await?;
@@ -105,18 +105,11 @@ impl Store {
     }
     /// 和直连读取共用验证路径，只返回通过认证的原始密文清单。
     pub async fn encrypted_footer(&self, id: &str, key: &Key, length: u64) -> Result<Vec<u8>> {
-        let mut file = File::open(self.path(id)?).await?;
+        let mut file = self.open_raw(id).await?;
         let disk = file.metadata().await?.len();
         Ok(Self::verify_footer(&mut file, id, key, length, disk)
             .await?
             .to_vec())
-    }
-    pub async fn delete(&self, id: &str) -> Result<()> {
-        match fs::remove_file(self.path(id)?).await {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(e.into()),
-        }
     }
 }
 fn manifest(len: u64) -> Vec<u8> {
@@ -124,19 +117,12 @@ fn manifest(len: u64) -> Vec<u8> {
 }
 pub struct Writer {
     file: File,
-    path: Option<PathBuf>,
+    pending: layout::Pending,
     key: Option<Key>,
     id: String,
     hash: Sha256,
     buf: Vec<u8>,
     pub len: u64,
-}
-impl Drop for Writer {
-    fn drop(&mut self) {
-        if let Some(p) = self.path.take() {
-            let _ = std::fs::remove_file(p);
-        }
-    }
 }
 impl Writer {
     pub async fn push(&mut self, mut data: &[u8]) -> Result<()> {
@@ -183,10 +169,10 @@ impl Writer {
         }
         self.file.flush().await?;
         self.file.sync_all().await?;
-        if let Some(dir) = self.path.as_deref().and_then(Path::parent) {
-            File::open(dir).await?.sync_all().await?
-        }
-        self.path = None;
+        File::from_std(self.pending.dir.try_clone()?)
+            .sync_all()
+            .await?;
+        self.pending.keep();
         Ok(self.len)
     }
 }
@@ -225,6 +211,11 @@ impl Reader {
 }
 #[cfg(test)]
 mod tests {
+    use uuid::Uuid;
+    fn path(root: &Path, id: &str) -> std::path::PathBuf {
+        let name = id.replace('-', "");
+        root.join(&name[..3]).join(name)
+    }
     use super::*;
     #[tokio::test]
     async fn plain_ranges_read_only_requested_bytes_and_stop_at_block_boundaries() {
@@ -268,7 +259,7 @@ mod tests {
             assert!(r.part(n, n).await.is_err());
             if key.is_some() {
                 assert!(s.read(&id, Some(yo_crypto::random()), n).await.is_err());
-                let path = s.path(&id).unwrap();
+                let path = path(tmp.path(), &id);
                 let mut raw = fs::read(&path).await.unwrap();
                 assert!(!raw.windows(64).any(|x| x == [4; 64]));
                 raw[90] ^= 1;
@@ -290,10 +281,12 @@ mod tests {
         let mut w = store.write(&id, key.clone()).await.unwrap();
         w.push(&vec![8; BLOCK * 2]).await.unwrap();
         let size = w.finish().await.unwrap();
-        let path = store.path(&id).unwrap();
+        let path = path(tmp.path(), &id);
         let mut raw = fs::read(&path).await.unwrap();
         let next = Uuid::new_v4().to_string();
-        fs::write(store.path(&next).unwrap(), &raw).await.unwrap();
+        fs::write(tmp.path().join(next.replace('-', "")), &raw)
+            .await
+            .unwrap();
         assert!(store.read(&next, key.clone(), size).await.is_err());
         raw[..2 * (BLOCK + OVERHEAD)].rotate_left(BLOCK + OVERHEAD);
         fs::write(path, raw).await.unwrap();

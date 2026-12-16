@@ -29,6 +29,7 @@ impl Idle {
 
 #[derive(Default)]
 pub(crate) struct Activity {
+    io: std::sync::atomic::AtomicBool,
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     count: std::sync::atomic::AtomicUsize,
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
@@ -36,7 +37,11 @@ pub(crate) struct Activity {
 }
 
 impl Activity {
+    pub(crate) fn take_io(&self) -> bool {
+        self.io.swap(false, std::sync::atomic::Ordering::Relaxed)
+    }
     pub(crate) fn record(&self, _items: usize) {
+        self.io.store(true, std::sync::atomic::Ordering::Relaxed);
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
         self.count
             .fetch_add(_items, std::sync::atomic::Ordering::Relaxed);

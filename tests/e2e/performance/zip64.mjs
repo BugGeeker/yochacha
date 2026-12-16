@@ -1,3 +1,4 @@
+import { objectPath } from "../support/objects.mjs";
 // Optional large fixture: use only a disposable library. Requires ~5 GiB free.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -31,7 +32,7 @@ try {
   const cid = (await a("collections")).items[0].id;
   await importFile(a, fixture(), "end.png", "existing:" + cid);
   const version = await a("assets/" + asset + "/playback");
-  const path = join(s.data, "objects", version.id.replaceAll("-", ""));
+  const path = objectPath(s.data, version.id);
   // Extend a real MP4 with an ISO BMFF free-space box instead of transcoding 4 GiB.
   const free = Buffer.alloc(16);
   free.writeUInt32BE(1);

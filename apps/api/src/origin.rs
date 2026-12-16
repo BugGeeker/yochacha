@@ -126,8 +126,8 @@ async fn serve(
                 let name = format!("library-{}", Uuid::parse_str(&generation).ok()?);
                 dir = openat(&dir, name, flags | OFlags::DIRECTORY, Mode::empty()).ok()?;
             }
-            let fd = openat(&dir, version.simple().to_string(), flags, Mode::empty()).ok()?;
-            Some(File::from_std(fd.into()))
+            let file = yo_storage::open_object(&dir.into(), version).ok()?;
+            Some(File::from_std(file))
         })
         .await
         .ok()

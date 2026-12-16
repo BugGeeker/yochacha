@@ -21,6 +21,7 @@ impl Candidate {
             .bind(now())
             .execute(&c.db)
             .await?;
+        crate::backup::layout::mark_new(next).await?;
         fs::create_dir(next.data()).await?;
         fs::create_dir(next.media()).await?;
         sync_dir(&c.root).await?;

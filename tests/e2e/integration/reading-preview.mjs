@@ -1,3 +1,4 @@
+import { objectPath } from "../support/objects.mjs";
 import { readingFixture } from "../support/reading-fixture.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -48,7 +49,7 @@ for (const encrypted of [false, true]) {
         )
         .get(id);
     const row = cache();
-    const path = join(s.data, "objects", row.id.replaceAll("-", ""));
+    const path = objectPath(s.data, row.id);
     const small = await owner(reading);
     assert.equal(small.toString("ascii", 8, 12), "WEBP");
     assert(small.length < jpg.length * 0.75);
@@ -131,7 +132,7 @@ for (const encrypted of [false, true]) {
     assert.deepEqual(await owner(reading), small);
     // A broken frame must not return a partial success, and a repaired
     // thumbnail must invalidate the old group even on a conditional GET.
-    const broken = join(s.data, "objects", a.replaceAll("-", ""));
+    const broken = objectPath(s.data, a);
     const raw = await readFile(broken);
     raw[2] ^= 1;
     await writeFile(broken, raw);
