@@ -15,11 +15,13 @@ import {
   type PdfPosition,
   ApiError,
 } from "@yochacha/api-client";
-import { X, ChevronLeft, ChevronRight } from "@yochacha/ui";
+import { Download, X } from "@yochacha/ui";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { openPdf } from "../../shared/pdf";
 import { originalUrl } from "../media/variants";
 import PdfPage from "./PdfPage.vue";
+import PdfDock from "./PdfDock.vue";
+import { usePdfLayout } from "./pdfLayout";
 const props = defineProps<{ user: string; card: Card; version: string }>();
 const emit = defineEmits<{ close: []; download: [] }>();
 const address = {
@@ -29,23 +31,15 @@ const address = {
 const key = "pdf-mode/" + props.user + "/" + props.card.id;
 const pendingKey = key + "/pending/" + (props.card.grant ?? "owner");
 const explicit = Number(new URL(location.href).searchParams.get("pdfPage"));
-const mode = ref("single"),
-  cover = ref(true),
-  rtl = ref(false),
-  zoom = ref(1);
-try {
-  const pref = JSON.parse(localStorage.getItem(key) ?? "{}");
-  if (["single", "double", "scroll"].includes(pref.mode))
-    mode.value = pref.mode;
-  cover.value = pref.cover !== false;
-} catch {}
+const { mode, cover, zoom } = usePdfLayout(props.user, props.card.id);
+const rtl = ref(false);
+const panel = ref<"thumbs" | "settings" | null>(null);
 const doc = shallowRef<PDFDocumentProxy>(),
   stage = ref<HTMLElement>(),
   root = ref<HTMLElement>();
 const page = ref(1),
   fraction = ref(0),
   visible = ref(true),
-  strip = ref(false),
   failed = ref(false),
   warning = ref("");
 const width = ref(innerWidth),
@@ -68,12 +62,6 @@ const spread = computed(() => {
   return [start, start + 1];
 });
 const first = computed(() => spread.value[0]!);
-const thumbs = computed(() =>
-  Array.from(
-    { length: Math.min(7, total.value) },
-    (_, i) => Math.max(1, Math.min(page.value - 3, total.value - 6)) + i,
-  ),
-);
 const paper = computed(() => Math.min(width.value, 1120) * zoom.value);
 const offsets = computed(() => {
   const result = [0];
@@ -86,6 +74,22 @@ const offsets = computed(() => {
       );
   return result;
 });
+// Browsers cap element height. Keep scroll coordinates local to a sliding
+// window while page offsets and saved progress stay document-relative.
+const maxHeight = 8_000_000;
+const origin = ref(0);
+const fullHeight = computed(() =>
+  scroll.value
+    ? offsets.value[total.value]! +
+      Math.max(0, height.value - pageHeight(total.value))
+    : 0,
+);
+function rebase(top: number) {
+  const end = Math.max(0, fullHeight.value - maxHeight);
+  const local = top - origin.value;
+  if (origin.value > end || local < maxHeight / 4 || local > maxHeight * 0.75)
+    origin.value = Math.max(0, Math.min(end, Math.round(top - maxHeight / 2)));
+}
 const windowPages = computed(() =>
   Array.from({ length: 7 }, (_, i) => page.value + i - 2).filter(
     (n) => n >= 1 && n <= total.value,
@@ -97,13 +101,13 @@ function measure(n: number, ratio: number) {
   if (scroll.value) align();
 }
 function align() {
+  const top = scroll.value
+    ? offsets.value[page.value - 1]! + fraction.value * pageHeight(page.value)
+    : 0;
+  rebase(top);
   nextTick(() => {
     const el = stage.value;
-    if (el)
-      el.scrollTop = scroll.value
-        ? offsets.value[page.value - 1]! +
-          fraction.value * pageHeight(page.value)
-        : 0;
+    if (el) el.scrollTop = top - origin.value;
   });
 }
 function pageHeight(n: number) {
@@ -111,7 +115,10 @@ function pageHeight(n: number) {
 }
 function scrolled() {
   if (!scroll.value || !stage.value || !doc.value) return;
-  const top = stage.value.scrollTop;
+  const local = stage.value.scrollTop;
+  const top = local + origin.value;
+  rebase(top);
+  if (local !== top - origin.value) stage.value.scrollTop = top - origin.value;
   let l = 1,
     r = total.value;
   while (l < r) {
@@ -136,9 +143,19 @@ function turn(step: number) {
   if (n >= 1 && n <= total.value) jump(n);
 }
 function arrow(right: boolean) {
-  turn(right !== rtl.value ? 1 : -1);
+  turn(right !== (rtl.value && !scroll.value) ? 1 : -1);
+}
+function toggleTools() {
+  if (panel.value) panel.value = null;
+  else visible.value = !visible.value;
+  root.value?.focus({ preventScroll: true });
 }
 function keyboard(e: KeyboardEvent) {
+  if (e.key === "Escape" && panel.value) {
+    e.preventDefault();
+    toggleTools();
+    return;
+  }
   if (
     e.target instanceof HTMLInputElement ||
     e.target instanceof HTMLSelectElement
@@ -151,7 +168,7 @@ function keyboard(e: KeyboardEvent) {
   else if (e.key === "PageDown" || e.key === "PageUp")
     turn(e.key === "PageDown" ? 1 : -1);
   else if (e.key === " " && !(e.target instanceof HTMLButtonElement))
-    visible.value = !visible.value;
+    toggleTools();
   else return;
   e.preventDefault();
 }
@@ -261,15 +278,7 @@ watch(
   },
   { flush: "sync" },
 );
-watch([mode, cover, zoom, width, height], () => {
-  try {
-    localStorage.setItem(
-      key,
-      JSON.stringify({ mode: mode.value, cover: cover.value }),
-    );
-  } catch {}
-  align();
-});
+watch([mode, cover, zoom, width, height], align);
 let task: ReturnType<typeof openPdf> | undefined;
 async function load() {
   failed.value = false;
@@ -335,7 +344,7 @@ onBeforeUnmount(() => {
       class="pdf-stage"
       :class="{ paged: !scroll && zoom === 1 }"
       @scroll.passive="scrolled"
-      @click="visible = !visible"
+      @click="toggleTools"
       @touchstart.passive="
         touch = $event.touches.length === 1 ? $event.touches[0] : undefined
       "
@@ -346,8 +355,7 @@ onBeforeUnmount(() => {
           v-if="scroll"
           class="roll"
           :style="{
-            height:
-              offsets[total]! + Math.max(0, height - pageHeight(total)) + 'px',
+            height: Math.min(fullHeight, maxHeight) + 'px',
             width: paper + 'px',
           }"
         >
@@ -358,7 +366,10 @@ onBeforeUnmount(() => {
             :page="n"
             :width="paper"
             :height="pageHeight(n)"
-            :style="{ position: 'absolute', top: offsets[n - 1] + 'px' }"
+            :style="{
+              position: 'absolute',
+              top: offsets[n - 1]! - origin + 'px',
+            }"
             @measure="measure"
           />
         </div>
@@ -390,85 +401,35 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <div v-show="visible || failed" class="tools">
-      <div class="pdf-bar">
+      <div class="pdf-bar pdf-glass">
         <button :aria-label="$t('关闭预览')" @click="emit('close')">
           <X />
         </button>
-        <span class="truncate">{{ card.title }}</span>
-        <button @click="emit('download')">{{ $t("下载 PDF") }}</button>
+        <span class="truncate" :title="card.title">{{ card.title }}</span>
+        <button
+          :aria-label="$t('下载 PDF')"
+          :title="$t('下载 PDF')"
+          @click="emit('download')"
+        >
+          <Download /><span>{{ $t("下载 PDF") }}</span>
+        </button>
       </div>
-      <div v-if="doc" class="dock">
-        <small v-if="warning" role="status">{{ $t(warning) }}</small>
-        <div v-if="strip && total > 1" class="mini">
-          <button
-            v-for="n in thumbs"
-            :key="n"
-            :aria-pressed="page === n"
-            @click="jump(n)"
-          >
-            <PdfPage :doc="doc" :page="n" :width="60" :height="74" small />{{
-              n
-            }}
-          </button>
-        </div>
-        <div v-if="total > 1" class="navline">
-          <button
-            :aria-label="$t('上一页')"
-            :disabled="first === 1"
-            @click="turn(-1)"
-          >
-            <ChevronLeft />
-          </button>
-          <input
-            type="range"
-            :min="1"
-            :max="total"
-            :value="page"
-            :aria-label="$t('页码')"
-            @input="jump(Number(($event.target as HTMLInputElement).value))"
-          />
-          <input
-            type="number"
-            :aria-label="$t('跳转到页')"
-            :min="1"
-            :max="total"
-            :value="page"
-            @change="jump(Number(($event.target as HTMLInputElement).value))"
-            @keydown.enter="($event.target as HTMLInputElement).blur()"
-          />
-          / {{ total }}
-          <button
-            :aria-label="$t('下一页')"
-            :disabled="first + spread.length > total"
-            @click="turn(1)"
-          >
-            <ChevronRight />
-          </button>
-        </div>
-        <div class="settings">
-          <template v-if="total > 1">
-            <button :aria-pressed="strip" @click="strip = !strip">
-              {{ $t("缩略图") }}
-            </button>
-            <select v-model="mode" :aria-label="$t('阅读模式')">
-              <option value="single">{{ $t("单页") }}</option>
-              <option value="double">{{ $t("双页") }}</option>
-              <option value="scroll">{{ $t("连续滚动") }}</option>
-            </select>
-            <button v-if="!scroll" :aria-pressed="rtl" @click="rtl = !rtl">
-              {{ $t(rtl ? "从右向左" : "从左向右") }}
-            </button>
-            <button v-if="pair" :aria-pressed="cover" @click="cover = !cover">
-              {{ $t("封面独立") }}
-            </button>
-          </template>
-          <select v-model.number="zoom" :aria-label="$t('缩放')">
-            <option v-for="n in [1, 1.25, 1.5, 2, 3]" :key="n" :value="n">
-              {{ n * 100 }}%
-            </option>
-          </select>
-        </div>
-      </div>
+      <PdfDock
+        v-if="doc"
+        v-model:panel="panel"
+        v-model:mode="mode"
+        v-model:cover="cover"
+        v-model:rtl="rtl"
+        v-model:zoom="zoom"
+        :doc="doc"
+        :page="page"
+        :at-start="first === 1"
+        :at-end="first + spread.length > total"
+        :warning="warning"
+        @jump="jump"
+        @focus-reader="root?.focus({ preventScroll: true })"
+        @turn="turn"
+      />
     </div>
   </section>
 </template>
@@ -491,10 +452,7 @@ onBeforeUnmount(() => {
   touch-action: pan-y pinch-zoom;
 }
 .pages,
-.pdf-bar,
-.settings,
-.mini,
-.navline {
+.pdf-bar {
   display: flex;
   align-items: center;
 }
@@ -509,6 +467,7 @@ onBeforeUnmount(() => {
 .roll {
   margin: auto;
   position: relative;
+  overflow: clip;
 }
 .loading {
   display: grid;
@@ -519,102 +478,69 @@ onBeforeUnmount(() => {
   font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
-.pdf-bar,
-.dock {
+.tools :deep(.pdf-glass) {
+  background: rgb(31 35 43 / 94%);
+  border: 1px solid rgb(255 255 255 / 17%);
+  box-shadow: 0 4px 16px rgb(5 10 22 / 14%);
+}
+@supports (
+  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+) {
+  .tools :deep(.pdf-glass) {
+    background: rgb(24 29 38 / 62%);
+    -webkit-backdrop-filter: blur(22px) saturate(140%);
+    backdrop-filter: blur(22px) saturate(140%);
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .tools :deep(.pdf-glass) {
+    background: #20232b;
+  }
+}
+.tools .pdf-bar.pdf-glass {
   pointer-events: auto;
   position: absolute;
-  background: #1e1e24ed;
-  backdrop-filter: blur(20px);
-  box-shadow: 0 6px 30px #0003;
+  inset: 0 0 auto;
+  padding: calc(4px + env(safe-area-inset-top))
+    max(10px, env(safe-area-inset-right)) 4px
+    max(10px, env(safe-area-inset-left));
+  gap: 6px;
+  line-height: 20px;
+  border-width: 0 0 1px;
+  border-color: #ffffff1c;
+  box-shadow: none;
 }
-.pdf-bar {
-  top: 0;
-  width: 100%;
-  padding: calc(7px + env(safe-area-inset-top)) 12px 7px;
-  gap: 12px;
-}
-.pdf-bar span {
+.pdf-bar > span {
   flex: 1;
+  min-width: 0;
+  font-weight: 500;
 }
-.dock {
-  border: 1px solid #ffffff19;
-  border-radius: 20px;
-  bottom: calc(14px + env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 7px 10px;
-  max-width: 96vw;
-  width: max-content;
-  text-align: center;
-}
-button,
-select,
-input {
-  border: none;
-  color: inherit;
-  background: transparent;
-  border-radius: 10px;
-  min-height: 38px;
-  width: auto;
-  padding: 0 10px;
-  font: inherit;
-  cursor: pointer;
-}
-select,
-option,
-input[type="number"] {
-  background: #333239;
-}
-button:enabled:hover,
-button[aria-pressed="true"] {
-  background: #b6a1ff26;
-  color: #dacaff;
-}
-button:disabled {
-  opacity: 0.4;
-}
-.settings,
-.navline {
+button {
+  border-radius: 22px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
-  gap: 4px;
-  flex-wrap: wrap;
+  gap: 8px;
 }
-.navline {
-  margin-bottom: 5px;
-  flex-wrap: nowrap;
+.pdf-bar svg {
+  display: block;
+  width: 20px;
+  height: 20px;
 }
-input[type="range"] {
-  flex: 1;
-  min-width: 36px;
-  accent-color: #c1aff9;
-  padding: 0;
+button:hover {
+  background: #ffffff16;
 }
-input[type="number"] {
-  width: 4.6em;
-  appearance: textfield;
-  text-align: center;
-  padding: 0;
-}
-.mini {
-  overflow: auto;
-  gap: 4px;
-  justify-content: safe center;
-  padding-bottom: 6px;
-}
-.mini button {
-  padding: 5px;
-  font-size: 12px;
-}
-@media (max-width: 540px) {
-  .dock {
-    font-size: 13px;
-    padding: 6px;
+@media (max-width: 600px) {
+  .pdf-bar button span {
+    display: none;
   }
-  .settings > * {
-    padding: 0 6px;
-  }
-  .mini {
-    max-width: 88vw;
+  .tools .pdf-bar.pdf-glass {
+    padding-inline: max(4px, env(safe-area-inset-left))
+      max(4px, env(safe-area-inset-right));
+    gap: 2px;
   }
 }
 </style>
