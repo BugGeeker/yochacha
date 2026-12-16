@@ -2,7 +2,7 @@ use crate::state::Tx;
 #[cfg(test)]
 use sqlx::{Row, SqlitePool};
 
-pub(crate) const SCHEMA: i64 = 15;
+pub(crate) const SCHEMA: i64 = 16;
 pub(crate) async fn migrate(
     tx: &mut Tx<'_>,
 ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -32,6 +32,7 @@ pub(crate) async fn migrate_to(
         include_str!("../../migrations/013_collection_pages.sql"),
         include_str!("../../migrations/014_object_layout.sql"),
         include_str!("../../migrations/015_studios.sql"),
+        include_str!("../../migrations/016_directory_images.sql"),
     ];
     if !(0..=SCHEMA).contains(&target) || !(0..=target).contains(&version) {
         return Err("数据库版本较新".into());
@@ -344,4 +345,22 @@ async fn upgrade_v14_keeps_unassigned_collections_and_pending_imports() {
     .await
     .unwrap();
     assert!(preserved);
+}
+
+#[tokio::test]
+async fn upgrade_v15_keeps_existing_credits_without_creating_pictures() {
+    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    migrate_to(&mut tx, 15).await.unwrap();
+    sqlx::raw_sql("INSERT INTO users(id,username,hash,admin,first_login) VALUES('u','owner','',1,0);
+        INSERT INTO studios VALUES('s','u','Label');
+        INSERT INTO creators VALUES('p','u','Author');
+        INSERT INTO collections(id,owner,title,studio,creator,issue,created) VALUES('c','u','Album','s','p',12,0);")
+        .execute(&mut *tx).await.unwrap();
+    migrate(&mut tx).await.unwrap();
+    let valid:bool=sqlx::query_scalar("SELECT NOT EXISTS(SELECT 1 FROM directory_images)
+        AND EXISTS(SELECT 1 FROM collections c JOIN creators p ON c.creator=p.id JOIN studios s ON c.studio=s.id
+        WHERE c.id='c' AND c.issue=12 AND p.revision=0 AND s.revision=0)")
+        .fetch_one(&mut *tx).await.unwrap();
+    assert!(valid);
 }

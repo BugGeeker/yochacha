@@ -787,12 +787,16 @@
           },
           "name": {
             "type": "string"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/Profile"
           }
         },
         "required": [
           "id",
           "name",
-          "count"
+          "count",
+          "profile"
         ],
         "type": "object"
       },
@@ -1690,17 +1694,6 @@
         ],
         "type": "object"
       },
-      "Name": {
-        "properties": {
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "type": "object"
-      },
       "OldLibrary": {
         "properties": {
           "created": {
@@ -1758,6 +1751,13 @@
           "nextCursor": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "scopeCount": {
+            "format": "int64",
+            "type": [
+              "integer",
               "null"
             ]
           },
@@ -1833,6 +1833,71 @@
         ],
         "type": "string"
       },
+      "Photo": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "x": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "y": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "zoom": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "x",
+          "y",
+          "zoom"
+        ],
+        "type": "object"
+      },
+      "PhotoEdit": {
+        "properties": {
+          "data": {
+            "description": "Omit to reposition the existing picture.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "remove": {
+            "type": "boolean"
+          },
+          "x": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "y": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "zoom": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "Preview": {
         "properties": {
           "id": {
@@ -1903,6 +1968,81 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "Profile": {
+        "properties": {
+          "avatar": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Photo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "background": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Photo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "related": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "related"
+        ],
+        "type": "object"
+      },
+      "ProfileEdit": {
+        "properties": {
+          "avatar": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PhotoEdit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "background": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PhotoEdit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
         "type": "object"
       },
       "Provider": {
@@ -2247,6 +2387,9 @@
           "fixed": {
             "type": "boolean"
           },
+          "hasProfileImages": {
+            "type": "boolean"
+          },
           "hours": {
             "format": "int64",
             "type": "integer"
@@ -2377,23 +2520,16 @@
           },
           "name": {
             "type": "string"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/Profile"
           }
         },
         "required": [
           "id",
           "name",
-          "count"
-        ],
-        "type": "object"
-      },
-      "StudioName": {
-        "properties": {
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "name"
+          "count",
+          "profile"
         ],
         "type": "object"
       },
@@ -5817,7 +5953,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Name"
+                "$ref": "#/components/schemas/ProfileEdit"
               }
             }
           },
@@ -5871,6 +6007,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
             }
           },
           {
@@ -5949,7 +6094,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Name"
+                "$ref": "#/components/schemas/ProfileEdit"
               }
             }
           },
@@ -7488,6 +7633,66 @@
         ]
       }
     },
+    "/api/profile-images/{id}": {
+      "get": {
+        "operationId": "profileImage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "small",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/*": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "tags": [
+          "创作者"
+        ]
+      }
+    },
     "/api/sessions": {
       "post": {
         "operationId": "login",
@@ -7990,7 +8195,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/StudioName"
+                "$ref": "#/components/schemas/ProfileEdit"
               }
             }
           },
@@ -8044,6 +8249,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
             }
           },
           {
@@ -8122,7 +8336,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/StudioName"
+                "$ref": "#/components/schemas/ProfileEdit"
               }
             }
           },

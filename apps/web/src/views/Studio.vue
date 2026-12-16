@@ -10,6 +10,8 @@ import { links } from "../features/gallery/navigation";
 import Navigation from "../features/gallery/Navigation.vue";
 import Toolbar from "../features/gallery/Toolbar.vue";
 import Filters from "../features/gallery/Filters.vue";
+import ProfileHeading from "../features/creators/ProfileHeading.vue";
+import { useDirectoryLayout } from "../features/creators/useDirectoryLayout";
 import Directory from "../features/creators/Directory.vue";
 import {
   Button,
@@ -18,6 +20,9 @@ import {
   Images,
   SlidersHorizontal,
   Share2,
+  List,
+  LayoutGrid,
+  X,
   PencilLine,
   FolderPlus,
   CloudUpload,
@@ -65,6 +70,7 @@ const {
   moving,
   top,
   creator,
+  resultCount,
   studios,
   studio,
   studioKey,
@@ -133,6 +139,7 @@ function preloadAlbum(cards: Card[], anchor?: string) {
 usePendingCovers(displayed, () => {
   if (!loading.value && viewing.value == null) refresh();
 });
+const cards = useDirectoryLayout(props.user.id, byStudio, studios);
 const route = useRoute(),
   router = useRouter(),
   progress = ref(1),
@@ -222,6 +229,10 @@ function creatorDone(id?: string) {
   else if (id === pid.value) refresh();
   else visitCreator(id);
 }
+watch([studioKey, byStudio], () => {
+  if (panel.value === "studio" || panel.value === "creator")
+    panel.value = undefined;
+});
 watch(
   () => route.path,
   () => {
@@ -341,64 +352,62 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
             :disabled="!album.count"
           />
         </GalleryHeading>
-        <div v-else class="row heading">
+        <ProfileHeading
+          v-else-if="creator || (studio && !pid)"
+          :entry="(creator || studio)!"
+          :studio="!creator"
+          @edit="panel = creator ? 'creator' : 'studio'"
+        />
+        <div
+          v-else
+          class="row heading"
+          :class="{ 'directory-heading': directory }"
+        >
           <h1 class="truncate">
             {{
-              creator?.name ??
-              studio?.name ??
-              (byStudio
+              byStudio
                 ? $t("厂牌")
-                : $t(links.find((l) => l.key === mode)?.title))
-            }}
+                : $t(links.find((l) => l.key === mode)?.title)
+            }}<small v-if="directory && matches.length">{{
+              matches.length
+            }}</small>
           </h1>
-          <div class="inline">
-            <template v-if="directory">
-              <Button v-if="studio" variant="ghost" @click="panel = 'studio'">{{
-                $t("编辑厂牌")
-              }}</Button>
-              <Button v-else-if="byStudio" @click="panel = 'studio'"
-                ><Plus />{{ $t("新建厂牌") }}</Button
-              >
-              <Button v-else @click="panel = 'creator'"
-                ><Plus />{{ $t("新建创作者") }}</Button
-              >
-            </template>
-            <template v-else-if="!cid && mode !== 'shared'">
-              <Button
-                v-if="creator"
-                variant="ghost"
-                @click="panel = 'creator'"
-                >{{ $t("编辑") }}</Button
-              >
-              <Button
-                v-if="mode === 'collections' || creator"
-                variant="ghost"
-                :aria-label="$t('新建作品集')"
-                @click="edit()"
-                ><Plus /><span class="desktop">{{
-                  $t("新建作品集")
-                }}</span></Button
-              >
-              <Button :aria-expanded="filters" @click="toggleFilters"
-                ><SlidersHorizontal />{{ $t("筛选") }}
-                {{ selected.length || "" }}</Button
-              >
-            </template>
-            <button
-              v-else
-              class="icon"
-              :aria-label="$t('刷新')"
-              @click="refresh"
+          <Button
+            v-if="directory"
+            @click="panel = byStudio ? 'studio' : 'creator'"
+            ><Plus />{{ byStudio ? $t("新建厂牌") : $t("新建创作者") }}</Button
+          >
+          <button
+            v-else-if="mode === 'shared'"
+            class="icon"
+            :aria-label="$t('刷新')"
+            @click="refresh"
+          >
+            <RefreshCw />
+          </button>
+          <div v-else class="inline">
+            <Button
+              variant="ghost"
+              :aria-label="$t('新建作品集')"
+              @click="edit()"
+              ><Plus /><span class="desktop">{{
+                $t("新建作品集")
+              }}</span></Button
             >
-              <RefreshCw />
-            </button>
+            <Button :aria-expanded="filters" @click="toggleFilters"
+              ><SlidersHorizontal />{{ $t("筛选") }}
+              {{ selected.length || "" }}</Button
+            >
           </div>
         </div>
         <div
-          v-if="directory && !studio && (studios.length || byStudio)"
+          v-if="!cid && (directory || creator || studio || studioKey)"
           class="studio-bar"
         >
-          <div class="switch inline">
+          <div
+            v-if="directory && !studio && (studios.length || byStudio)"
+            class="switch inline"
+          >
             <button :aria-pressed="!byStudio" @click="navigate('creators')">
               {{ $t("创作者") }}
             </button>
@@ -409,33 +418,83 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
               {{ $t("按厂牌") }}
             </button>
           </div>
-        </div>
-        <div v-else-if="studio && !pid" class="studio-bar">
-          <RouterLink to="/creators?by=studio">{{ $t("全部厂牌") }}</RouterLink>
-          <div class="switch inline">
-            <button
-              :aria-pressed="directory"
-              @click="
-                router.push({ path: '/creators', query: { studio: studio.id } })
+          <template v-else-if="studio && !pid">
+            <RouterLink class="desktop" to="/creators?by=studio">{{
+              $t("全部厂牌")
+            }}</RouterLink>
+            <div class="switch inline">
+              <button
+                :aria-pressed="directory"
+                @click="
+                  router.push({
+                    path: '/creators',
+                    query: { studio: studio.id },
+                  })
+                "
+              >
+                {{ $t("创作者") }}
+              </button>
+              <button
+                :aria-pressed="!directory"
+                @click="
+                  router.push({ path: '/', query: { studio: studio.id } })
+                "
+              >
+                {{ $t("全部作品集") }}
+              </button>
+            </div>
+          </template>
+          <div v-else-if="!directory" class="inline profile-results">
+            <h2 v-if="creator">
+              {{ $t("作品集")
+              }}<small v-if="resultCount != null">{{ resultCount }}</small>
+            </h2>
+            <Button
+              v-if="studioKey"
+              class="scope"
+              :aria-label="
+                $t('清除筛选') + ' · ' + (studio?.name ?? $t('未指定厂牌'))
               "
+              :title="studio?.name ?? $t('未指定厂牌')"
+              @click="chooseStudio('')"
+              ><span class="truncate">{{
+                studio?.name ?? $t("未指定厂牌")
+              }}</span>
+              <X
+            /></Button>
+          </div>
+          <div v-if="directory" class="switch inline layout">
+            <button
+              :aria-label="$t('紧凑列表')"
+              :title="$t('紧凑列表')"
+              :aria-pressed="!cards"
+              @click="cards = false"
             >
-              {{ $t("创作者") }}
+              <List />
             </button>
             <button
-              :aria-pressed="!directory"
-              @click="router.push({ path: '/', query: { studio: studio.id } })"
+              :aria-label="$t('背景卡片')"
+              :title="$t('背景卡片')"
+              :aria-pressed="cards"
+              @click="cards = true"
             >
-              {{ $t("全部作品集") }}
+              <LayoutGrid />
             </button>
           </div>
-        </div>
-        <div v-else-if="studioKey && !directory" class="studio-bar">
-          <Button @click="chooseStudio('')"
-            ><span class="truncate">{{
-              studio?.name ?? $t("未指定厂牌")
-            }}</span>
-            ×</Button
-          >
+          <div v-else-if="creator || studio" class="inline profile-tools">
+            <Button
+              variant="ghost"
+              :aria-label="$t('新建作品集')"
+              @click="edit()"
+              ><Plus /><span class="desktop">{{
+                $t("新建作品集")
+              }}</span></Button
+            >
+            <Button :aria-expanded="filters" @click="toggleFilters"
+              ><SlidersHorizontal />{{ $t("筛选") }}
+              {{ selected.length || "" }}</Button
+            >
+          </div>
         </div>
         <Filters
           v-if="
@@ -459,6 +518,7 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
         </div>
         <Directory
           v-if="directory && matches.length"
+          :cards="cards"
           :matches="matches"
           :studio="studio?.id"
           :by-studio="byStudio"
@@ -612,14 +672,19 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
 </template>
 
 <style scoped>
+.directory-heading {
+  margin-bottom: 20px;
+}
 .studio-bar {
-  margin: -8px 0 20px;
+  margin: 0 0 20px;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
 }
 .studio-bar a {
+  align-content: center;
+  min-height: 36px;
   color: var(--muted);
   font-size: 13px;
   text-decoration: none;
@@ -630,9 +695,110 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
 .studio-bar .switch button {
   min-height: 34px;
   padding: 0 14px;
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
 }
-.studio-bar :deep(.btn) {
-  max-width: 100%;
+.studio-bar .switch button:hover {
+  color: var(--fg);
+}
+.layout,
+.profile-tools {
+  margin-left: auto;
+  flex: none;
+}
+.studio-bar .layout button {
+  padding: 0;
+  display: grid;
+  place-items: center;
+  width: 40px;
+}
+.layout button :deep(svg) {
+  width: 17px;
+  height: 17px;
+}
+.profile-results {
+  flex: 1 1 140px;
+  gap: 12px;
+}
+.studio-bar h2 {
+  flex: none;
+  font-size: 18px;
+}
+.heading small,
+.studio-bar small {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--muted);
+  margin-left: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.studio-bar .btn,
+.directory-heading .btn {
+  min-height: 36px;
+  gap: 6px;
+}
+.studio-bar .scope {
+  min-width: 0;
+  max-width: 340px;
+  flex-shrink: 1;
+  padding: 0 10px;
+  gap: 5px;
+  background: #27283c;
+  color: #cdceff;
+  border: 1px solid #4b4c6c;
+}
+.scope :deep(svg) {
+  width: 15px;
+  height: 15px;
+}
+@media (max-width: 870px), (pointer: coarse) {
+  .studio-bar .btn,
+  .directory-heading .btn,
+  .studio-bar .switch button,
+  .studio-bar a {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 14px;
+  }
+  .studio-bar .switch {
+    padding: 2px;
+  }
+  .layout button :deep(svg) {
+    width: 18px;
+    height: 18px;
+  }
+}
+@media (max-width: 640px) {
+  .studio-bar,
+  .directory-heading {
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  .studio-bar .switch:not(.layout) button {
+    padding: 0 10px;
+  }
+  .studio-bar h2 {
+    font-size: 16px;
+  }
+  .studio-bar .btn {
+    padding-inline: 9px;
+  }
+  .profile-tools {
+    gap: 4px;
+  }
+  .profile-results {
+    gap: 8px;
+  }
+  .studio-bar .scope {
+    padding-inline: 8px;
+    min-width: 64px;
+  }
+}
+@media (max-width: 359px) {
+  .studio-bar .switch:not(.layout) button {
+    padding-inline: 7px;
+    font-size: 13px;
+  }
 }
 </style>

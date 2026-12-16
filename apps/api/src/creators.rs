@@ -1,18 +1,20 @@
 use crate::auth::User;
 use crate::gallery;
 use crate::http::error::{Id, Success};
-use crate::http::error::{Reply, Result, conflict, ok};
+use crate::http::error::{Reply, Result, ok};
+use crate::profiles::{BODY_LIMIT, Directory, Profile, ProfileEdit, Removal};
 use crate::state::{App, Tx, id};
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use serde::Deserialize;
 use sqlx::Row;
+use utoipa_axum::router::UtoipaMethodRouterExt;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub fn routes() -> OpenApiRouter<App> {
     OpenApiRouter::new()
-        .routes(routes!(list, create))
-        .routes(routes!(rename, remove))
+        .routes(routes!(list, create).layer(axum::extract::DefaultBodyLimit::max(BODY_LIMIT)))
+        .routes(routes!(rename, remove).layer(axum::extract::DefaultBodyLimit::max(BODY_LIMIT)))
 }
 
 #[derive(utoipa::ToSchema, serde::Serialize)]
@@ -20,6 +22,7 @@ struct Creator {
     id: String,
     name: String,
     count: i64,
+    profile: Profile,
 }
 
 #[derive(utoipa::ToSchema, serde::Serialize)]
@@ -31,11 +34,6 @@ struct Creators {
 #[serde(rename_all = "camelCase")]
 struct CreatorFilter {
     studio_id: Option<String>,
-}
-
-#[derive(Deserialize, utoipa::ToSchema)]
-struct Name {
-    name: String,
 }
 
 #[utoipa::path(
@@ -50,27 +48,9 @@ async fn list(
     u: User,
     Query(filter): Query<CreatorFilter>,
 ) -> Result<Json<Creators>> {
-    let rows = if let Some(sid) = filter.studio_id {
-        sqlx::query(
-            "SELECT p.id,p.name,count(*) n FROM collections c
-            JOIN creators p ON p.id=c.creator AND p.owner=c.owner
-            WHERE c.owner=? AND c.studio=? GROUP BY p.id ORDER BY p.name",
-        )
-        .bind(&u.id)
-        .bind(sid)
-        .fetch_all(&app.db)
-        .await?
-    } else {
-        sqlx::query(
-            "SELECT p.id,p.name,count(c.id) n FROM creators p
-         LEFT JOIN collections c ON c.creator=p.id AND c.owner=p.owner
-         WHERE p.owner=? GROUP BY p.id ORDER BY p.name",
-        )
-        .bind(&u.id)
-        .fetch_all(&app.db)
-        .await?
-    };
-    u.check()?;
+    let rows = Directory::Creator
+        .list(&app, &u, filter.studio_id.as_deref())
+        .await?;
     Ok(Json(Creators {
         items: rows
             .iter()
@@ -78,6 +58,7 @@ async fn list(
                 id: r.get("id"),
                 name: r.get("name"),
                 count: r.get("n"),
+                profile: Profile::read(r),
             })
             .collect(),
     }))
@@ -87,18 +68,12 @@ async fn list(
     post,
     path = "/creators",
     operation_id = "createCreator",
-    request_body = Name,
+    request_body = ProfileEdit,
     responses((status = 200, body = Id))
 )]
-async fn create(State(app): State<App>, u: User, Json(req): Json<Name>) -> Reply<Id> {
-    let pid = id();
-    sqlx::query("INSERT INTO creators(id,owner,name) VALUES(?,?,?)")
-        .bind(&pid)
-        .bind(u.id)
-        .bind(gallery::title(&req.name)?)
-        .execute(&app.db)
-        .await?;
-    Ok(Json(Id { id: pid }))
+async fn create(State(app): State<App>, u: User, Json(req): Json<ProfileEdit>) -> Reply<Id> {
+    let id = Directory::Creator.save(&app, &u, None, req).await?;
+    Ok(Json(Id { id }))
 }
 
 #[utoipa::path(
@@ -106,21 +81,16 @@ async fn create(State(app): State<App>, u: User, Json(req): Json<Name>) -> Reply
     path = "/creators/{id}",
     operation_id = "renameCreator",
     params(("id" = String, Path)),
-    request_body = Name,
+    request_body = ProfileEdit,
     responses((status = 200, body = Success))
 )]
 async fn rename(
     State(app): State<App>,
     u: User,
     Path(pid): Path<String>,
-    Json(req): Json<Name>,
+    Json(req): Json<ProfileEdit>,
 ) -> Reply {
-    sqlx::query("UPDATE creators SET name=? WHERE owner=? AND id=? RETURNING id")
-        .bind(gallery::title(&req.name)?)
-        .bind(u.id)
-        .bind(pid)
-        .fetch_one(&app.db)
-        .await?;
+    Directory::Creator.save(&app, &u, Some(pid), req).await?;
     ok()
 }
 
@@ -128,15 +98,16 @@ async fn rename(
     delete,
     path = "/creators/{id}",
     operation_id = "deleteCreator",
-    params(("id" = String, Path)),
+    params(("id" = String, Path), ("revision"=Option<i64>,Query)),
     responses((status = 200, body = Success))
 )]
-async fn remove(State(app): State<App>, u: User, Path(pid): Path<String>) -> Reply {
-    let deleted = sqlx::query("DELETE FROM creators WHERE owner=? AND id=? AND NOT EXISTS(SELECT 1 FROM collections WHERE creator=creators.id)")
-        .bind(u.id).bind(pid).execute(&app.db).await?;
-    if deleted.rows_affected() == 0 {
-        return Err(conflict("只能移除自己的空目录"));
-    }
+async fn remove(
+    State(app): State<App>,
+    u: User,
+    Path(id): Path<String>,
+    Query(req): Query<Removal>,
+) -> Reply {
+    Directory::Creator.remove(&app, &u, &id, req).await?;
     ok()
 }
 

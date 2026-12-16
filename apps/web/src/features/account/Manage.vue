@@ -196,10 +196,14 @@ function save() {
           ><input
             type="checkbox"
             v-model="encrypted"
-            :disabled="status.fixed"
+            :disabled="status.fixed || status.hasProfileImages"
           />{{ $t("仅加密媒体文件")
           }}<small>{{
-            status.fixed ? $t("首次入库后已固定") : $t("切换会结束所有登录会话")
+            status.fixed
+              ? $t("首次入库后已固定")
+              : status.hasProfileImages
+                ? $t("请先移除所有头像和背景图，再切换存储模式")
+                : $t("切换会结束所有登录会话")
           }}</small></label
         >
         <div class="row save-row">

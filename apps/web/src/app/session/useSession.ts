@@ -69,7 +69,7 @@ export function useSession() {
       masked.value = true;
     }
   }
-  // Only refresh the cached tag on in-app navigation. A failed optional
+  // Refresh the release tag and storage eligibility on settings navigation. A failed optional
   // lookup must not mask the settings page or supersede a session refresh.
   watch(
     () => router.currentRoute.value.name,
@@ -85,6 +85,8 @@ export function useSession() {
         status.value === current
       ) {
         current.updateTag = latest.updateTag;
+        current.fixed = latest.fixed;
+        current.hasProfileImages = latest.hasProfileImages;
       }
     },
   );

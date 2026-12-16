@@ -33,6 +33,7 @@ pub(crate) fn api() -> OpenApiRouter<App> {
             .merge(crate::imports::routes())
             .merge(creators::routes())
             .merge(crate::studios::routes())
+            .routes(routes!(crate::profiles::image))
             .merge(media::routes())
             .merge(jobs::routes())
             .fallback(async || missing()),

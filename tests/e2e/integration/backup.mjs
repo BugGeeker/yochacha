@@ -7,6 +7,7 @@ import {
   fixture,
   importFile,
 } from "../support/api.mjs";
+import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -114,6 +115,41 @@ for (const encrypted of [false, true]) {
     };
     await guest(cpath, manual, "PATCH", 404);
     await a(cpath, manual, "PATCH");
+    const label = (await a("studios")).items[0];
+    await a(
+      "studios/" + label.id,
+      {
+        name: label.name,
+        revision: label.profile.revision,
+        avatar: { data: src.toString("base64") },
+        background: { data: jpeg.toString("base64"), x: 33, y: 67, zoom: 125 },
+      },
+      "PATCH",
+    );
+    const profile = (await a("studios")).items[0].profile;
+    const photos = [
+      profile.avatar.id,
+      profile.background.id,
+      profile.background.id + "?small=true",
+    ].map((id) => "profile-images/" + id);
+    const images = await Promise.all(photos.map((path) => a(path)));
+    for (const [index, path] of photos.entries()) {
+      assert.equal(images[index].toString("ascii", 8, 12), "WEBP");
+      await guest(path, undefined, "GET", 404);
+    }
+    assert(images[2].length < images[1].length);
+    const library = new DatabaseSync(join(s.data, "library.sqlite"), {
+      readOnly: true,
+    });
+    try {
+      const saved = library
+        .prepare("SELECT image,preview FROM directory_images WHERE id=?")
+        .get(profile.background.id);
+      assert.equal(Buffer.from(saved.image).equals(images[1]), !encrypted);
+      assert.equal(Buffer.from(saved.preview).equals(images[2]), !encrypted);
+    } finally {
+      library.close();
+    }
     const pending = await a("imports", {
       processing: {},
       request: password(),
@@ -233,7 +269,7 @@ for (const encrypted of [false, true]) {
       token,
     );
     const plan = await b(preview, source, "POST", 200, token);
-    assert.equal(plan.manifest.schema, 15);
+    assert.equal(plan.manifest.schema, 16);
     assert.equal(plan.manifest.assets, 2);
     await b(
       "admin/restores/" + plan.id + "/start",
@@ -284,6 +320,11 @@ for (const encrypted of [false, true]) {
     await receiver("admin/backups", undefined, "GET", 403);
     await b("sessions", login);
     assert.equal((await b("status")).skinTone, "sakura");
+    assert.deepEqual((await b("studios")).items[0].profile, profile);
+    for (const [i, path] of photos.entries()) {
+      assert.deepEqual(await b(path), images[i]);
+      await receiver(path, undefined, "GET", 404);
+    }
     const restoredAlbum = await b(cpath);
     assert.equal(restoredAlbum.orderMode, "manual");
     assert.equal(restoredAlbum.studioId, snapshot.studioId);

@@ -42,6 +42,7 @@ pub(super) async fn shared(
     let rows=sqlx::query("WITH cards AS (SELECT s.id grant_id,c.id,c.title,'collection' kind,NULL author,(SELECT count(*) FROM collection_items ci JOIN assets ready ON ready.id=ci.asset AND ready.visible=1 WHERE ci.collection=c.id)n,c.effective cover FROM collection_cards c JOIN shares s ON s.collection=c.id WHERE s.recipient=? ORDER BY c.created DESC) SELECT d.*,m.width,m.height,m.duration,'' tags,(SELECT id FROM variants WHERE asset=d.cover AND purpose='main' AND verified=1 AND mime LIKE 'image/%') main_image,v.id thumbnail,f.x fx,f.y fy FROM cards d LEFT JOIN assets m ON m.id=d.cover LEFT JOIN variants v ON v.asset=d.cover AND v.purpose='thumb' AND EXISTS(SELECT 1 FROM assets ready WHERE ready.id=v.asset AND ready.visible=1) LEFT JOIN cover_analysis f ON f.thumb=v.id").bind(&u.id).fetch_all(&app.db).await?;
     u.check()?;
     Ok(Json(Shared::Full(Page {
+        scope_count: None,
         items: rows
             .iter()
             .map(|r| item(r, Some(r.get("grant_id"))))

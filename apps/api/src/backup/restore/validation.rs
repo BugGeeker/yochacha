@@ -103,6 +103,11 @@ async fn check_ownership<'a>(db: impl sqlx::SqliteExecutor<'a>) -> Result<()> {
             SELECT 1 FROM collections c JOIN studios s ON s.id=c.studio WHERE c.owner<>s.owner
         ) OR EXISTS(
             SELECT 1 FROM assets a JOIN studios s ON s.id=a.pending_studio_id WHERE a.owner<>s.owner
+        ) OR EXISTS(
+            SELECT 1 FROM directory_images i LEFT JOIN creators p ON p.id=i.creator LEFT JOIN studios s ON s.id=i.studio
+            WHERE (p.id IS NULL) = (s.id IS NULL)
+              OR length(i.image) NOT BETWEEN 1 AND CASE i.slot WHEN 'avatar' THEN 49216 ELSE 262208 END
+              OR (i.slot='background' AND coalesce(length(i.preview),0) NOT BETWEEN 1 AND 49216)
         )",
     )
     .fetch_one(db)
@@ -127,7 +132,7 @@ async fn restore_allows_shares_but_rejects_cross_account_ownership() {
          INSERT INTO imports(id,owner,request,created) VALUES('batch','a','r',0);
          INSERT INTO assets(id,owner,batch,name,title,kind,grouping,position,created)
             VALUES('pic','a','batch','x','x','image','',0,0);
-         INSERT INTO studios VALUES('label','a','x'),('other','b','y');
+         INSERT INTO studios(id,owner,name) VALUES('label','a','x'),('other','b','y');
          INSERT INTO creators(id,owner,name) VALUES('author','b','x');
          INSERT INTO collections(id,owner,title,created) VALUES('album','b','x',0);
          INSERT INTO shares(id,collection,recipient) VALUES('grant','album','a');",

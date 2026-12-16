@@ -133,29 +133,6 @@
     max-width: 240px;
   }
 }
-.directory {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
-  gap: 12px;
-}
-.directory a {
-  padding: 16px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  gap: 12px;
-  text-decoration: none;
-  color: inherit;
-}
-.directory a:hover {
-  border-color: #494959;
-  background: #1d1e24;
-}
-.directory a .truncate {
-  flex: 1;
-}
-.directory small,
-.directory svg,
 .credit,
 .progress,
 .reading-end {

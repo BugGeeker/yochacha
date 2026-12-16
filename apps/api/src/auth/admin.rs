@@ -120,6 +120,12 @@ pub(super) async fn settings(State(app): State<App>, u: User, Json(req): Json<Co
         if in_use != 0 {
             return Err(conflict("已有媒体或正在导入，不能更改存储模式"));
         }
+        if sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM directory_images)")
+            .fetch_one(&mut *tx)
+            .await?
+        {
+            return Err(conflict("请先移除所有头像和背景图，再切换存储模式"));
+        }
     }
     let (mode, n) = sqlx::query_as::<_, (crate::jobs::Performance, i64)>(
         "UPDATE settings SET performance=coalesce(?,performance),workers=coalesce(?,workers),

@@ -119,6 +119,9 @@ pub(crate) struct Status {
     fixed: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
+    has_profile_images: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     hours: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
@@ -139,9 +142,10 @@ pub(super) async fn status(
     axum::Extension(updates): axum::Extension<crate::updates::Updates>,
     h: HeaderMap,
 ) -> Result<Json<Status>> {
-    let row = sqlx::query("SELECT * FROM settings")
-        .fetch_optional(&app.db)
-        .await?;
+    let row =
+        sqlx::query("SELECT *,EXISTS(SELECT 1 FROM directory_images) has_images FROM settings")
+            .fetch_optional(&app.db)
+            .await?;
     let Some(row) = row else {
         return Ok(Json(Status {
             setup: true,
@@ -187,6 +191,7 @@ pub(super) async fn status(
         user: current.map(|u| u.describe()),
         encrypted: Some(row.get("encrypted")),
         fixed: admin.then(|| row.get("fixed")),
+        has_profile_images: admin.then(|| row.get("has_images")),
         hours: member.then(|| row.get("hours")),
         video_position: member.then(|| row.get("video_position")),
         backup_retention_days: admin.then(|| row.get("backup_retention_days")),

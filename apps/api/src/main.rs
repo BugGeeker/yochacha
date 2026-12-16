@@ -12,6 +12,7 @@ mod media;
 mod objects;
 mod openapi;
 mod origin;
+mod profiles;
 mod state;
 mod studios;
 mod updates;

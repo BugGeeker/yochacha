@@ -47,6 +47,8 @@ export function useGallery(
   const studios = ref<Studio[]>([]);
   // Reuse directory counts when only the gallery search changes.
   let studioPage: string | undefined;
+  const directoryContext = () =>
+    [route.path, studioKey.value, byStudio.value].join("/");
   const studio = computed(() =>
     studios.value.find((s) => s.id === studioKey.value),
   );
@@ -63,7 +65,14 @@ export function useGallery(
     displayed = shallowRef<Card[]>([]),
     tags = ref<string[]>([]),
     cursor = ref<string | null>(null);
+  const scopeCount = ref<number | null>();
   const loading = ref(false);
+  const resultCount = computed(() => {
+    if (error.value || (loading.value && !displayed.value.length)) return;
+    if (!cursor.value) return displayed.value.length;
+    if (query.value.trim() || selected.value.length || issue.value) return;
+    return studioKey.value ? scopeCount.value : creator.value?.count;
+  });
   const viewing = computed(() => {
     if (!route.query.media) return;
     const i = displayed.value.findIndex(
@@ -76,6 +85,7 @@ export function useGallery(
     () => displayed.value.length,
   );
   let seq = 0;
+  let pendingProfileRefresh = false;
   const windowed = collectionWindow();
   const start = ref(0),
     previous = ref<string | null>(null);
@@ -85,6 +95,7 @@ export function useGallery(
     start.value = 0;
     album.value = undefined;
     displayed.value = [];
+    scopeCount.value = undefined;
     cursor.value = null;
   }
   async function load(
@@ -93,7 +104,12 @@ export function useGallery(
     const keep = action === "refresh";
     const first = action === "first";
     const append = action === "previous" || action === "next";
-    if ((append || keep) && loading.value) return;
+    if ((append || keep) && loading.value) {
+      // A profile can be saved while its first page of collections is loading.
+      if (keep && (pid.value || studio.value)) pendingProfileRefresh = true;
+      return;
+    }
+    pendingProfileRefresh = false;
     if (
       append &&
       (error.value || !(action === "previous" ? previous.value : cursor.value))
@@ -106,11 +122,12 @@ export function useGallery(
       cancelSearch();
       clearAlbum();
       tags.value = [];
-      creators.value = [];
-      if (mode.value === "shared" || cid.value || mode.value === "assets") {
-        studios.value = [];
+      if (directoryContext() !== studioPage) {
+        creators.value = [];
         studioPage = undefined;
       }
+      if (mode.value === "shared" || cid.value || mode.value === "assets")
+        studios.value = [];
     }
     if (!keep || cid.value) loading.value = true;
     error.value = "";
@@ -212,12 +229,11 @@ export function useGallery(
           !append &&
           (mode.value === "collections" || mode.value === "creators")
         ) {
-          const context = [route.path, studioKey.value, byStudio.value].join(
-            "/",
-          );
+          const context = directoryContext();
+          const updateDirectory = keep || context !== studioPage;
           const [labels, people] = await Promise.all([
-            keep || context !== studioPage ? listStudios() : undefined,
-            mode.value === "creators" && !byStudio.value
+            updateDirectory ? listStudios() : undefined,
+            updateDirectory && mode.value === "creators" && !byStudio.value
               ? listCreators({
                   query: directory.value ? { studioId } : undefined,
                 })
@@ -226,7 +242,7 @@ export function useGallery(
           if (ticket !== seq) return;
           if (labels) studios.value = labels.items;
           studioPage = context;
-          creators.value = people?.items ?? [];
+          if (updateDirectory) creators.value = people?.items ?? [];
           if (studioId && !studio.value) throw Error("内容不可用");
           if (pid.value && !creator.value) throw Error("创作者目录不可用");
         }
@@ -263,6 +279,7 @@ export function useGallery(
           displayed.value = append
             ? displayed.value.concat(data.items)
             : data.items;
+          if (!append) scopeCount.value = data.scopeCount;
           cursor.value = data.nextCursor;
           tags.value = data.tags;
         }
@@ -286,7 +303,10 @@ export function useGallery(
         }
       }
     } finally {
-      if (ticket === seq) loading.value = false;
+      if (ticket === seq) {
+        loading.value = false;
+        if (pendingProfileRefresh) refresh();
+      }
     }
   }
   function top() {
@@ -403,6 +423,7 @@ export function useGallery(
     restoring: position.restoring,
     moving: position.moving,
     creator,
+    resultCount,
     matches,
     directory,
     studioKey,

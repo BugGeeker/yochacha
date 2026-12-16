@@ -42,6 +42,7 @@ function group(id, path) {
       "getCollection",
       "getCollectionPage",
       "listCreators",
+      "profileImage",
     ].includes(id)
   )
     return "gallery";

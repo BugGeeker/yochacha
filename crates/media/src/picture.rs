@@ -148,6 +148,41 @@ pub fn image_pixels(header: &[u8]) -> Option<u64> {
     Some(u64::from(w) * u64::from(h))
 }
 
+// Keep the uncropped composition so a later edit can move the focal point.
+// Never copy source metadata or store the original upload.
+pub fn profile_picture(input: &[u8], background: bool) -> Result<(Vec<u8>, Option<Vec<u8>>)> {
+    if !matches!(
+        image::guess_format(input)?,
+        ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP
+    ) || !matches!(image_pixels(input), Some(1..=24_000_000))
+    {
+        return Err(Failure::Probe);
+    }
+    let decoded = decode(input)?;
+    if decoded.animated {
+        return Err(Failure::Probe);
+    }
+    let encode = |bound: u32, max: usize| {
+        for (size, q) in [
+            (bound, 84.),
+            (bound * 3 / 4, 76.),
+            (bound / 2, 68.),
+            (bound / 3, 60.),
+        ] {
+            let bytes = preview_webp(&decoded.img, size, q, None)?;
+            if bytes.len() <= max {
+                return Ok(bytes);
+            }
+        }
+        Err(Failure::Encode)
+    };
+    if background {
+        Ok((encode(1920, 256 << 10)?, Some(encode(640, 48 << 10)?)))
+    } else {
+        Ok((encode(512, 48 << 10)?, None))
+    }
+}
+
 pub fn thumbnail(input: &[u8]) -> Result<(i64, i64, Vec<u8>)> {
     let img = decode(input)?.img;
     Ok((

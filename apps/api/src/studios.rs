@@ -1,19 +1,20 @@
 use crate::auth::User;
 use crate::gallery::title;
-use crate::http::error::{Id, Reply, Result, Success, bad, conflict, ok};
+use crate::http::error::{Id, Reply, Result, Success, bad, ok};
+use crate::profiles::{BODY_LIMIT, Directory, Profile, ProfileEdit, Removal};
 use crate::state::{App, Tx, id};
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
 };
-use serde::Deserialize;
 use sqlx::Row;
+use utoipa_axum::router::UtoipaMethodRouterExt;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub fn routes() -> OpenApiRouter<App> {
     OpenApiRouter::new()
-        .routes(routes!(list, create))
-        .routes(routes!(rename, remove))
+        .routes(routes!(list, create).layer(axum::extract::DefaultBodyLimit::max(BODY_LIMIT)))
+        .routes(routes!(rename, remove).layer(axum::extract::DefaultBodyLimit::max(BODY_LIMIT)))
 }
 
 #[derive(utoipa::ToSchema, serde::Serialize)]
@@ -21,23 +22,15 @@ struct Studio {
     id: String,
     name: String,
     count: i64,
+    profile: Profile,
 }
 #[derive(utoipa::ToSchema, serde::Serialize)]
 struct Studios {
     items: Vec<Studio>,
 }
-#[derive(Deserialize, utoipa::ToSchema)]
-struct StudioName {
-    name: String,
-}
-
 #[utoipa::path(get,path="/studios",operation_id="listStudios",responses((status=200,body=Studios)))]
 async fn list(State(app): State<App>, u: User) -> Reply<Studios> {
-    let rows = sqlx::query(
-        "SELECT s.id,s.name,(SELECT count(*) FROM collections c WHERE c.owner=s.owner AND c.studio=s.id) n
-         FROM studios s WHERE s.owner=? ORDER BY s.name",
-    ).bind(&u.id).fetch_all(&app.db).await?;
-    u.check()?;
+    let rows = Directory::Studio.list(&app, &u, None).await?;
     Ok(Json(Studios {
         items: rows
             .iter()
@@ -45,53 +38,37 @@ async fn list(State(app): State<App>, u: User) -> Reply<Studios> {
                 id: r.get("id"),
                 name: r.get("name"),
                 count: r.get("n"),
+                profile: Profile::read(r),
             })
             .collect(),
     }))
 }
 
-#[utoipa::path(post,path="/studios",operation_id="createStudio",request_body=StudioName,responses((status=200,body=Id)))]
-async fn create(State(app): State<App>, u: User, Json(req): Json<StudioName>) -> Reply<Id> {
-    let sid = id();
-    sqlx::query("INSERT INTO studios(id,owner,name) VALUES(?,?,?)")
-        .bind(&sid)
-        .bind(u.id)
-        .bind(title(&req.name)?)
-        .execute(&app.db)
-        .await?;
-    Ok(Json(Id { id: sid }))
+#[utoipa::path(post,path="/studios",operation_id="createStudio",request_body=ProfileEdit,responses((status=200,body=Id)))]
+async fn create(State(app): State<App>, u: User, Json(req): Json<ProfileEdit>) -> Reply<Id> {
+    let id = Directory::Studio.save(&app, &u, None, req).await?;
+    Ok(Json(Id { id }))
 }
 
-#[utoipa::path(patch,path="/studios/{id}",operation_id="renameStudio",params(("id"=String,Path)),request_body=StudioName,responses((status=200,body=Success)))]
+#[utoipa::path(patch,path="/studios/{id}",operation_id="renameStudio",params(("id"=String,Path)),request_body=ProfileEdit,responses((status=200,body=Success)))]
 async fn rename(
     State(app): State<App>,
     u: User,
     Path(sid): Path<String>,
-    Json(req): Json<StudioName>,
+    Json(req): Json<ProfileEdit>,
 ) -> Reply {
-    sqlx::query("UPDATE studios SET name=? WHERE owner=? AND id=? RETURNING id")
-        .bind(title(&req.name)?)
-        .bind(u.id)
-        .bind(sid)
-        .fetch_one(&app.db)
-        .await?;
+    Directory::Studio.save(&app, &u, Some(sid), req).await?;
     ok()
 }
 
-#[utoipa::path(delete,path="/studios/{id}",operation_id="deleteStudio",params(("id"=String,Path)),responses((status=200,body=Success)))]
-async fn remove(State(app): State<App>, u: User, Path(sid): Path<String>) -> Reply {
-    let deleted = sqlx::query(
-        "DELETE FROM studios WHERE owner=?1 AND id=?2
-        AND NOT EXISTS(SELECT 1 FROM collections WHERE owner=?1 AND studio=?2)
-        AND NOT EXISTS(SELECT 1 FROM assets WHERE pending_studio_id=?2)",
-    )
-    .bind(u.id)
-    .bind(sid)
-    .execute(&app.db)
-    .await?;
-    if deleted.rows_affected() == 0 {
-        return Err(conflict("只能移除自己未使用的厂牌"));
-    }
+#[utoipa::path(delete,path="/studios/{id}",operation_id="deleteStudio",params(("id"=String,Path), ("revision"=Option<i64>,Query)),responses((status=200,body=Success)))]
+async fn remove(
+    State(app): State<App>,
+    u: User,
+    Path(id): Path<String>,
+    Query(req): Query<Removal>,
+) -> Reply {
+    Directory::Studio.remove(&app, &u, &id, req).await?;
     ok()
 }
 

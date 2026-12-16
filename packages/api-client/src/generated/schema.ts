@@ -915,6 +915,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/profile-images/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["profileImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sessions": {
         parameters: {
             query?: never;
@@ -1290,6 +1306,7 @@ export interface components {
             count: number;
             id: string;
             name: string;
+            profile: components["schemas"]["Profile"];
         };
         Creators: {
             items: components["schemas"]["Creator"][];
@@ -1532,9 +1549,6 @@ export interface components {
             id: string;
             name: string;
         };
-        Name: {
-            name: string;
-        };
         OldLibrary: {
             /** Format: int64 */
             created: number;
@@ -1551,6 +1565,8 @@ export interface components {
         Page: {
             items: components["schemas"]["Card"][];
             nextCursor: string | null;
+            /** Format: int64 */
+            scopeCount?: number | null;
             tags: string[];
         };
         Password: {
@@ -1569,6 +1585,26 @@ export interface components {
         };
         /** @enum {string} */
         Performance: "auto" | "eco" | "balanced" | "fast" | "custom";
+        Photo: {
+            id: string;
+            /** Format: int64 */
+            x: number;
+            /** Format: int64 */
+            y: number;
+            /** Format: int64 */
+            zoom: number;
+        };
+        PhotoEdit: {
+            /** @description Omit to reposition the existing picture. */
+            data?: string | null;
+            remove?: boolean;
+            /** Format: int32 */
+            x?: number | null;
+            /** Format: int32 */
+            y?: number | null;
+            /** Format: int32 */
+            zoom?: number | null;
+        };
         Preview: {
             id: string;
             manifest: components["schemas"]["Manifest"];
@@ -1584,6 +1620,21 @@ export interface components {
         Processing: {
             image?: components["schemas"]["ImageSettings"] | null;
             video?: components["schemas"]["VideoSettings"] | null;
+        };
+        Profile: {
+            avatar?: components["schemas"]["Photo"] | null;
+            background?: components["schemas"]["Photo"] | null;
+            /** Format: int64 */
+            related: number;
+            /** Format: int64 */
+            revision: number;
+        };
+        ProfileEdit: {
+            avatar?: components["schemas"]["PhotoEdit"] | null;
+            background?: components["schemas"]["PhotoEdit"] | null;
+            name: string;
+            /** Format: int64 */
+            revision?: number | null;
         };
         /** @enum {string} */
         Provider: "hmac" | "cloudflare" | "cloudfront" | "aliyun" | "tencent";
@@ -1667,6 +1718,7 @@ export interface components {
             cdnRevision?: string | null;
             encrypted?: boolean;
             fixed?: boolean;
+            hasProfileImages?: boolean;
             /** Format: int64 */
             hours?: number;
             locale?: string | null;
@@ -1694,9 +1746,7 @@ export interface components {
             count: number;
             id: string;
             name: string;
-        };
-        StudioName: {
-            name: string;
+            profile: components["schemas"]["Profile"];
         };
         Studios: {
             items: components["schemas"]["Studio"][];
@@ -3247,7 +3297,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Name"];
+                "application/json": components["schemas"]["ProfileEdit"];
             };
         };
         responses: {
@@ -3270,7 +3320,9 @@ export interface operations {
     };
     deleteCreator: {
         parameters: {
-            query?: never;
+            query?: {
+                revision?: number;
+            };
             header: {
                 "X-Yochacha": "1";
             };
@@ -3311,7 +3363,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Name"];
+                "application/json": components["schemas"]["ProfileEdit"];
             };
         };
         responses: {
@@ -4040,6 +4092,36 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
+    profileImage: {
+        parameters: {
+            query?: {
+                small?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     login: {
         parameters: {
             query?: never;
@@ -4298,7 +4380,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["StudioName"];
+                "application/json": components["schemas"]["ProfileEdit"];
             };
         };
         responses: {
@@ -4321,7 +4403,9 @@ export interface operations {
     };
     deleteStudio: {
         parameters: {
-            query?: never;
+            query?: {
+                revision?: number;
+            };
             header: {
                 "X-Yochacha": "1";
             };
@@ -4362,7 +4446,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["StudioName"];
+                "application/json": components["schemas"]["ProfileEdit"];
             };
         };
         responses: {

@@ -13,6 +13,21 @@ try {
   const credentials = { username: "curator", password: password() };
   await a("setup", { ...credentials, locale: "zh-CN", encrypted: false });
   await a("sessions", credentials);
+  const firstCreator = await a("creators", {
+    name: "First",
+    avatar: { data: fixture().toString("base64") },
+  });
+  assert.equal((await a("status")).hasProfileImages, true);
+  await a("admin/settings", { hours: 24, encrypted: true }, "PATCH", 409);
+  const firstPath = "creators/" + firstCreator.id;
+  await a(firstPath, undefined, "DELETE", 409);
+  await a(firstPath, { name: "First renamed" }, "PATCH");
+  await a(firstPath + "?revision=0", undefined, "DELETE", 409);
+  await a(firstPath + "?revision=1", undefined, "DELETE");
+  const legacy = await a("creators", { name: "Legacy" });
+  await a("creators/" + legacy.id, undefined, "DELETE");
+  assert.equal((await a("status")).hasProfileImages, false);
+  assert.equal((await a("status")).fixed, false);
   const { id: studioId } = await a("studios", { name: "Label" });
   const studio = "studios/" + studioId;
   const creator = "梨霜儿";
@@ -118,16 +133,84 @@ try {
     "POST",
     400,
   );
-  const extra = await a("studios", { name: "Empty" });
-  await a("studios/" + extra.id, undefined, "DELETE");
+  const data = image.toString("base64");
+  const extra = await a("studios", {
+    name: "Empty",
+    avatar: { data },
+    background: { data },
+  });
+  const profile = (await a("studios")).items.find(
+    (s) => s.id === extra.id,
+  ).profile;
+  const getPhoto = "profile-images/" + profile.avatar.id;
+  assert.equal((await a(getPhoto)).toString("ascii", 8, 12), "WEBP");
+  const info = { name: "Empty", revision: profile.revision };
+  const update = async (body, code = 200) =>
+    a("studios/" + extra.id, { ...info, ...body }, "PATCH", code);
+  await update(
+    { name: "Invalid", avatar: { remove: true }, background: { data: "AAAA" } },
+    400,
+  );
+  await update({ avatar: { zoom: 301 } }, 400);
+  await update({ avatar: { remove: true, data } }, 400);
+  await update({ avatar: { x: 17, y: 76, zoom: 210 } });
+  await update({ avatar: { remove: true } }, 409);
+  const changed = (await a("studios")).items.find((s) => s.id === extra.id);
+  assert.equal(changed.name, info.name);
+  assert.deepEqual(changed.profile.avatar, {
+    id: profile.avatar.id,
+    x: 17,
+    y: 76,
+    zoom: 210,
+  });
+  await update({
+    revision: changed.profile.revision,
+    avatar: { remove: true },
+  });
+  await a(getPhoto, undefined, "GET", 404);
+  const creatorPath = "creators/" + authors[0].id;
+  await a(
+    creatorPath,
+    { name: creator, revision: authors[0].profile.revision, avatar: { data } },
+    "PATCH",
+  );
+  const updated = (await a("creators")).items[0];
+  assert.equal(updated.profile.related, 2);
+  assert.deepEqual(
+    (await a("creators?" + scope)).items[0].profile.avatar,
+    updated.profile.avatar,
+  );
+  await a(creatorPath, { name: creator }, "PATCH");
+  assert.deepEqual(
+    (await a("creators")).items[0].profile.avatar,
+    updated.profile.avatar,
+  );
+  const extraPath = "studios/" + extra.id;
+  await a(
+    extraPath + "?revision=" + changed.profile.revision,
+    undefined,
+    "DELETE",
+    409,
+  );
+  await a("profile-images/" + profile.background.id);
+  await a(
+    extraPath + "?revision=" + (changed.profile.revision + 1),
+    undefined,
+    "DELETE",
+  );
+  await a("profile-images/" + profile.background.id, undefined, "GET", 404);
   for (let i = 0; i < 52; i++)
     await a("collections", {
       title: "系列",
+      creator,
       studioId,
       issue: 13,
       tags: ["春"],
     });
-  assert.equal((await a("creators?" + scope)).items[0].count, 1);
+  assert.equal((await a("creators?" + scope)).items[0].count, 53);
+  const scopedPage = await a("gallery?" + scope + "&" + creatorScope);
+  assert.equal(scopedPage.scopeCount, 53);
+  assert.equal(scopedPage.items.length, 48);
   const q =
     "gallery?" +
     scope +

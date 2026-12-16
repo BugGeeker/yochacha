@@ -186,7 +186,31 @@ async fn read_page(db: &sqlx::SqlitePool, owner: &str, q: &Filter) -> Result<Pag
     .bind(owner)
     .fetch_all(db)
     .await?;
+    // The profile header shows a global count. Only a multi-page intersection
+    // needs an extra count; never scan the library again for a free-text search.
+    let scope_count = if next.is_some()
+        && q.cursor.is_empty()
+        && !q.creator_id.is_empty()
+        && studio
+        && q.query.trim().is_empty()
+        && q.tag_ids.is_empty()
+        && q.issue.is_none()
+    {
+        Some(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM collections WHERE owner=? AND studio IS ? AND creator=?",
+            )
+            .bind(owner)
+            .bind((!q.unassigned_studio).then_some(&q.studio_id))
+            .bind(&q.creator_id)
+            .fetch_one(db)
+            .await?,
+        )
+    } else {
+        None
+    };
     Ok(Page {
+        scope_count,
         items: rows.iter().take(48).map(|r| item(r, None)).collect(),
         next_cursor: next,
         tags,
@@ -220,6 +244,8 @@ pub(super) async fn list(State(app): State<App>, u: User) -> Result<Json<Collect
 #[derive(serde::Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Page {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) scope_count: Option<i64>,
     pub(super) items: Vec<Card>,
     #[schema(required)]
     pub(super) next_cursor: Option<String>,
@@ -253,7 +279,7 @@ async fn cursor_pages_preserve_ties_filters_and_collection_tags() {
         "
         INSERT INTO users(id,username,hash,admin,first_login) VALUES('u','owner','',1,0);
         INSERT INTO imports(id,owner,request,created) VALUES('b','u','r',1);
-        INSERT INTO creators VALUES('p','u','Author');
+        INSERT INTO creators(id,owner,name) VALUES('p','u','Author');
         WITH RECURSIVE seq(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM seq WHERE i<100)
         INSERT INTO assets(id,owner,batch,name,title,kind,grouping,position,created,visible)
         SELECT printf('a%03d',i),'u','b','file','photo','image','',i,42,1 FROM seq;

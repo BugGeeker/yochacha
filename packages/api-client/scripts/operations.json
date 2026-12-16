@@ -20,6 +20,7 @@
   ["POST", "/api/vault/verify-recovery", "verifyRecovery"],
   ["POST", "/api/vault/recover", "recover"],
   ["GET", "/api/gallery", "getGallery"],
+  ["GET", "/api/profile-images/{id}", "profileImage"],
   ["POST", "/api/filters", "saveFilter"],
   ["GET", "/api/filters/{key}", "getFilter"],
   ["GET", "/api/shared", "getShared"],
