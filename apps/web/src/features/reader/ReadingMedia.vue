@@ -24,7 +24,12 @@ const props = defineProps<{
   visible: boolean;
   pixels: number;
 }>();
-const emit = defineEmits<{ remember: [number]; open: []; size: [string] }>();
+const emit = defineEmits<{
+  remember: [number];
+  open: [];
+  size: [string];
+  loaded: [Event];
+}>();
 const main = ref<Variant>(),
   unsupported = ref(false),
   error = ref(""),
@@ -54,6 +59,26 @@ const showPoster = ref(!resume || !!props.card.thumbnail);
 const poster = computed(() =>
   props.card.thumbnail ? mediaUrl(props.card, props.card.thumbnail) : undefined,
 );
+// Only a slow, visible photo needs a second request. A thumbnail must never
+// count as a decoded reading image for offscreen retention or measurement.
+const photo = ref<"loading" | "preview" | "ready">("loading");
+watch(src, () => {
+  photo.value = "loading";
+});
+watch(
+  [src, () => props.visible, photo],
+  ([url, visible, state], _, cleanup) => {
+    if (!url || !visible || state !== "loading" || props.card.kind !== "image")
+      return;
+    const timer = window.setTimeout(() => (photo.value = "preview"), 400);
+    cleanup(() => clearTimeout(timer));
+  },
+  { immediate: true },
+);
+function loaded(event: Event) {
+  measured(event);
+  emit("loaded", event);
+}
 const phase = ref<VideoPlayState>(resume ? "paused" : "ready");
 const state = computed(() =>
   error.value ? "error" : !src.value ? "loading" : phase.value,
@@ -269,9 +294,20 @@ onBeforeUnmount(releaseVideo);
   <button
     v-else-if="src"
     class="read-image"
+    :aria-busy="photo !== 'ready'"
     :aria-label="card.title"
     @click="emit('open')"
   >
+    <template v-if="photo === 'preview'">
+      <small class="muted">{{ $t("正在载入…") }}</small>
+      <ReadingImage
+        v-if="poster && poster !== src"
+        :src="poster"
+        :retries="0"
+        class="read-preview"
+        alt=""
+      />
+    </template>
     <ReadingImage
       :key="src"
       :src="src"
@@ -280,7 +316,9 @@ onBeforeUnmount(releaseVideo);
       :direct="streamMain(main)"
       :retries="attempt ? 0 : 3"
       :alt="card.title"
-      @load="measured"
+      wait-for-decode
+      @load="loaded"
+      @decoded="photo = 'ready'"
       @error="fallback"
     />
   </button>

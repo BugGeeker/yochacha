@@ -67,7 +67,6 @@ const { idle, remember } = useRetainedImages(
         sizes.get(item.id),
       ]"
       :data-reading="item.id"
-      @load.capture="item.kind === 'image' && remember(item, $event)"
       :data-kind="item.kind"
     >
       <div
@@ -89,6 +88,7 @@ const { idle, remember } = useRetainedImages(
           :pixels="pixels"
           :card="item"
           :time="times.get(item.id) ?? 0"
+          @loaded="remember(item, $event)"
           @remember="times.set(item.id, $event)"
           :paused="covered || (item.kind === 'video' && !visible.has(item.id))"
           @size="(!item.width || !item.height) && sizes.set(item.id, $event)"

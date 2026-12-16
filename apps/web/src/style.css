@@ -8,14 +8,10 @@
 @media (max-width: 870px) and (prefers-reduced-motion: no-preference) {
   .modal,
   .viewer[open],
-  .reader,
-  .directory,
-  .wall {
+  .directory {
     animation: reveal 0.22s var(--motion-out);
   }
-  .backdrop,
-  .read-image img,
-  .preview img {
+  .backdrop {
     animation: fade-in 0.18s ease-out;
   }
   .preview,

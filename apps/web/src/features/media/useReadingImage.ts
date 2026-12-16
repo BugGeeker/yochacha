@@ -58,7 +58,8 @@ export function useReadingImage(
       });
       void Promise.all([lease.ready, lease.blob])
         .then(([value, data]) => {
-          if (!active || !value) return;
+          if (!active) return;
+          if (!value) return failed();
           blob.value = data;
           url.value = value;
         })

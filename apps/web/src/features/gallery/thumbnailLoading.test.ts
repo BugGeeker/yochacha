@@ -1,4 +1,4 @@
-import { effectScope } from "vue";
+import { effectScope, nextTick, shallowRef } from "vue";
 import { expect, it, vi } from "vitest";
 import { type Card } from "@yochacha/api-client";
 import {
@@ -16,7 +16,7 @@ it("省流、低带宽或高延迟时允许中止离屏缩略图", () => {
   expect(fastThumbnails({ downlink: 0.8 })).toBe(false);
 });
 
-it("连续慢响应只改变新卡片的加载方式，不重复请求已挂载图片", () => {
+it("慢响应后按缩略图版本保留加载方式，列表刷新不重载，移出窗口后释放", async () => {
   const scope = effectScope();
   const disconnect = vi.fn();
   let sample: (ms: number[]) => void;
@@ -40,14 +40,20 @@ it("连续慢响应只改变新卡片的加载方式，不重复请求已挂载�
     },
   );
   try {
-    const direct = scope.run(useThumbnailLoading)!;
-    const card = {} as Card;
+    const card = { thumbnail: "a" } as Card;
+    const items = shallowRef([card]);
+    const direct = scope.run(() => useThumbnailLoading(() => items.value))!;
     expect(direct(card)).toBe(true);
     sample!([150, 180, 15, 160]);
-    expect(direct({} as Card)).toBe(true);
+    expect(direct({ thumbnail: "b" } as Card)).toBe(true);
     sample!([160, 160]);
-    expect(direct(card)).toBe(true);
-    expect(direct({} as Card)).toBe(false);
+    items.value = [{ ...card }];
+    await nextTick();
+    expect(direct(items.value[0]!)).toBe(true);
+    expect(direct({ ...card, thumbnail: "c" })).toBe(false);
+    items.value = [];
+    await nextTick();
+    expect(direct(card)).toBe(false);
     expect(disconnect).toHaveBeenCalled();
   } finally {
     scope.stop();
@@ -59,10 +65,18 @@ it("只合并同组、非共享且不同的缩略图，保留原顺序", () => {
   const items = ["a", "b", "c", "d", "e", "f"].map(
     (thumbnail) => ({ thumbnail }) as Card,
   );
-  expect(thumbnailGroup(items, 2)).toEqual({ versions: "a,b,c,d", index: 2 });
-  expect(thumbnailGroup(items, 5)).toEqual({ versions: "e,f", index: 1 });
-  expect(thumbnailGroup(items.slice(0, 5), 4)).toBeUndefined();
-  expect(thumbnailGroup([items[0]!, items[0]!], 0)).toBeUndefined();
+  const pooled = () => false;
+  expect(thumbnailGroup(items, 2, pooled)).toEqual({
+    versions: "a,b,c,d",
+    index: 2,
+  });
+  expect(thumbnailGroup(items, 5, pooled)).toEqual({
+    versions: "e,f",
+    index: 1,
+  });
+  expect(thumbnailGroup(items.slice(0, 5), 4, pooled)).toBeUndefined();
+  expect(thumbnailGroup([items[0]!, items[0]!], 0, pooled)).toBeUndefined();
+  expect(thumbnailGroup(items, 0, (c) => c.thumbnail === "b")).toBeUndefined();
   items[1]!.grant = "shared";
-  expect(thumbnailGroup(items, 0)).toBeUndefined();
+  expect(thumbnailGroup(items, 0, pooled)).toBeUndefined();
 });

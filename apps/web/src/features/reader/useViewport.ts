@@ -1,13 +1,5 @@
-import {
-  onMounted,
-  onBeforeUnmount,
-  ref,
-  reactive,
-  watch,
-  nextTick,
-} from "vue";
+import { onMounted, onBeforeUnmount, ref, reactive, watch } from "vue";
 import type { Card } from "@yochacha/api-client";
-import { skinTone } from "../../skinTone";
 export function useViewport(
   props: Readonly<{
     items: Card[];
@@ -35,8 +27,6 @@ export function useViewport(
         for (const e of entries) {
           const { reading: id, kind } = (e.target as HTMLElement).dataset;
           if (!id || tracked.get(id) !== e.target) continue;
-          if (set === visible && kind === "image" && skinTone.value === "off")
-            continue;
           if (e.isIntersecting) set.add(id);
           else set.delete(id);
           if (set === near && e.isIntersecting && kind === "video") {
@@ -109,22 +99,10 @@ export function useViewport(
   const layout = new ResizeObserver(progress);
   const tracked = new Map<string, Element>();
   watch(
-    () => skinTone.value !== "off",
-    (enabled) => {
-      for (const [id, node] of tracked) {
-        if (node.getAttribute("data-kind") !== "image") continue;
-        if (enabled) viewport.observe(node);
-        else {
-          viewport.unobserve(node);
-          visible.delete(id);
-        }
-      }
-    },
-  );
-  watch(
-    () => props.items,
-    async (items) => {
-      await nextTick();
+    [root, () => props.items],
+    ([section, items]) => {
+      if (!section) return;
+      // Read the latest list and its DOM together, including after page shifts.
       const current = new Set(items.map((item) => item.id));
       for (const [id, node] of tracked)
         if (!current.has(id)) {
@@ -137,16 +115,21 @@ export function useViewport(
           recentVideos.delete(id);
           visible.delete(id);
         }
-      items.forEach(({ id, kind }, i) => {
-        const el = root.value?.children[i];
-        if (!el || tracked.has(id)) return;
+      items.forEach(({ id }, i) => {
+        const el = section.children[i];
+        const old = tracked.get(id);
+        if (!el || old === el) return;
+        if (old) {
+          preload.unobserve(old);
+          viewport.unobserve(old);
+        }
         tracked.set(id, el);
         preload.observe(el);
-        if (kind === "video" || skinTone.value !== "off") viewport.observe(el);
+        viewport.observe(el);
       });
       progress();
     },
-    { immediate: true },
+    { flush: "post" },
   );
   watch(
     [() => props.previous, () => props.items],

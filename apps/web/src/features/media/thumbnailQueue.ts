@@ -21,8 +21,10 @@ export class ThumbnailQueue {
   constructor(
     private readonly request: (
       url: string,
+      controller: AbortController,
       init: RequestInit,
-    ) => Promise<Response>,
+      read: (response: Response) => Promise<ArrayBuffer>,
+    ) => Promise<ArrayBuffer>,
   ) {}
 
   // Batch failures and decode retries must share the same slots. Otherwise
@@ -57,22 +59,27 @@ export class ThumbnailQueue {
     });
   }
 
-  private async load(versions: string, signal: AbortSignal) {
+  private async load(versions: string, controller: AbortController) {
     const url = thumbnailBatchUrl({ query: { versions } });
-    const response = await this.request(url, {
-      signal,
-      mode: "same-origin",
-      redirect: "error",
-    });
-    if (
-      !response.ok ||
-      response.headers.get("content-type") !== "application/octet-stream" ||
-      Number(response.headers.get("content-length")) > 4 * (131072 + 4)
-    ) {
-      void response.body?.cancel().catch(() => {});
-      throw new Error("Thumbnail batch unavailable");
-    }
-    const view = new DataView(await response.arrayBuffer());
+    const bytes = await this.request(
+      url,
+      controller,
+      {
+        mode: "same-origin",
+        redirect: "error",
+      },
+      async (response) => {
+        if (
+          response.headers.get("content-type") !== "application/octet-stream" ||
+          Number(response.headers.get("content-length")) > 4 * (131072 + 4)
+        ) {
+          void response.body?.cancel().catch(() => {});
+          throw new Error("Thumbnail batch unavailable");
+        }
+        return response.arrayBuffer();
+      },
+    );
+    const view = new DataView(bytes);
     const frames: Blob[] = [];
     let offset = 0;
     for (const _id of versions.split(",")) {
@@ -98,7 +105,7 @@ export class ThumbnailQueue {
     if (!task) {
       const controller = new AbortController();
       const ready = this.schedule(controller.signal, () =>
-        this.load(versions, controller.signal),
+        this.load(versions, controller),
       );
       const current: Task = { controller, users: 0, ready };
       task = current;

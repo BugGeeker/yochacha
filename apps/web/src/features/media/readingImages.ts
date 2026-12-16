@@ -10,12 +10,55 @@ interface Entry {
   url?: string;
 }
 
+// A stalled fetch never reaches the component's error/retry handler. Limit
+// inactivity, not total download time. CDN segments have their own timeouts.
+async function fetchImage<T>(
+  key: string,
+  controller: AbortController,
+  init: RequestInit,
+  read: (response: Response) => Promise<T>,
+) {
+  const { signal } = controller;
+  const cdn = key.startsWith("/_media/");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function progress() {
+    clearTimeout(timer);
+    timer = setTimeout(() => controller.abort(), 15000);
+  }
+  if (!cdn) progress();
+  try {
+    const response = await fetch(key, { ...init, signal });
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => {});
+      throw Error("图片暂不可用");
+    }
+    if (
+      signal.aborted ||
+      cdn ||
+      !response.body ||
+      typeof TransformStream === "undefined"
+    )
+      return await read(response);
+    progress();
+    const stream = response.body.pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, output) {
+          progress();
+          output.enqueue(chunk);
+        },
+      }),
+      { signal },
+    );
+    return await read(new Response(stream, { headers: response.headers }));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // 一次阅读独占。最后一个节点卸载后释放图片 URL，只保留限量的编码数据。
 export class ReadingImages {
   private entries = new Map<string, Entry>();
-  private readonly thumbnails = new ThumbnailQueue((url, init) =>
-    fetch(url, init),
-  );
+  private readonly thumbnails = new ThumbnailQueue(fetchImage);
   private retained = 0;
   readonly variants = new VariantPool();
   constructor(
@@ -73,15 +116,18 @@ export class ReadingImages {
     } else {
       const controller = new AbortController();
       const single = () =>
-        fetch(key, {
-          signal: controller.signal,
-          priority,
-          cache: reload ? "reload" : "default",
-        }).then((r) => {
-          if (!r.ok || !r.headers.get("content-type")?.startsWith("image/"))
-            throw Error("图片暂不可用");
-          return r.blob();
-        });
+        fetchImage(
+          key,
+          controller,
+          { priority, cache: reload ? "reload" : "default" },
+          async (response) => {
+            if (!response.headers.get("content-type")?.startsWith("image/")) {
+              void response.body?.cancel().catch(() => {});
+              throw Error("图片暂不可用");
+            }
+            return response.blob();
+          },
+        );
       const fallback = () =>
         this.thumbnails.schedule(controller.signal, single);
       const pending = !group

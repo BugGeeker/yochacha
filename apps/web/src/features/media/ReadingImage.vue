@@ -10,10 +10,11 @@ const props = defineProps<{
   direct?: boolean;
   group?: ThumbnailGroup;
   tone?: SkinTone;
+  waitForDecode?: boolean;
   // Direct streams have no cached bytes to inspect for an animation header.
   originalFormat?: string | null;
 }>();
-const emit = defineEmits<{ error: [] }>();
+const emit = defineEmits<{ error: []; decoded: [] }>();
 const { url, failed, blob } = useReadingImage(
   () => props.src,
   () => props.direct,
@@ -21,6 +22,22 @@ const { url, failed, blob } = useReadingImage(
   props.retries,
   () => props.group,
 );
+// Let native load listeners account for the image immediately, even if
+// decoding spans a scroll. Only retire the preview once pixels are ready.
+async function decode(event: Event) {
+  if (!props.waitForDecode) return;
+  const img = event.target as HTMLImageElement;
+  const source = url.value;
+  const current = () => img.isConnected && source === url.value;
+  try {
+    await img.decode();
+  } catch {
+    // A source change or unmount can also interrupt decoding.
+    if (current()) failed();
+    return;
+  }
+  if (current()) emit("decoded");
+}
 const staticImage = ref(false);
 watch(
   [
@@ -52,6 +69,7 @@ watch(
     v-tone-image="staticImage ? tone : undefined"
     :src="url"
     decoding="async"
+    @load="decode"
     @error="failed"
   />
 </template>

@@ -23,7 +23,7 @@ const emit = defineEmits<{
   load: [];
   previous: [];
 }>();
-const directThumbnail = useThumbnailLoading();
+const directThumbnail = useThumbnailLoading(() => props.items);
 const broken = ref(new Map<string, string>());
 const area = ref<HTMLDivElement>(),
   width = ref(0),
@@ -78,7 +78,7 @@ const layout = computed(() => {
       // Resolve only mounted tiles. Keep the prop stable while scrolling.
       group: computed(() =>
         !directThumbnail(c) && directOrigin()
-          ? thumbnailGroup(props.items, i)
+          ? thumbnailGroup(props.items, i, directThumbnail)
           : undefined,
       ),
       style: {
@@ -90,6 +90,8 @@ const layout = computed(() => {
   return { cards, end: Math.max(...levels) };
 });
 const nearby = computed<Set<string>>((previous) => {
+  // Before the first measurement the columns have no usable width.
+  if (!width.value) return new Set<string>();
   const top = scroll.value - 500;
   const bottom = scroll.value + height.value + 500;
   const ids = new Set<string>();

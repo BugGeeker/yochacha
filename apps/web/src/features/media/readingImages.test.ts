@@ -2,8 +2,72 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ReadingImages } from "./readingImages";
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+it("阅读图首包停滞时取消共用请求，允许重试获取新图", async () => {
+  vi.useFakeTimers();
+  const request = respond();
+  request.mockImplementationOnce(
+    (_key: string, init?: RequestInit) =>
+      new Promise<Response>((_, reject) => {
+        const signal = init!.signal!;
+        signal.addEventListener("abort", () => reject(signal.reason));
+      }),
+  );
+  const pool = new ReadingImages();
+  pool.preload(["photo"]);
+  const pending = pool.acquire("photo");
+  const rejected = expect(pending.ready).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  await vi.advanceTimersByTimeAsync(15000);
+  await rejected;
+  pending.release(true);
+  const retry = pool.acquire("photo", "auto", true);
+  expect(await retry.ready).toMatch(/^blob:/);
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(vi.getTimerCount()).toBe(0);
+  retry.release();
+});
+
+it("阅读图只在传输停滞时超时，允许持续接收大图", async () => {
+  vi.useFakeTimers();
+  let body: ReadableStreamDefaultController<Uint8Array>;
+  vi.stubGlobal(
+    "fetch",
+    async () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            body = controller;
+          },
+        }),
+        { headers: { "content-type": "image/jpeg" } },
+      ),
+  );
+  const pool = new ReadingImages();
+  for (const stalled of [true, false]) {
+    const lease = pool.acquire("image");
+    for (let i = 0; i < 3; i++) {
+      body!.enqueue(Uint8Array.of(i));
+      await vi.advanceTimersByTimeAsync(10000);
+    }
+    if (stalled) {
+      const rejected = expect(lease.ready).rejects.toMatchObject({
+        name: "AbortError",
+      });
+      await vi.advanceTimersByTimeAsync(5000);
+      await rejected;
+    } else {
+      body!.close();
+      expect(await lease.ready).toMatch(/^blob:/);
+      expect(await lease.blob).toMatchObject({ size: 3, type: "image/jpeg" });
+    }
+    lease.release(stalled);
+    expect(vi.getTimerCount()).toBe(0);
+  }
 });
 function respond() {
   const mockFetch = vi.fn(
@@ -150,6 +214,30 @@ it("弱网合并同组请求，单张离开不影响其他缩略图", async () =
   expect(request.mock.calls[0]![1].signal?.aborted).toBe(false);
   b.release();
   pool.clear();
+});
+
+it("批次传输停滞后释放并发槽，仍在阅读的缩略图转为单图下载", async () => {
+  vi.useFakeTimers();
+  const request = respond();
+  const cancel = vi.fn();
+  request.mockResolvedValueOnce(
+    new Response(new ReadableStream({ cancel }), {
+      headers: { "content-type": "application/octet-stream" },
+    }),
+  );
+  const pool = new ReadingImages();
+  const group = { versions: "a,b", index: 0 };
+  const a = pool.acquire("a", "auto", false, group);
+  const b = pool.acquire("b", "auto", false, { ...group, index: 1 });
+  const left = expect(a.ready).rejects.toMatchObject({ name: "AbortError" });
+  a.release();
+  await vi.advanceTimersByTimeAsync(15000);
+  expect(cancel).toHaveBeenCalledOnce();
+  await left;
+  expect(await b.ready).toMatch(/^blob:/);
+  expect(request.mock.calls.slice(1).map(([key]) => key)).toEqual(["b"]);
+  expect(vi.getTimerCount()).toBe(0);
+  b.release();
 });
 
 it("滚出视口时取消在途和排队请求，不触发回退", async () => {

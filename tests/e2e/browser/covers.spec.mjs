@@ -86,7 +86,7 @@ test("封面选择与移动端回顶、刷新和历史位置", async ({ page }) 
       await node.dispose();
     };
     await page.setViewportSize({ width: 390, height: 844 });
-    await verifyReturn(".reader article:first-child img");
+    await verifyReturn(".reader article:first-child img:not(.read-preview)");
     for (const [width, height] of [
       [320, 620],
       [390, 844],
@@ -111,11 +111,13 @@ test("封面选择与移动端回顶、刷新和历史位置", async ({ page }) 
             ),
         );
       const gap = width <= 600 ? 4 : 8;
-      expect(gaps).toEqual(Array(29).fill(gap));
+      // Firefox can report fractional CSS pixels for adjacent bounding boxes.
+      expect(gaps).toHaveLength(29);
+      for (const measured of gaps) expect(measured).toBeCloseTo(gap, 2);
       await expect
         .poll(() =>
           page
-            .locator(".reader .read-image img")
+            .locator(".reader .read-image img:not(.read-preview)")
             .evaluateAll(
               (images, spacing) =>
                 images.some(
@@ -123,8 +125,11 @@ test("封面选择与移动端回顶、刷新和历史位置", async ({ page }) 
                     i > 0 &&
                     img.naturalWidth &&
                     images[i - 1].naturalWidth &&
-                    img.getBoundingClientRect().top ===
-                      images[i - 1].getBoundingClientRect().bottom + spacing,
+                    Math.abs(
+                      img.getBoundingClientRect().top -
+                        images[i - 1].getBoundingClientRect().bottom -
+                        spacing,
+                    ) < 0.005,
                 ),
               gap,
             ),
