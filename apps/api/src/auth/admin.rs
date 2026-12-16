@@ -245,6 +245,7 @@ pub(super) async fn delete_member(
         "DELETE FROM shares WHERE recipient=?",
         "DELETE FROM tags WHERE owner=?",
         "DELETE FROM creators WHERE owner=?",
+        "DELETE FROM studios WHERE owner=?",
         "DELETE FROM imports WHERE owner=?",
         "DELETE FROM users WHERE id=? AND admin=0",
     ] {

@@ -13,6 +13,9 @@ use sqlx::Row;
 pub(super) struct Filter {
     view: String,
     creator_id: String,
+    studio_id: String,
+    unassigned_studio: bool,
+    issue: Option<u32>,
     query: String,
     tag_ids: String,
     include_collection_tags: bool,
@@ -21,7 +24,7 @@ pub(super) struct Filter {
 // Keep the cursor and filters in each branch. Only the 49 selected rows
 // need effective covers, item counts, media metadata and the full tag list.
 const ASSETS: &str = "
- SELECT a.id,a.title,a.kind,a.author,a.created,NULL creator,0 issue,0 sort_issue
+ SELECT a.id,a.title,a.kind,a.author,a.created,NULL creator,0 issue,0 sort_issue,NULL studio,NULL studio_name
  FROM assets a
  WHERE a.owner=?1 AND a.visible=1 AND (a.created,a.id)<(?4,?5) AND ?6=''
  AND (?2='' OR instr(lower(a.title),lower(?2))>0 OR instr(lower(a.author),lower(?2))>0)
@@ -34,26 +37,46 @@ const ASSETS: &str = "
       AND t.name IN (SELECT value FROM json_each(?3)))))";
 
 const COLLECTIONS: &str = "
- FROM collections c LEFT JOIN creators p ON p.id=c.creator AND p.owner=c.owner
+ FROM collections c LEFT JOIN studios s ON s.id=c.studio AND s.owner=c.owner LEFT JOIN creators p ON p.id=c.creator AND p.owner=c.owner
  WHERE c.owner=?1
- AND (?2='' OR instr(lower(c.title),lower(?2))>0 OR instr(lower(p.name),lower(?2))>0)
+ AND (?2='' OR instr(lower(c.title),lower(?2))>0 OR instr(lower(p.name),lower(?2))>0 OR instr(lower(s.name),lower(?2))>0)
  AND (?3 IS NULL OR EXISTS (
     SELECT 1 FROM tags t WHERE t.owner=?1 AND t.target=c.id AND t.kind='collection'
       AND t.name IN (SELECT value FROM json_each(?3))))";
 
-fn cards_sql(assets: bool, creator: bool) -> String {
+fn cards_sql(assets: bool, q: &Filter, scoped: bool) -> String {
     // SQL fragments are constant. All user input is bound as parameters.
     let pick = if assets {
         format!("{ASSETS} ORDER BY a.created DESC,a.id DESC")
-    } else if creator {
-        format!("SELECT c.id,c.title,'collection' kind,p.name author,c.created,c.creator,c.issue,c.issue sort_issue
-            {COLLECTIONS} AND c.creator=?6 AND (c.issue,c.created,c.id)<(?7,?4,?5)
+    } else if scoped {
+        // Use direct equalities for the active indexes. Keep the same cursor
+        // order for creator-only, studio-only and intersection views.
+        let creator = if q.creator_id.is_empty() {
+            ""
+        } else {
+            " AND c.creator=?6"
+        };
+        let studio = if q.unassigned_studio {
+            " AND c.studio IS NULL"
+        } else if !q.studio_id.is_empty() {
+            " AND c.studio=?8"
+        } else {
+            ""
+        };
+        let issue = if q.issue.is_some() {
+            " AND c.issue=?9"
+        } else {
+            ""
+        };
+        format!("SELECT c.id,c.title,'collection' kind,p.name author,c.created,c.creator,c.issue,c.issue sort_issue,c.studio,s.name studio_name
+            {COLLECTIONS}{creator}{studio}{issue}
+            AND (c.issue,c.created,c.id)<(?7,?4,?5)
             ORDER BY c.issue DESC,c.created DESC,c.id DESC")
     } else {
         format!(
             "{ASSETS} AND NOT EXISTS(SELECT 1 FROM collection_items WHERE asset=a.id)
             UNION ALL
-            SELECT c.id,c.title,'collection',p.name,c.created,c.creator,c.issue,0
+            SELECT c.id,c.title,'collection',p.name,c.created,c.creator,c.issue,0,c.studio,s.name
             {COLLECTIONS} AND (c.created,c.id)<(?4,?5)
             ORDER BY created DESC,id DESC"
         )
@@ -84,6 +107,9 @@ fn cards_sql(assets: bool, creator: bool) -> String {
     params(
         ("view" = Option<String>, Query),
         ("creatorId" = Option<String>, Query),
+        ("studioId" = Option<String>, Query),
+        ("unassignedStudio" = Option<bool>, Query),
+        ("issue" = Option<u32>, Query),
         ("query" = Option<String>, Query),
         ("tagIds" = Option<String>, Query),
         ("includeCollectionTags" = Option<bool>, Query),
@@ -119,8 +145,13 @@ async fn read_page(db: &sqlx::SqlitePool, owner: &str, q: &Filter) -> Result<Pag
     };
     let tags = (!q.tag_ids.is_empty()).then(|| json!(tag_list(&q.tag_ids)).to_string());
     let assets = q.view == "assets";
-    let creator = !assets && !q.creator_id.is_empty();
-    let sql = cards_sql(assets, creator);
+    let studio = !q.studio_id.is_empty() || q.unassigned_studio;
+    if (q.unassigned_studio && !q.studio_id.is_empty()) || (assets && (studio || q.issue.is_some()))
+    {
+        return Err(bad("请求参数无效"));
+    }
+    let scoped = !assets && (!q.creator_id.is_empty() || studio || q.issue.is_some());
+    let sql = cards_sql(assets, q, scoped);
     let query = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(owner)
         .bind(q.query.trim())
@@ -128,8 +159,15 @@ async fn read_page(db: &sqlx::SqlitePool, owner: &str, q: &Filter) -> Result<Pag
         .bind(time)
         .bind(last)
         .bind(&q.creator_id);
-    let query = if creator {
-        query.bind(issue)
+    let query = if scoped {
+        let query = query.bind(issue);
+        if let Some(number) = q.issue {
+            query.bind(&q.studio_id).bind(number)
+        } else if !q.studio_id.is_empty() {
+            query.bind(&q.studio_id)
+        } else {
+            query
+        }
     } else {
         query.bind(q.include_collection_tags)
     };
@@ -162,7 +200,7 @@ async fn read_page(db: &sqlx::SqlitePool, owner: &str, q: &Filter) -> Result<Pag
     responses((status = 200, body = Collections))
 )]
 pub(super) async fn list(State(app): State<App>, u: User) -> Result<Json<Collections>> {
-    let rows=sqlx::query("SELECT c.id,c.title,(SELECT name FROM creators WHERE id=c.creator AND owner=c.owner) author,c.issue, (SELECT count(*) FROM shares WHERE collection=c.id) recipients FROM collections c WHERE owner=? ORDER BY created DESC").bind(&u.id).fetch_all(&app.db).await?;
+    let rows=sqlx::query("SELECT c.id,c.title,(SELECT name FROM creators WHERE id=c.creator AND owner=c.owner) author,c.issue,c.studio,(SELECT name FROM studios WHERE id=c.studio AND owner=c.owner) studio_name, (SELECT count(*) FROM shares WHERE collection=c.id) recipients FROM collections c WHERE owner=? ORDER BY created DESC").bind(&u.id).fetch_all(&app.db).await?;
     Ok(Json(Collections {
         items: rows
             .iter()
@@ -171,6 +209,8 @@ pub(super) async fn list(State(app): State<App>, u: User) -> Result<Json<Collect
                 title: r.get("title"),
                 author: r.get("author"),
                 issue: r.get("issue"),
+                studio_id: r.get("studio"),
+                studio: r.get("studio_name"),
                 recipients: r.get("recipients"),
             })
             .collect(),
@@ -187,7 +227,10 @@ pub(super) struct Page {
 }
 
 #[derive(serde::Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Summary {
+    studio_id: Option<String>,
+    studio: Option<String>,
     id: String,
     title: String,
     #[schema(required)]

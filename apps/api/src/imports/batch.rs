@@ -47,6 +47,11 @@ pub(super) struct Item {
     group: String,
     #[serde(default)]
     creator: String,
+    #[serde(rename = "studioId")]
+    studio_id: Option<String>,
+    studio: Option<String>,
+    #[serde(default)]
+    issue: u32,
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]
@@ -113,7 +118,8 @@ pub(super) async fn begin(State(app): State<App>, u: User, Json(req): Json<Begin
         .execute(&mut *tx)
         .await?;
     let mut items = Vec::new();
-    for (i, item) in req.items.into_iter().enumerate() {
+    let mut studios = std::collections::HashMap::new();
+    for (i, item) in req.items.iter().enumerate() {
         let a = id();
         let name = gallery::title(&item.name)?;
         if name.contains(['/', '\\']) || !matches!(item.kind.as_str(), "image" | "video") {
@@ -138,6 +144,27 @@ pub(super) async fn begin(State(app): State<App>, u: User, Json(req): Json<Begin
                 return Err(bad("只有新建作品集能指定创作者"));
             }
         }
+        let studio_name = item.studio.as_deref().map(str::trim);
+        let input = (item.studio_id.as_deref(), studio_name);
+        if (input != (None, None) || item.issue != 0) && !item.group.starts_with("new:") {
+            return Err(bad("请求参数无效"));
+        }
+        // Pin existing names to their IDs before upload, even if renamed before commit.
+        // Leave new names pending so an aborted batch creates no studios.
+        if let std::collections::hash_map::Entry::Vacant(entry) = studios.entry(input) {
+            crate::studios::validate(&mut tx, &u.id, input.0, studio_name).await?;
+            let sid = if let Some(name) = studio_name {
+                sqlx::query_scalar::<_, String>("SELECT id FROM studios WHERE owner=? AND name=?")
+                    .bind(&u.id)
+                    .bind(name)
+                    .fetch_optional(&mut *tx)
+                    .await?
+            } else {
+                item.studio_id.clone()
+            };
+            entry.insert(sid);
+        }
+        let studio_id = studios[&input].as_deref();
         let key = if u.encrypted {
             Some(crypto::seal(
                 u.master()?,
@@ -147,7 +174,27 @@ pub(super) async fn begin(State(app): State<App>, u: User, Json(req): Json<Begin
         } else {
             None
         };
-        sqlx::query("INSERT INTO assets(id,owner,batch,name,title,kind,grouping,position,wrapped,created,pending_creator) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(&a).bind(&u.id).bind(&batch).bind(name).bind(name).bind(item.kind).bind(item.group).bind(i as i64).bind(key).bind(now()).bind(item.creator.trim()).execute(&mut *tx).await?;
+        sqlx::query(
+            "INSERT INTO assets(id,owner,batch,name,title,kind,grouping,position,wrapped,created,
+             pending_creator,pending_studio_id,pending_studio,pending_issue)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        )
+        .bind(&a)
+        .bind(&u.id)
+        .bind(&batch)
+        .bind(name)
+        .bind(name)
+        .bind(&item.kind)
+        .bind(&item.group)
+        .bind(i as i64)
+        .bind(key)
+        .bind(now())
+        .bind(item.creator.trim())
+        .bind(studio_id)
+        .bind(studio_name.filter(|_| studio_id.is_none()))
+        .bind(item.issue)
+        .execute(&mut *tx)
+        .await?;
         items.push(a)
     }
     tx.commit().await?;

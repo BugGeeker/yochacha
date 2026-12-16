@@ -16,6 +16,7 @@ type Creator = { name: string; count: number };
 const props = defineProps<{
   options: readonly Creator[];
   compact?: boolean;
+  studio?: boolean;
   disabled?: boolean;
 }>();
 const model = defineModel<string>({ required: true });
@@ -35,9 +36,15 @@ const matches = computed(() => {
   }
   return [...prefix, ...rest];
 });
+// Directory names use SQLite NOCASE. Search can match more broadly.
+const nameKey = (name: string) =>
+  name.replace(/[A-Z]/g, (s) => s.toLowerCase());
 const newName = computed(() => {
   const name = model.value.trim();
-  return name && !props.options.some((o) => o.name === name) ? name : "";
+  const key = nameKey(name);
+  return name && !props.options.some((o) => nameKey(o.name) === key)
+    ? name
+    : "";
 });
 function toggle(value: boolean) {
   open.value = value;
@@ -74,7 +81,9 @@ function select(value: unknown) {
 
 <template>
   <div class="field creator-field" :class="{ compact }" @keydown.enter="enter">
-    <label v-if="!compact" :for="id">{{ $t("创作者（可选）") }}</label>
+    <label v-if="!compact" :for="id">{{
+      studio ? $t("厂牌（可选）") : $t("创作者（可选）")
+    }}</label>
     <ComboboxRoot
       :open="open"
       :model-value="newName ? null : model.trim() || -1"
@@ -90,15 +99,26 @@ function select(value: unknown) {
         <ComboboxInput
           :id="id"
           :model-value="model"
-          :aria-label="compact ? $t('创作者') : undefined"
-          :placeholder="compact ? $t('创作者（可选）') : $t('选择或输入姓名')"
+          :aria-label="
+            compact ? (studio ? $t('厂牌') : $t('创作者')) : undefined
+          "
+          :placeholder="
+            studio
+              ? $t('厂牌（可选）')
+              : compact
+                ? $t('创作者（可选）')
+                : $t('选择或输入姓名')
+          "
           :focus-on-open="false"
           autocomplete="off"
           autocapitalize="off"
           :spellcheck="false"
           @update:model-value="input"
         />
-        <ComboboxTrigger class="creator-trigger" :aria-label="$t('选择创作者')">
+        <ComboboxTrigger
+          class="creator-trigger"
+          :aria-label="studio ? $t('选择厂牌') : $t('选择创作者')"
+        >
           <ChevronDown aria-hidden="true" />
         </ComboboxTrigger>
       </ComboboxAnchor>
@@ -110,7 +130,7 @@ function select(value: unknown) {
         :collision-padding="10"
         hide-when-detached
         class="creator-menu"
-        :aria-label="$t('创作者列表')"
+        :aria-label="studio ? $t('厂牌列表') : $t('创作者列表')"
       >
         <ComboboxViewport class="creator-list">
           <ComboboxItem
@@ -142,10 +162,14 @@ function select(value: unknown) {
             :value="-1"
             class="creator-option clear"
           >
-            <Minus aria-hidden="true" /><span>{{ $t("不指定创作者") }}</span>
+            <Minus aria-hidden="true" /><span>{{
+              studio ? $t("未指定厂牌") : $t("不指定创作者")
+            }}</span>
           </ComboboxItem>
           <p v-if="!matches.length && !newName" class="creator-hint">
-            {{ $t("输入姓名即可新建创作者") }}
+            {{
+              studio ? $t("输入名称即可新建厂牌") : $t("输入姓名即可新建创作者")
+            }}
           </p>
         </ComboboxViewport>
       </ComboboxContent>

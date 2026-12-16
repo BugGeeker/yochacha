@@ -108,6 +108,7 @@ for (const encrypted of [false, true]) {
     );
     const manual = {
       title: album.title,
+      studio: "Studio A",
       cover: asset,
       revision: before.revision + 1,
     };
@@ -118,7 +119,13 @@ for (const encrypted of [false, true]) {
       request: password(),
       items: [
         { name: "长卷.png", kind: "image", group: "" },
-        { name: "待传.png", kind: "image", group: "" },
+        {
+          name: "待传.png",
+          kind: "image",
+          group: "new:续传",
+          studioId: (await a(cpath)).studioId,
+          issue: 19,
+        },
       ],
     });
     await a(
@@ -226,7 +233,7 @@ for (const encrypted of [false, true]) {
       token,
     );
     const plan = await b(preview, source, "POST", 200, token);
-    assert.equal(plan.manifest.schema, 14);
+    assert.equal(plan.manifest.schema, 15);
     assert.equal(plan.manifest.assets, 2);
     await b(
       "admin/restores/" + plan.id + "/start",
@@ -279,6 +286,9 @@ for (const encrypted of [false, true]) {
     assert.equal((await b("status")).skinTone, "sakura");
     const restoredAlbum = await b(cpath);
     assert.equal(restoredAlbum.orderMode, "manual");
+    assert.equal(restoredAlbum.studioId, snapshot.studioId);
+    assert.equal(restoredAlbum.studio, "Studio A");
+    assert(!("studioId" in shared));
     assert.equal(restoredAlbum.cover, asset);
     assert.equal(restoredAlbum.items[0].id, asset);
     assert.equal((await b("imports")).items[0].id, pending.id);
@@ -290,6 +300,11 @@ for (const encrypted of [false, true]) {
     await b("imports/" + pending.id + "/items/" + pending.items[1], src, "PUT");
     await b("imports/" + pending.id + "/commit", {});
     assert.equal((await b("imports")).items.length, 0);
+    assert.equal(
+      (await b("gallery?studioId=" + snapshot.studioId + "&issue=19")).items[0]
+        .title,
+      "续传",
+    );
     const version = await b("assets/" + asset + "/playback");
     assert.deepEqual(
       await b("assets/" + asset + "/variants/" + version.id),

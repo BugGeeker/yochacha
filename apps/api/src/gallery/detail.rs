@@ -20,7 +20,8 @@ pub(crate) async fn detail(
 ) -> Result<Json<Collection>> {
     let mut tx = app.db.begin().await?;
     let c = sqlx::query(
-        "SELECT title,revision,cover,effective,order_mode,creator,issue,
+        "SELECT title,revision,cover,effective,order_mode,creator,issue,studio,
+        (SELECT name FROM studios WHERE id=collection_cards.studio AND owner=?2) studio_name,
         (SELECT name FROM creators WHERE id=collection_cards.creator AND owner=?2) author
         FROM collection_cards WHERE id=?1 AND owner=?2",
     )
@@ -66,6 +67,8 @@ pub(crate) async fn detail(
         effective_cover: effective,
         cover_focus: framing,
         title: c.get("title"),
+        studio_id: c.get("studio"),
+        studio: c.get("studio_name"),
         creator_id: c.get("creator"),
         author: c.get("author"),
         issue: c.get("issue"),

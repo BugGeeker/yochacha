@@ -4,7 +4,7 @@ use crate::http::error::{Id, Success};
 use crate::http::error::{Reply, Result, conflict, ok};
 use crate::state::{App, Tx, id};
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use serde::Deserialize;
 use sqlx::Row;
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -27,6 +27,12 @@ struct Creators {
     items: Vec<Creator>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CreatorFilter {
+    studio_id: Option<String>,
+}
+
 #[derive(Deserialize, utoipa::ToSchema)]
 struct Name {
     name: String,
@@ -36,17 +42,34 @@ struct Name {
     get,
     path = "/creators",
     operation_id = "listCreators",
+    params(("studioId"=Option<String>,Query)),
     responses((status = 200, body = Creators))
 )]
-async fn list(State(app): State<App>, u: User) -> Result<Json<Creators>> {
-    let rows = sqlx::query(
-        "SELECT p.id,p.name,count(c.id) n FROM creators p
+async fn list(
+    State(app): State<App>,
+    u: User,
+    Query(filter): Query<CreatorFilter>,
+) -> Result<Json<Creators>> {
+    let rows = if let Some(sid) = filter.studio_id {
+        sqlx::query(
+            "SELECT p.id,p.name,count(*) n FROM collections c
+            JOIN creators p ON p.id=c.creator AND p.owner=c.owner
+            WHERE c.owner=? AND c.studio=? GROUP BY p.id ORDER BY p.name",
+        )
+        .bind(&u.id)
+        .bind(sid)
+        .fetch_all(&app.db)
+        .await?
+    } else {
+        sqlx::query(
+            "SELECT p.id,p.name,count(c.id) n FROM creators p
          LEFT JOIN collections c ON c.creator=p.id AND c.owner=p.owner
          WHERE p.owner=? GROUP BY p.id ORDER BY p.name",
-    )
-    .bind(&u.id)
-    .fetch_all(&app.db)
-    .await?;
+        )
+        .bind(&u.id)
+        .fetch_all(&app.db)
+        .await?
+    };
     u.check()?;
     Ok(Json(Creators {
         items: rows

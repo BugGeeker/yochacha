@@ -71,6 +71,7 @@ test("创作者下拉支持触屏、搜索、键盘、新名称和清空", async
     await expect(input).toHaveValue("");
     await input.fill("laKe");
     await expect(option("Lake")).toBeVisible();
+    await expect(option("新建「laKe」")).toHaveCount(0);
     await input.press("Enter");
     await expect(input).toHaveValue("Lake");
     await input.fill("林间");

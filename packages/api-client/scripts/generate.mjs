@@ -56,6 +56,7 @@ function group(id, path) {
   if (path.startsWith("/api/admin/")) return "settings";
   if (path.startsWith("/api/job")) return "jobs";
   if (path.startsWith("/api/imports")) return "imports";
+  if (path.startsWith("/api/studios")) return "studios";
   if (path.startsWith("/api/creators")) return "creators";
   if (path.startsWith("/api/collections") || path.startsWith("/api/assets"))
     return "collections";

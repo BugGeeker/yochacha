@@ -142,6 +142,7 @@ async function run(encrypted) {
           name: "private.png",
           group: "new:album",
           creator: "author",
+          studio: "private studio",
         },
       ],
     };
@@ -167,7 +168,24 @@ async function run(encrypted) {
     await b(ap + "/tags", { tags: ["private"] }, "PUT");
     await b(cp + "/tags", { tags: ["private"] }, "PUT");
     const detail = await b(cp);
-    const { revision, creatorId } = detail;
+    const { revision, creatorId, studioId } = detail;
+    assert(studioId);
+    assert.deepEqual((await a("studios")).items, []);
+    await a("studios/" + studioId, { name: "renamed" }, "PATCH", 404);
+    await a("studios/" + studioId, undefined, "DELETE", 409);
+    await a("collections", { title: "wrong owner", studioId }, "POST", 404);
+    await a(
+      "imports",
+      {
+        ...input,
+        request: password(),
+        items: [{ name: "a", kind: "image", group: "new:a", studioId }],
+      },
+      "POST",
+      404,
+    );
+    assert.deepEqual((await a("gallery?studioId=" + studioId)).items, []);
+    assert.deepEqual((await a("creators?studioId=" + studioId)).items, []);
     const main = (await b(ap + "/playback")).id;
     const file = ap + "/variants/" + main;
     const thumb = ap + "/variants/" + detail.items[0].thumbnail;
@@ -221,6 +239,10 @@ async function run(encrypted) {
     await admin(cp + "/items" + query, undefined, "GET", 404);
     assert.equal(page.items[0].title, "public");
     assert(!("creatorId" in page.album));
+    for (const visible of [page.album, (await a("shared")).items[0]]) {
+      assert(!("studioId" in visible));
+      assert(!("studio" in visible));
+    }
     assert.equal(page.album.author, null);
     assert.deepEqual(await a(file + query), image);
     await a(file, undefined, "GET", 404);

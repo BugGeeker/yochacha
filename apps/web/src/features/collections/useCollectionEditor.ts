@@ -1,4 +1,4 @@
-import { listCreators } from "@yochacha/api-client";
+import { listCreators, listStudios, type Studio } from "@yochacha/api-client";
 import { getCollection, deleteCollection } from "@yochacha/api-client";
 import { computed, reactive, ref, shallowRef, watch } from "vue";
 import { useAction } from "../../shared/useAction";
@@ -14,12 +14,14 @@ export function useCollectionEditor(id: string) {
   const draft = reactive<ReturnType<typeof fields>>({
     title: "",
     creator: "",
+    studio: "",
     issue: "",
     tags: [],
     pendingTag: "",
     cover: null,
     mode: "global",
   });
+  const studios = shallowRef<Studio[]>([]);
   const creators = shallowRef<Creator[]>([]);
   const items = shallowRef<Card[]>([]);
   const { selected, all, dragging, clear, toggleAll, toggle } =
@@ -53,6 +55,7 @@ export function useCollectionEditor(id: string) {
     return (
       draft.title !== initial.title ||
       draft.creator !== initial.creator ||
+      draft.studio !== initial.studio ||
       draft.issue !== initial.issue ||
       draft.cover !== initial.cover
     );
@@ -89,11 +92,13 @@ export function useCollectionEditor(id: string) {
   function load() {
     return run(async () => {
       ticket++;
-      const [next, list] = await Promise.all([
+      const [next, list, labels] = await Promise.all([
         getCollection({ id }),
-        listCreators(),
+        listCreators({}),
+        listStudios(),
       ]);
       creators.value = list.items;
+      studios.value = labels.items;
       reset(next);
     });
   }
@@ -170,12 +175,19 @@ export function useCollectionEditor(id: string) {
       }
       const ids = items.value.map((c) => c.id);
       reset(
-        await persist(detail, draft, tags, ids, {
-          removed: !!removed.value,
-          order: changedOrder.value,
-          info: changedInfo.value,
-          tags: changedTags.value,
-        }),
+        await persist(
+          detail,
+          draft,
+          tags,
+          ids,
+          {
+            removed: !!removed.value,
+            order: changedOrder.value,
+            info: changedInfo.value,
+            tags: changedTags.value,
+          },
+          studios.value,
+        ),
       );
       saved = true;
     });
@@ -201,6 +213,7 @@ export function useCollectionEditor(id: string) {
     items,
     draft,
     creators,
+    studios,
     currentCover,
     orderMode,
     selected,

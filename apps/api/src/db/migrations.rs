@@ -2,7 +2,7 @@ use crate::state::Tx;
 #[cfg(test)]
 use sqlx::{Row, SqlitePool};
 
-pub(crate) const SCHEMA: i64 = 14;
+pub(crate) const SCHEMA: i64 = 15;
 pub(crate) async fn migrate(
     tx: &mut Tx<'_>,
 ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -31,6 +31,7 @@ pub(crate) async fn migrate_to(
         include_str!("../../migrations/012_gallery_indexes.sql"),
         include_str!("../../migrations/013_collection_pages.sql"),
         include_str!("../../migrations/014_object_layout.sql"),
+        include_str!("../../migrations/015_studios.sql"),
     ];
     if !(0..=SCHEMA).contains(&target) || !(0..=target).contains(&version) {
         return Err("数据库版本较新".into());
@@ -314,4 +315,33 @@ async fn collection_pages_upgrade_classifies_members_and_seeks_fallback_cover() 
         plan.iter()
             .all(|r| !r.get::<&str, _>("detail").contains("TEMP B-TREE"))
     );
+}
+
+#[tokio::test]
+async fn upgrade_v14_keeps_unassigned_collections_and_pending_imports() {
+    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    migrate_to(&mut tx, 14).await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO users(id,username,hash,admin,first_login) VALUES('u','owner','',1,0);
+         INSERT INTO creators(id,owner,name) VALUES('p','u','林岚');
+         INSERT INTO collections(id,owner,title,creator,issue,created) VALUES('c','u','海岸','p',12,0);
+         INSERT INTO imports(id,owner,request,created) VALUES('b','u','r',0);
+         INSERT INTO assets(id,owner,batch,name,title,kind,grouping,position,created,pending_creator)
+         VALUES('a','u','b','1.png','1.png','image','new:花园',0,0,'林岚');",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    migrate(&mut tx).await.unwrap();
+    let preserved: bool = sqlx::query_scalar(
+        "SELECT NOT EXISTS(SELECT 1 FROM studios)
+         AND EXISTS(SELECT 1 FROM collections WHERE id='c' AND creator='p' AND issue=12 AND studio IS NULL)
+         AND EXISTS(SELECT 1 FROM assets WHERE id='a' AND grouping='new:花园' AND pending_creator='林岚'
+             AND pending_studio IS NULL AND pending_studio_id IS NULL AND pending_issue=0)",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert!(preserved);
 }

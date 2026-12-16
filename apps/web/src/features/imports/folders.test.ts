@@ -1,5 +1,11 @@
 import { expect, it } from "vitest";
-import { groupFiles, parseFolder } from "./folders";
+import {
+  groupFiles,
+  parseFolder,
+  groupKey,
+  folderIssue,
+  toggleRecognition,
+} from "./folders";
 import type { Entry } from "./sources";
 
 function file(folder: string, kind: Entry["kind"] = "image"): Entry {
@@ -94,4 +100,80 @@ it("保留指定的创作者和已有作品集", () => {
   expect(groupFiles(files, "", "abc").folders[0]!.group.mode).toBe(
     "existing:abc",
   );
+});
+
+it("厂牌目录识别须显式启用，同名跨厂牌、同厂牌不同期号分开", () => {
+  const files = [
+    file("秀人/梨霜儿/Vol.012 海岸"),
+    file("另一厂牌/梨霜儿/Vol.012 海岸"),
+    file("秀人/[梨霜儿]第 12 期/图包"),
+    file("秀人/[梨霜儿]第 12 期/视频", "video"),
+    file("梨霜儿/2026-10-01"),
+  ];
+  const [a, b] = files.map(({ folder }) => folder);
+  const original = groupFiles(files);
+  const first = original.bySource.get(a!)!.group;
+  expect(first).toMatchObject({ studio: "", issue: "" });
+  expect(groupKey(first)).toBe(groupKey(original.bySource.get(b!)!.group));
+  const parsed = groupFiles(files, "", "", [], undefined, "", true);
+  const group = parsed.bySource.get(a!)!.group;
+  expect(group).toMatchObject({
+    studio: "秀人",
+    creator: "梨霜儿",
+    issue: "12",
+    title: "Vol.012 海岸",
+  });
+  expect(groupKey(group)).not.toBe(groupKey(parsed.bySource.get(b!)!.group));
+  expect(groupKey(group)).not.toBe(groupKey({ ...group, issue: "13" }));
+  expect(parsed.bySource.get(files[2]!.folder)).toMatchObject({
+    group: { studio: "秀人", issue: "12" },
+    images: 1,
+    videos: 1,
+  });
+  expect(parsed.bySource.get(files[4]!.folder)!.group).toMatchObject({
+    studio: "",
+    issue: "",
+  });
+  for (const title of [
+    "01 海岸",
+    "第 1 期 Vol.002",
+    "Vol.0",
+    "Vol.4294967296",
+    "Vol.12.5",
+  ])
+    expect(folderIssue(title)).toBe("");
+});
+
+it("识别普通目录下的图包和视频，保留预选厂牌与手工修改", () => {
+  const album = "秀人/梨霜儿/Vol.012 海岸";
+  const sources = [
+    file(album + "/图包"),
+    file(album + "/视频", "video"),
+    file("梨霜儿/第 13 期"),
+  ];
+  const initial = groupFiles(sources, "", "", [], undefined, "预选");
+  for (const row of initial.folders) toggleRecognition(row, "", "预选", true);
+  const recognized = groupFiles(sources, "", "", [], undefined, "预选", true);
+  expect(initial.folders).toEqual(recognized.folders);
+  const image = initial.bySource.get(sources[0]!.folder)!;
+  const video = initial.bySource.get(sources[1]!.folder)!;
+  expect(image.group).toMatchObject({
+    studio: "秀人",
+    creator: "梨霜儿",
+    issue: "12",
+    title: "Vol.012 海岸",
+  });
+  expect(groupKey(image.group)).toBe(groupKey(video.group));
+  expect(initial.bySource.get(sources[2]!.folder)!.group).toMatchObject({
+    studio: "预选",
+    issue: "13",
+  });
+  image.group.title = "手动改名";
+  image.group.studio = "其他";
+  toggleRecognition(image, "", "预选", false);
+  expect(image.group).toMatchObject({
+    title: "手动改名",
+    studio: "其他",
+    issue: "",
+  });
 });

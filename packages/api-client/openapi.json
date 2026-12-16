@@ -293,6 +293,18 @@
               "null"
             ]
           },
+          "studio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "studioId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "tags": {
             "items": {
               "type": "string"
@@ -540,6 +552,18 @@
             "format": "int64",
             "type": "integer"
           },
+          "studio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "studioId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "tags": {
             "items": {
               "type": "string"
@@ -711,6 +735,18 @@
             "minimum": 0,
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "studio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "studioId": {
+            "type": [
+              "string",
               "null"
             ]
           },
@@ -998,6 +1034,18 @@
             "format": "int64",
             "type": "integer"
           },
+          "studio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "studioId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "title": {
             "type": "string"
           }
@@ -1134,11 +1182,28 @@
           "group": {
             "type": "string"
           },
+          "issue": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "kind": {
             "type": "string"
           },
           "name": {
             "type": "string"
+          },
+          "studio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "studioId": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -1994,6 +2059,14 @@
           "include": {
             "type": "boolean"
           },
+          "issue": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "query": {
             "type": "string"
           },
@@ -2293,6 +2366,51 @@
         ],
         "type": "string"
       },
+      "Studio": {
+        "properties": {
+          "count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "count"
+        ],
+        "type": "object"
+      },
+      "StudioName": {
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "Studios": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Studio"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "Success": {
         "properties": {
           "ok": {
@@ -2322,6 +2440,18 @@
           "recipients": {
             "format": "int64",
             "type": "integer"
+          },
+          "studio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "studioId": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "title": {
             "type": "string"
@@ -5621,6 +5751,16 @@
     "/api/creators": {
       "get": {
         "operationId": "listCreators",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "studioId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -6035,6 +6175,32 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "studioId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unassignedStudio",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "issue",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
             }
           },
           {
@@ -7765,6 +7931,241 @@
         ]
       }
     },
+    "/api/studios": {
+      "get": {
+        "operationId": "listStudios",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Studios"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "tags": [
+          "厂牌"
+        ]
+      },
+      "post": {
+        "operationId": "createStudio",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Yochacha",
+            "required": true,
+            "schema": {
+              "enum": [
+                "1"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudioName"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Id"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "tags": [
+          "厂牌"
+        ]
+      }
+    },
+    "/api/studios/{id}": {
+      "delete": {
+        "operationId": "deleteStudio",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Yochacha",
+            "required": true,
+            "schema": {
+              "enum": [
+                "1"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "tags": [
+          "厂牌"
+        ]
+      },
+      "patch": {
+        "operationId": "renameStudio",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Yochacha",
+            "required": true,
+            "schema": {
+              "enum": [
+                "1"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudioName"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "tags": [
+          "厂牌"
+        ]
+      }
+    },
     "/api/vault/lock": {
       "post": {
         "operationId": "lock",
@@ -8030,6 +8431,9 @@
     },
     {
       "name": "创作者"
+    },
+    {
+      "name": "厂牌"
     },
     {
       "name": "作品集与共享"

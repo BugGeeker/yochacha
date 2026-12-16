@@ -27,7 +27,7 @@ pub(super) async fn commit(State(app): State<App>, u: User, Path(batch): Path<St
         return ok();
     }
     let rows = sqlx::query(
-        "SELECT id,grouping,pending_creator,wrapped,original_size FROM assets WHERE batch=? ORDER BY position",
+        "SELECT id,grouping,pending_creator,pending_studio_id,pending_studio,pending_issue,wrapped,original_size FROM assets WHERE batch=? ORDER BY position",
     )
     .bind(&batch)
     .fetch_all(&mut *tx)
@@ -45,14 +45,31 @@ pub(super) async fn commit(State(app): State<App>, u: User, Path(batch): Path<St
             .fetch_one(&mut *tx)
             .await?;
     let end = yo_domain::deadline(now(), hours).ok_or_else(denied)?;
-    let mut groups: HashMap<(String, String), String> = HashMap::new();
+    let mut groups = HashMap::<_, String>::new();
+    let mut studios = HashMap::new();
     let mut grants = Vec::new();
-    for r in rows {
+    for r in &rows {
         let a: String = r.get("id");
         let group: &str = r.get("grouping");
         let creator: &str = r.get("pending_creator");
-        let key = (creator.to_ascii_lowercase(), group.to_owned());
-        sqlx::query("UPDATE assets SET pending_creator='' WHERE id=? AND visible=0")
+        let issue: u32 = r.try_get("pending_issue")?;
+        let studio_id: Option<&str> = r.get("pending_studio_id");
+        let studio_name: Option<&str> = r.get("pending_studio");
+        // Resolve each distinct input once. An ID and the same typed name
+        // must map to the same album, even when the batch was resumed.
+        let studio = match (studio_id, studio_name) {
+            (None, None) => None,
+            input => {
+                if let std::collections::hash_map::Entry::Vacant(entry) = studios.entry(input) {
+                    entry.insert(
+                        crate::studios::resolve(&mut tx, &u.id, studio_id, studio_name).await?,
+                    );
+                }
+                studios[&input].clone()
+            }
+        };
+        let key = (studio.clone(), creator.to_ascii_lowercase(), group, issue);
+        sqlx::query("UPDATE assets SET pending_creator='',pending_studio_id=NULL,pending_studio=NULL,pending_issue=0 WHERE id=? AND visible=0")
             .bind(&a)
             .execute(&mut *tx)
             .await?;
@@ -68,7 +85,8 @@ pub(super) async fn commit(State(app): State<App>, u: User, Path(batch): Path<St
                     // 已落库的待补传批次可能早于分组前缀规则。
                     group.strip_prefix("new:").unwrap_or(group),
                     creator,
-                    0,
+                    issue,
+                    studio.as_deref(),
                 )
                 .await?;
                 groups.insert(key, cid.clone());

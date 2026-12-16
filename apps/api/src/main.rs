@@ -13,6 +13,7 @@ mod objects;
 mod openapi;
 mod origin;
 mod state;
+mod studios;
 mod updates;
 
 fn main() -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {

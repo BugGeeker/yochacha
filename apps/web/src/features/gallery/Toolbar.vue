@@ -12,6 +12,8 @@ import type { Mode } from "./useGalleryRoute";
 const props = defineProps<{
   cid: string;
   pid: string;
+  byStudio: boolean;
+  inStudio: boolean;
   reading: boolean;
   count: number;
   directory: boolean;
@@ -69,7 +71,7 @@ defineExpose({
         <PanelLeft />
       </button>
       <Button
-        v-if="cid || pid"
+        v-if="cid || pid || inStudio || byStudio"
         class="back-trigger"
         variant="ghost"
         :aria-label="$t('返回')"
@@ -85,11 +87,13 @@ defineExpose({
           :placeholder="
             pid
               ? $t('搜作品')
-              : directory
-                ? $t('搜索创作者')
-                : $t('搜索名称或创作者')
+              : byStudio
+                ? $t('搜索厂牌')
+                : directory
+                  ? $t('搜索创作者')
+                  : $t('搜索名称或创作者')
           "
-          :aria-label="$t('搜索名称或创作者')"
+          :aria-label="byStudio ? $t('搜索厂牌') : $t('搜索名称或创作者')"
           v-model="query"
       /></label>
       <span v-else-if="mode === 'shared'" class="muted desktop">{{

@@ -21,6 +21,6 @@ export function remaining(speed: number, size: number) {
   });
 }
 export const collectionLabel = (c: Summary) =>
-  [c.author, c.issue ? issueLabel(c.issue) : "", c.title]
+  [c.studio, c.author, c.issue ? issueLabel(c.issue) : "", c.title]
     .filter(Boolean)
     .join(" · ");

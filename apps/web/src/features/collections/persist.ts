@@ -1,10 +1,13 @@
 import {
+  type Studio,
+  getCollection,
   setMembership,
   setOrder,
   editCollection,
   setCollectionTags,
   type Collection,
 } from "@yochacha/api-client";
+import { studioInput } from "../../shared/studio";
 import type { Ref } from "vue";
 import type { fields } from "./draft";
 // 只有在服务端确认后才推进本地版本。失败保留未提交字段和最后一次已确认的详情。
@@ -14,6 +17,7 @@ export async function persist(
   tags: string[],
   ids: string[],
   changes: { removed: boolean; order: boolean; info: boolean; tags: boolean },
+  studios: Studio[] = [],
 ) {
   const d = detail.value!;
   const id = d.id;
@@ -29,9 +33,14 @@ export async function persist(
       cover: d.cover && keep.has(d.cover) ? d.cover : null,
     };
   }
+  const changedStudio = draft.studio.trim() !== (d.studio ?? "");
   if (changes.info || changes.tags) {
+    const studio = changedStudio
+      ? studioInput(draft.studio, studios)
+      : undefined;
     const body = {
       title: draft.title.trim(),
+      ...studio,
       creator: draft.creator.trim(),
       issue: Number(draft.issue),
       cover: draft.cover,
@@ -43,6 +52,8 @@ export async function persist(
       revision: ++revision,
       title: body.title,
       author: body.creator,
+      studio: draft.studio.trim() || null,
+      studioId: studio ? studio.studioId : d.studioId,
       issue: body.issue,
       cover: body.cover,
     };
@@ -62,5 +73,5 @@ export async function persist(
         assetIds: draft.mode === "manual" ? ids : [],
       },
     });
-  return detail.value!;
+  return changedStudio ? getCollection({ id }) : detail.value!;
 }

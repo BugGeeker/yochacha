@@ -17,6 +17,12 @@ const emit = defineEmits<{ switch: [] }>();
             :to="'/creators/' + album.creatorId"
             ><UserRound />{{ album.author }}</RouterLink
           >
+          <RouterLink
+            v-if="album.studioId"
+            class="truncate"
+            :to="{ path: '/creators', query: { studio: album.studioId } }"
+            >{{ album.studio }}</RouterLink
+          >
           <span v-if="album.issue">{{ issueLabel(album.issue) }}</span>
           <span>{{ $t("{count} 项作品", { count: album.count }) }}</span>
           <span v-if="album.grant">{{ $t("只读") }}</span>
@@ -81,6 +87,9 @@ const emit = defineEmits<{ switch: [] }>();
   color: inherit;
   text-decoration: none;
   min-width: 0;
+}
+.byline a + a {
+  margin-left: 10px;
 }
 .byline a:hover {
   color: var(--accent);

@@ -134,11 +134,11 @@ pub(super) async fn read(
 
 async fn header(tx: &mut Tx<'_>, cid: &str, grant: Option<&str>) -> Result<Card> {
     let row=sqlx::query("WITH card AS MATERIALIZED (SELECT * FROM collection_cards WHERE id=?1)
-        SELECT c.id,c.title,'collection' kind,c.creator,c.issue,p.name author,c.effective cover,
+        SELECT c.id,c.title,'collection' kind,c.creator,c.issue,c.studio,s.name studio_name,p.name author,c.effective cover,
           (SELECT count(*) FROM collection_items WHERE collection=c.id AND media_class>=0) n,
           coalesce((SELECT group_concat(name) FROM tags WHERE target=c.id AND owner=c.owner AND kind='collection'),'') tags,
           v.id thumbnail,f.x fx,f.y fy,NULL width,NULL height,NULL duration,NULL filename
-        FROM card c LEFT JOIN creators p ON p.id=c.creator AND p.owner=c.owner
+        FROM card c LEFT JOIN studios s ON s.id=c.studio AND s.owner=c.owner LEFT JOIN creators p ON p.id=c.creator AND p.owner=c.owner
         LEFT JOIN variants v ON v.asset=c.effective AND v.purpose='thumb'
         LEFT JOIN cover_analysis f ON f.thumb=v.id").bind(cid).fetch_one(&mut **tx).await?;
     Ok(item(&row, grant))

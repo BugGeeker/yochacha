@@ -10,8 +10,9 @@ export async function newCollection(
   creator: string,
   issue: number,
   tags: string[],
+  studio: { studioId?: string | null; studio?: string },
 ) {
-  await createCollection({ body: { title, creator, issue, tags } });
+  await createCollection({ body: { title, creator, issue, tags, ...studio } });
 }
 export async function editItem(
   id: string,

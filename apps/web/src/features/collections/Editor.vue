@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import StudioDetails from "./StudioDetails.vue";
+import { studioInput } from "../../shared/studio";
+import type { Studio } from "@yochacha/api-client";
 import Sharing from "./Sharing.vue";
 import { editItem, newCollection } from "./metadata";
 import { listCreators, listCollections } from "@yochacha/api-client";
@@ -9,11 +12,18 @@ import { type Card, type Creator, type Summary } from "@yochacha/api-client";
 import { collectionLabel } from "../../shared/format";
 import { Button, Modal, CreatorField, TextField, TagField } from "@yochacha/ui";
 import { checkedTags } from "./checkedTags";
-const props = defineProps<{ card?: Card; creator?: string; share?: boolean }>();
+const props = defineProps<{
+  card?: Card;
+  creator?: string;
+  studios: Studio[];
+  studio?: string;
+  share?: boolean;
+}>();
 const emit = defineEmits<{ close: []; saved: [] }>();
 const c = props.card,
   album = !c;
 const { run, busy, error } = useAction();
+const studio = ref(props.studio ?? "");
 const title = ref(c?.title ?? ""),
   author = ref(c?.author ?? (c ? "" : (props.creator ?? ""))),
   issue = ref(c?.issue ? String(c.issue) : ""),
@@ -25,7 +35,7 @@ const albums = ref<Summary[]>([]);
 onMounted(() =>
   run(async () => {
     if (props.share) return;
-    if (album) creators.value = (await listCreators()).items;
+    if (album) creators.value = (await listCreators({})).items;
     else albums.value = (await listCollections()).items;
   }),
 );
@@ -40,6 +50,7 @@ function save() {
         author.value.trim(),
         Number(issue.value),
         labels,
+        studioInput(studio.value, props.studios),
       );
     emit("saved");
   });
@@ -71,6 +82,12 @@ function save() {
           />
         </div>
         <TextField v-else :label="$t('单件署名（可选）')" v-model="author" />
+        <StudioDetails
+          v-if="album"
+          v-model="studio"
+          :studios="studios"
+          :issue="issue"
+        />
         <TagField v-model="tags" v-model:pending="pending" />
         <label v-if="albums.length" class="field"
           >{{ $t("同时加入作品集")

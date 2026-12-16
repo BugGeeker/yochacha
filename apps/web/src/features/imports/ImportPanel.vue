@@ -5,12 +5,19 @@ import { processingSummary } from "../../shared/processing";
 import ProcessingOptions from "./ProcessingOptions.vue";
 import { useImport } from "./useImport";
 import FolderPreview from "./FolderPreview.vue";
-const props = defineProps<{ creator?: string; collection?: string }>();
+const props = defineProps<{
+  creator?: string;
+  collection?: string;
+  studio?: string;
+}>();
 const emit = defineEmits<{ close: []; success: [] }>();
 const files = ref<HTMLInputElement>(),
   directory = ref<HTMLInputElement>();
 const {
   processing,
+  studios,
+  recognize,
+  assignStudio,
   imageTypes,
   videoTypes,
   image,
@@ -37,7 +44,7 @@ const {
   remove,
   done,
   skipped,
-} = useImport(props.creator, props.collection);
+} = useImport(props.creator, props.collection, props.studio);
 const shared = computed(() => {
   const targets = new Set(folders.value.map(({ group }) => group.mode));
   return albums.value.filter(
@@ -103,6 +110,10 @@ defineExpose({ accept });
           :folders="folders"
           :albums="albums"
           :creators="creators"
+          :studios="studios"
+          :studio="studio"
+          v-model:recognize="recognize"
+          @assign="assignStudio"
           :busy="busy"
           @remove="remove"
         />

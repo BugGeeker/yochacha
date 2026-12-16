@@ -99,6 +99,10 @@ async fn check_ownership<'a>(db: impl sqlx::SqliteExecutor<'a>) -> Result<()> {
             SELECT 1 FROM collections c JOIN assets a ON a.id=c.cover WHERE c.owner<>a.owner
         ) OR EXISTS(
             SELECT 1 FROM collections c JOIN creators p ON p.id=c.creator WHERE c.owner<>p.owner
+        ) OR EXISTS(
+            SELECT 1 FROM collections c JOIN studios s ON s.id=c.studio WHERE c.owner<>s.owner
+        ) OR EXISTS(
+            SELECT 1 FROM assets a JOIN studios s ON s.id=a.pending_studio_id WHERE a.owner<>s.owner
         )",
     )
     .fetch_one(db)
@@ -123,6 +127,7 @@ async fn restore_allows_shares_but_rejects_cross_account_ownership() {
          INSERT INTO imports(id,owner,request,created) VALUES('batch','a','r',0);
          INSERT INTO assets(id,owner,batch,name,title,kind,grouping,position,created)
             VALUES('pic','a','batch','x','x','image','',0,0);
+         INSERT INTO studios VALUES('label','a','x'),('other','b','y');
          INSERT INTO creators(id,owner,name) VALUES('author','b','x');
          INSERT INTO collections(id,owner,title,created) VALUES('album','b','x',0);
          INSERT INTO shares(id,collection,recipient) VALUES('grant','album','a');",
@@ -133,6 +138,8 @@ async fn restore_allows_shares_but_rejects_cross_account_ownership() {
     tx.commit().await.unwrap();
     check_ownership(&pool).await.unwrap();
     for statement in [
+        "UPDATE collections SET studio='label'",
+        "UPDATE assets SET pending_studio_id='other'",
         "UPDATE imports SET owner='b'",
         "INSERT INTO collection_items(collection,asset,position) VALUES('album','pic',0)",
         "UPDATE collections SET cover='pic'",

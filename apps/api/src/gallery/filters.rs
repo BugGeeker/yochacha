@@ -13,6 +13,8 @@ pub(crate) struct Search {
     query: String,
     selected: Vec<String>,
     include: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    issue: Option<u32>,
 }
 
 #[utoipa::path(

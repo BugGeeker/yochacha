@@ -1,6 +1,13 @@
+import { directoryKey } from "../../shared/studio";
 import type { Entry } from "./sources";
 
-export type Destination = { mode: string; creator: string; title: string };
+export type Destination = {
+  mode: string;
+  creator: string;
+  title: string;
+  studio: string;
+  issue: string;
+};
 
 // Restrict automatic matching to an album itself or its media subtrees.
 // A bracket in an unrelated ancestor must not absorb an ordinary library.
@@ -48,6 +55,8 @@ export function groupFiles(
   collection = "",
   previous: FolderRow[] = [],
   locale?: string,
+  studio = "",
+  recognize = false,
 ) {
   const order = new Intl.Collator(locale, { numeric: true });
   const edits = new Map(previous.map((row) => [row.id, row.group]));
@@ -63,11 +72,10 @@ export function groupFiles(
         const group = edits.get(id) ?? {
           mode: collection
             ? "existing:" + collection
-            : folder || creator
+            : folder || creator || studio
               ? "new"
               : "",
-          creator: creator || parsed.creator,
-          title: parsed.title,
+          ...folderDefaults(parsed, creator, studio, recognize),
         };
         row = {
           id,
@@ -90,4 +98,69 @@ export function groupFiles(
       order.compare(a.name, b.name),
     ),
   };
+}
+
+// Only run these heuristics after the user chooses studio recognition.
+function folderDefaults(
+  parsed: ReturnType<typeof parseFolder>,
+  creator: string,
+  studio: string,
+  recognize: boolean,
+) {
+  let title = parsed.title;
+  let author = parsed.creator;
+  if (!recognize)
+    return { creator: creator || author, title, studio, issue: "" };
+  const parts = parsed.name.split("/");
+  if (
+    parsed.format === "normal" &&
+    parts.length >= 4 &&
+    mediaFolder.test(title.trim())
+  ) {
+    parts.pop();
+    title = parts.at(-1)!;
+    author = parts.at(-2)!;
+  }
+  return {
+    creator: creator || author,
+    title,
+    studio: parts.at(parsed.format === "normal" ? -3 : -2)?.trim() || studio,
+    issue: folderIssue(title),
+  };
+}
+
+// Recompute from the original path, leaving individually edited fields alone.
+export function toggleRecognition(
+  row: FolderRow,
+  creator: string,
+  studio: string,
+  enabled: boolean,
+) {
+  const parsed = parseFolder(row.name);
+  const previous = folderDefaults(parsed, creator, studio, !enabled);
+  const next = folderDefaults(parsed, creator, studio, enabled);
+  for (const key of ["studio", "creator", "title", "issue"] as const) {
+    if (row.group[key] === previous[key]) row.group[key] = next[key];
+  }
+}
+
+export function folderIssue(title: string) {
+  const numbers = new Set<number>();
+  for (const m of title.matchAll(
+    /第\s*([0-9]+)\s*期|\bvol\.?\s*([0-9]+)(?![0-9]|\.[0-9])/gi,
+  )) {
+    numbers.add(Number(m[1] ?? m[2]));
+  }
+  const n = [...numbers][0];
+  return numbers.size === 1 && n && n <= 4294967295 ? String(n) : "";
+}
+
+// Same identity as the commit transaction. Titles remain case sensitive.
+export function groupKey(g: Destination) {
+  return JSON.stringify([
+    directoryKey(g.studio),
+    directoryKey(g.creator),
+    g.title.trim(),
+    Number(g.issue),
+  ]);
 }

@@ -1011,6 +1011,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/studios": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listStudios"];
+        put?: never;
+        post: operations["createStudio"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/studios/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["deleteStudio"];
+        options?: never;
+        head?: never;
+        patch: operations["renameStudio"];
+        trace?: never;
+    };
     "/api/vault/lock": {
         parameters: {
             query?: never;
@@ -1148,6 +1180,8 @@ export interface components {
             issue?: number | null;
             kind: components["schemas"]["Kind"];
             mainImage?: string | null;
+            studio?: string | null;
+            studioId?: string | null;
             tags: string[];
             thumbnail: string | null;
             title: string;
@@ -1201,6 +1235,8 @@ export interface components {
             orderMode: components["schemas"]["OrderMode"];
             /** Format: int64 */
             revision: number;
+            studio?: string | null;
+            studioId?: string | null;
             tags: string[];
             title: string;
         };
@@ -1241,6 +1277,8 @@ export interface components {
             creator?: string | null;
             /** Format: int32 */
             issue?: number | null;
+            studio?: string | null;
+            studioId?: string | null;
             tags?: string[];
             title: string;
         };
@@ -1317,6 +1355,8 @@ export interface components {
             issue?: number | null;
             /** Format: int64 */
             revision: number;
+            studio?: string | null;
+            studioId?: string | null;
             title: string;
         };
         EditAsset: {
@@ -1352,8 +1392,12 @@ export interface components {
         Item: {
             creator?: string;
             group?: string;
+            /** Format: int32 */
+            issue?: number;
             kind: string;
             name: string;
+            studio?: string | null;
+            studioId?: string | null;
         };
         Items: {
             items: string[];
@@ -1582,6 +1626,8 @@ export interface components {
         };
         Search: {
             include: boolean;
+            /** Format: int32 */
+            issue?: number | null;
             query: string;
             selected: string[];
         };
@@ -1643,6 +1689,18 @@ export interface components {
         };
         /** @enum {string} */
         Step: "ready" | "setup_key" | "verify_recovery" | "change_password";
+        Studio: {
+            /** Format: int64 */
+            count: number;
+            id: string;
+            name: string;
+        };
+        StudioName: {
+            name: string;
+        };
+        Studios: {
+            items: components["schemas"]["Studio"][];
+        };
         Success: {
             ok: boolean;
         };
@@ -1653,6 +1711,8 @@ export interface components {
             issue: number;
             /** Format: int64 */
             recipients: number;
+            studio?: string | null;
+            studioId?: string | null;
             title: string;
         };
         Tags: {
@@ -3150,7 +3210,9 @@ export interface operations {
     };
     listCreators: {
         parameters: {
-            query?: never;
+            query?: {
+                studioId?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3362,8 +3424,11 @@ export interface operations {
                 creatorId?: string;
                 cursor?: string;
                 includeCollectionTags?: boolean;
+                issue?: number;
                 query?: string;
+                studioId?: string;
                 tagIds?: string;
+                unassignedStudio?: boolean;
                 view?: string;
             };
             header?: never;
@@ -4194,6 +4259,128 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             500: components["responses"]["Error"];
+        };
+    };
+    listStudios: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Studios"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    createStudio: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Yochacha": "1";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudioName"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Id"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    deleteStudio: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Yochacha": "1";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    renameStudio: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Yochacha": "1";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudioName"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     lock: {

@@ -63,7 +63,7 @@ const layout = computed(() => {
             Math.max(0.55, c.width && c.height ? c.height / c.width : 0.8),
           ),
       );
-    levels[col] = y + h + gap + (c.creatorId || c.issue ? 65 : 41);
+    levels[col] = y + h + gap + (c.creatorId || c.studio || c.issue ? 65 : 41);
     return {
       i,
       c,
@@ -203,12 +203,18 @@ watch(
           @select="emit('edit', c, $event === 'share')"
         />
       </div>
-      <div class="credit inline" v-if="c.creatorId || c.issue">
+      <div class="credit inline" v-if="c.creatorId || c.studio || c.issue">
         <RouterLink
           v-if="c.creatorId"
           class="truncate"
           :to="'/creators/' + c.creatorId"
           >{{ c.author }}</RouterLink
+        >
+        <RouterLink
+          v-if="c.studioId"
+          class="truncate"
+          :to="{ path: '/creators', query: { studio: c.studioId } }"
+          >{{ c.studio }}</RouterLink
         >
         <span v-if="c.issue" class="issue">{{ issueLabel(c.issue) }}</span>
       </div>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { issueLabel } from "../shared/format";
 import { translate } from "../locale";
+import StudioDetails from "../features/collections/StudioDetails.vue";
 import CollectionDownload from "../features/collections/CollectionDownload.vue";
 import { usePendingCovers } from "../composables/usePendingCovers";
 import { readDrop } from "../features/imports/sources";
@@ -55,6 +56,7 @@ const {
   items,
   draft,
   creators,
+  studios,
   currentCover,
   orderMode,
   selected,
@@ -130,6 +132,7 @@ const summary = computed(() =>
   [
     draft.title,
     draft.creator,
+    draft.studio,
     draft.issue ? issueLabel(draft.issue) : "",
     translate("{count} 项", { count: items.value.length }),
   ]
@@ -381,6 +384,13 @@ watch(panel, async (next) => {
                 inputmode="numeric"
               />
             </div>
+            <StudioDetails
+              v-model="draft.studio"
+              :collection="id"
+              :issue="draft.issue"
+              :studios="studios"
+              :disabled="locked"
+            />
             <TagField v-model="draft.tags" v-model:pending="draft.pendingTag" />
             <CollectionCoverPicker
               :current="currentCover"

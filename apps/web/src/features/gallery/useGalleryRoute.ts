@@ -10,6 +10,18 @@ export function useGalleryRoute(user: string) {
   const cid = computed(() => String(route.params.collectionId || ""));
   const pid = computed(() => String(route.params.creatorId || ""));
   const directory = computed(() => mode.value === "creators" && !pid.value);
+  const studioKey = computed(() => {
+    const value = route.query.studio;
+    return !cid.value &&
+      (mode.value === "collections" || mode.value === "creators") &&
+      typeof value === "string" &&
+      ((value === "none" && !directory.value) || /^[a-f0-9-]{36}$/.test(value))
+      ? value
+      : "";
+  });
+  const byStudio = computed(
+    () => directory.value && !studioKey.value && route.query.by === "studio",
+  );
   const viewKey = "yochacha.view." + user;
   let preferred = "read";
   const entryView = ref(preferred);
@@ -35,9 +47,11 @@ export function useGalleryRoute(user: string) {
     if (route.query.view === "grid") return false;
     return route.query.view === "read" || entryView.value === "read";
   });
-  const page = computed(() =>
-    [user, route.path, route.query.filter, reading.value].join("/"),
-  );
+  const page = computed(() => {
+    const key = [user, route.path, route.query.filter, reading.value].join("/");
+    const scope = studioKey.value || (byStudio.value ? "studios" : "");
+    return scope ? key + "/" + scope : key;
+  });
   function close() {
     if (history.state?.overlay && history.state?.back) router.back();
     else
@@ -63,6 +77,8 @@ export function useGalleryRoute(user: string) {
     cid,
     pid,
     directory,
+    studioKey,
+    byStudio,
     reading,
     page,
     close,

@@ -1,5 +1,6 @@
 import { locale } from "../../locale";
-import { groupFiles } from "./folders";
+import { studioInput } from "../../shared/studio";
+import { groupFiles, toggleRecognition } from "./folders";
 import { inspectFiles, formatCounts } from "./formats";
 import {
   ApiError,
@@ -7,6 +8,8 @@ import {
   type ImageSettings,
   type VideoSettings,
   listCreators,
+  listStudios,
+  type Studio,
   listCollections,
 } from "@yochacha/api-client";
 import { computed, ref, shallowRef, onUnmounted, watch } from "vue";
@@ -15,7 +18,18 @@ import { type Creator, type Summary } from "@yochacha/api-client";
 import { readDrop, walk, type Source, type Entry } from "./sources";
 import { uploadPending } from "./queue";
 import { beginImport, abortImport, type Batch } from "@yochacha/api-client";
-export function useImport(creator = "", collection = "") {
+export function useImport(creator = "", collection = "", studio = "") {
+  const studios = ref<Studio[]>([]);
+  const recognize = ref(false);
+  const batchStudio = ref(studio);
+  function assignStudio(name: string) {
+    batchStudio.value = name.trim();
+    for (const row of folders.value) row.group.studio = batchStudio.value;
+  }
+  watch(recognize, (enabled) => {
+    for (const row of folders.value)
+      toggleRecognition(row, creator, batchStudio.value, enabled);
+  });
   const { run, error, busy } = useAction();
   const invalidFile = ref("");
   const entries = shallowRef<Entry[]>([]);
@@ -27,6 +41,8 @@ export function useImport(creator = "", collection = "") {
       collection,
       plan.value.folders,
       locale.value,
+      batchStudio.value,
+      recognize.value,
     );
     entries.value = files;
   }
@@ -122,6 +138,31 @@ export function useImport(creator = "", collection = "") {
     await run(async () => {
       if (entries.value.length > 5000)
         throw Error("每批最多导入 5000 项，请分批选择");
+      const destinations = new Map(
+        folders.value.map(({ group: g }) => {
+          const issue = Number(g.issue);
+          if (
+            g.mode === "new" &&
+            g.issue &&
+            (!/^\d+$/.test(g.issue) ||
+              !Number.isInteger(issue) ||
+              issue < 1 ||
+              issue > 4294967295)
+          )
+            throw Error("期号应为正整数");
+          return [
+            g,
+            g.mode === "new"
+              ? {
+                  ...(g.studio.trim()
+                    ? studioInput(g.studio, studios.value)
+                    : {}),
+                  ...(issue ? { issue } : {}),
+                }
+              : {},
+          ];
+        }),
+      );
       const items = entries.value.map(({ file, kind, folder }) => {
         const g = plan.value.bySource.get(folder)!.group;
         if (g.mode === "new" && !g.title.trim())
@@ -135,6 +176,7 @@ export function useImport(creator = "", collection = "") {
         }
         return {
           name: file.name,
+          ...destinations.get(g),
           kind,
           creator: g.mode === "new" ? g.creator.trim() : "",
           group: g.mode === "new" ? "new:" + g.title.trim() : g.mode,
@@ -174,10 +216,12 @@ export function useImport(creator = "", collection = "") {
   async function load() {
     error.value = "";
     try {
-      const [status, collections] = await Promise.all([
+      const [status, collections, labels] = await Promise.all([
         getStatus(controller.signal),
         listCollections(controller.signal),
+        listStudios(controller.signal),
       ]);
+      studios.value = labels.items;
       albums.value = collections.items;
       image.value = status.processing?.image ?? image.value;
       video.value = status.processing?.video ?? video.value;
@@ -192,7 +236,7 @@ export function useImport(creator = "", collection = "") {
       if (!needed) return;
       stop();
       try {
-        creators.value = (await listCreators(controller.signal)).items;
+        creators.value = (await listCreators({}, controller.signal)).items;
       } catch {
         if (!controller.signal.aborted)
           error.value = "暂时无法获取创作者列表，仍可直接输入姓名";
@@ -203,6 +247,9 @@ export function useImport(creator = "", collection = "") {
   onUnmounted(() => controller.abort());
   return {
     processing,
+    studios,
+    recognize,
+    assignStudio,
     imageTypes,
     videoTypes,
     image,

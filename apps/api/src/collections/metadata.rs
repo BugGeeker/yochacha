@@ -1,9 +1,9 @@
 use super::{membership::queue_cover, tags::write_tags};
 use crate::auth::User;
-use crate::creators;
 use crate::gallery::title;
 use crate::http::error::{Reply, Result, Success, conflict, missing, ok};
 use crate::state::{App, Tx, id, now};
+use crate::{creators, studios};
 use axum::Json;
 use axum::extract::{Path, State};
 use serde::Deserialize;
@@ -17,16 +17,22 @@ pub(super) struct Created {
 pub(super) struct Edit {
     title: String,
     /// 省略保留封面，null 恢复自动选择。
-    #[serde(default, deserialize_with = "cover_input")]
+    #[serde(default, deserialize_with = "nullable_string")]
     #[schema(value_type=Option<String>)]
     cover: Option<Option<String>>,
     revision: i64,
+    #[serde(default, rename = "studioId", deserialize_with = "nullable_string")]
+    #[schema(value_type=Option<String>)]
+    studio_id: Option<Option<String>>,
+    #[serde(default, deserialize_with = "nullable_string")]
+    #[schema(value_type=Option<String>)]
+    studio: Option<Option<String>>,
     creator: Option<String>,
     issue: Option<u32>,
 }
 
-// 缺省保留原值，显式 null 才恢复自动选择。
-fn cover_input<'de, D: serde::Deserializer<'de>>(
+// 省略保留原值，显式 null 清空关联。
+fn nullable_string<'de, D: serde::Deserializer<'de>>(
     d: D,
 ) -> std::result::Result<Option<Option<String>>, D::Error> {
     Option::<String>::deserialize(d).map(Some)
@@ -34,6 +40,9 @@ fn cover_input<'de, D: serde::Deserializer<'de>>(
 
 #[derive(Deserialize, utoipa::ToSchema)]
 pub(super) struct Create {
+    #[serde(rename = "studioId")]
+    studio_id: Option<String>,
+    studio: Option<String>,
     title: String,
     creator: Option<String>,
     issue: Option<u32>,
@@ -54,12 +63,15 @@ pub(super) async fn create(
     Json(e): Json<Create>,
 ) -> Reply<Created> {
     let mut tx = app.transaction().await?;
+    let studio =
+        studios::resolve(&mut tx, &u.id, e.studio_id.as_deref(), e.studio.as_deref()).await?;
     let cid = new_collection(
         &mut tx,
         &u.id,
         &e.title,
         e.creator.as_deref().unwrap_or_default(),
         e.issue.unwrap_or_default(),
+        studio.as_deref(),
     )
     .await?;
     if !e.tags.is_empty() {
@@ -76,11 +88,12 @@ pub async fn new_collection(
     name: &str,
     creator: &str,
     issue: u32,
+    studio: Option<&str>,
 ) -> Result<String> {
     let cid = id();
     let pid = creators::resolve(tx, owner, creator).await?;
     sqlx::query(
-        "INSERT INTO collections(id,owner,title,created,creator,issue) VALUES(?,?,?,?,?,?)",
+        "INSERT INTO collections(id,owner,title,created,creator,issue,studio) VALUES(?,?,?,?,?,?,?)",
     )
     .bind(&cid)
     .bind(owner)
@@ -88,6 +101,7 @@ pub async fn new_collection(
     .bind(now())
     .bind(pid)
     .bind(issue)
+    .bind(studio)
     .execute(&mut **tx)
     .await?;
     Ok(cid)
@@ -118,9 +132,21 @@ pub(super) async fn edit(
         return Err(conflict("作品集已变更，请刷新后再保存"));
     }
     let pid = creators::resolve(&mut tx, &u.id, e.creator.as_deref().unwrap_or_default()).await?;
+    if e.studio_id.is_some() && e.studio.is_some() {
+        return Err(crate::http::error::bad("请求参数无效"));
+    }
+    let change_studio = e.studio_id.is_some() || e.studio.is_some();
+    let studio = studios::resolve(
+        &mut tx,
+        &u.id,
+        e.studio_id.flatten().as_deref(),
+        e.studio.flatten().as_deref(),
+    )
+    .await?;
     let cover = e.cover.unwrap_or_else(|| old.clone());
     let n=sqlx::query("UPDATE collections SET title=?1,cover=?2,revision=revision+1,
-        creator=CASE WHEN ?5 THEN ?6 ELSE creator END,issue=coalesce(?7,issue) WHERE id=?3 AND owner=?4 AND (?2 IS NULL OR EXISTS(SELECT 1 FROM collection_items i JOIN assets a ON a.id=i.asset WHERE i.collection=?3 AND i.asset=?2 AND a.visible=1))").bind(title(&e.title)?).bind(&cover).bind(&cid).bind(&u.id).bind(e.creator.is_some()).bind(pid).bind(e.issue).execute(&mut *tx).await?;
+        creator=CASE WHEN ?5 THEN ?6 ELSE creator END,issue=coalesce(?7,issue),
+        studio=CASE WHEN ?8 THEN ?9 ELSE studio END WHERE id=?3 AND owner=?4 AND (?2 IS NULL OR EXISTS(SELECT 1 FROM collection_items i JOIN assets a ON a.id=i.asset WHERE i.collection=?3 AND i.asset=?2 AND a.visible=1))").bind(title(&e.title)?).bind(&cover).bind(&cid).bind(&u.id).bind(e.creator.is_some()).bind(pid).bind(e.issue).bind(change_studio).bind(studio).execute(&mut *tx).await?;
     if n.rows_affected() == 0 {
         return Err(missing());
     }

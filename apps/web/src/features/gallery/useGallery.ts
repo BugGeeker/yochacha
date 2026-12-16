@@ -1,6 +1,8 @@
 import {
   ApiError,
   listCreators,
+  listStudios,
+  type Studio,
   getGallery,
   type Creator,
   type Card,
@@ -24,21 +26,36 @@ export function useGallery(
     cid,
     pid,
     directory,
+    studioKey,
+    byStudio,
     reading,
     page,
     close,
     switchView,
   } = useGalleryRoute(user);
   const error = ref("");
-  const { query, selected, include, cancelSearch, readSearch } =
-    useFilters(error);
+  const {
+    query,
+    issue,
+    selected,
+    include,
+    chooseStudio,
+    cancelSearch,
+    readSearch,
+  } = useFilters(error);
   const { hasShared, sharedPage, sharedAccess, checkShared } = useShared(mode);
+  const studios = ref<Studio[]>([]);
+  // Reuse directory counts when only the gallery search changes.
+  let studioPage: string | undefined;
+  const studio = computed(() =>
+    studios.value.find((s) => s.id === studioKey.value),
+  );
   const creators = ref<Creator[]>([]);
   const creator = computed(() =>
     creators.value.find((p) => p.id === pid.value),
   );
   const matches = computed(() =>
-    creators.value.filter((p) =>
+    (byStudio.value ? studios.value : creators.value).filter((p) =>
       p.name.toLowerCase().includes(query.value.trim().toLowerCase()),
     ),
   );
@@ -90,6 +107,10 @@ export function useGallery(
       clearAlbum();
       tags.value = [];
       creators.value = [];
+      if (mode.value === "shared" || cid.value || mode.value === "assets") {
+        studios.value = [];
+        studioPage = undefined;
+      }
     }
     if (!keep || cid.value) loading.value = true;
     error.value = "";
@@ -183,16 +204,39 @@ export function useGallery(
           await position.restore(saved, () => ticket === seq);
         }
       } else {
-        if (mode.value === "creators" && !append) {
-          const result = await listCreators();
+        const studioId =
+          studioKey.value && studioKey.value !== "none"
+            ? studioKey.value
+            : undefined;
+        if (
+          !append &&
+          (mode.value === "collections" || mode.value === "creators")
+        ) {
+          const context = [route.path, studioKey.value, byStudio.value].join(
+            "/",
+          );
+          const [labels, people] = await Promise.all([
+            keep || context !== studioPage ? listStudios() : undefined,
+            mode.value === "creators" && !byStudio.value
+              ? listCreators({
+                  query: directory.value ? { studioId } : undefined,
+                })
+              : undefined,
+          ]);
           if (ticket !== seq) return;
-          creators.value = result.items;
+          if (labels) studios.value = labels.items;
+          studioPage = context;
+          creators.value = people?.items ?? [];
+          if (studioId && !studio.value) throw Error("内容不可用");
           if (pid.value && !creator.value) throw Error("创作者目录不可用");
         }
         if (!directory.value) {
           const params = {
             view: mode.value,
             creatorId: pid.value,
+            studioId,
+            unassignedStudio: studioKey.value === "none" || undefined,
+            issue: issue.value ? Number(issue.value) : undefined,
             query: query.value,
             tagIds: selected.value.join(","),
             includeCollectionTags: include.value,
@@ -284,8 +328,14 @@ export function useGallery(
         : album.value?.creatorId
           ? "/creators/" + album.value.creatorId
           : pid.value
-            ? "/creators"
-            : "/",
+            ? studio.value
+              ? "/creators?studio=" + studio.value.id
+              : "/creators"
+            : studio.value
+              ? "/creators?by=studio"
+              : byStudio.value
+                ? "/creators"
+                : "/",
     );
   }
   function select(i: number) {
@@ -355,7 +405,13 @@ export function useGallery(
     creator,
     matches,
     directory,
+    studioKey,
+    byStudio,
     visitCreator,
+    studios,
+    studio,
+    chooseStudio,
+    issue,
     query,
     selected,
     include,
