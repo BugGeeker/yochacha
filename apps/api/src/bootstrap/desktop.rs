@@ -50,19 +50,22 @@ pub(super) fn activate(app: &App) {
 pub(crate) fn stopping() -> bool {
     STATE.lock().unwrap().draining
 }
-pub(crate) struct Activity(bool);
-impl Drop for Activity {
+pub(crate) struct Activity<'a> {
+    state: &'a Mutex<State>,
+    critical: bool,
+}
+impl Drop for Activity<'_> {
     fn drop(&mut self) {
-        let mut s = STATE.lock().unwrap();
-        if self.0 {
+        let mut s = self.state.lock().unwrap();
+        if self.critical {
             s.critical -= 1
         } else {
             s.transfers -= 1
         }
     }
 }
-fn enter(critical: bool) -> Option<Activity> {
-    let mut s = STATE.lock().unwrap();
+fn enter(state: &Mutex<State>, critical: bool) -> Option<Activity<'_>> {
+    let mut s = state.lock().unwrap();
     if s.draining {
         return None;
     }
@@ -71,10 +74,10 @@ fn enter(critical: bool) -> Option<Activity> {
     } else {
         s.transfers += 1
     }
-    Some(Activity(critical))
+    Some(Activity { state, critical })
 }
-pub(crate) fn batch() -> Option<Activity> {
-    enter(true)
+pub(crate) fn batch() -> Option<Activity<'static>> {
+    enter(&STATE, true)
 }
 
 pub(super) async fn track(req: Request, next: Next) -> Response {
@@ -94,7 +97,7 @@ pub(super) async fn track(req: Request, next: Next) -> Response {
         }
         return next.run(req).await;
     }
-    let Some(mut guard) = enter(critical) else {
+    let Some(mut guard) = enter(&STATE, critical) else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let response = next.run(req).await;
@@ -104,10 +107,10 @@ pub(super) async fn track(req: Request, next: Next) -> Response {
     // Background backup downloads may be interrupted. A live export still
     // owns the shared operation lock while it is producing its archive.
     if critical {
-        let mut s = STATE.lock().unwrap();
+        let mut s = guard.state.lock().unwrap();
         s.critical -= 1;
         s.transfers += 1;
-        guard.0 = false;
+        guard.critical = false;
     }
     let (parts, body) = response.into_parts();
     let stream = body.into_data_stream().map(move |chunk| {
@@ -117,9 +120,9 @@ pub(super) async fn track(req: Request, next: Next) -> Response {
     Response::from_parts(parts, Body::from_stream(stream))
 }
 
-async fn status() -> &'static str {
+async fn status(state: &Mutex<State>) -> &'static str {
     let app = {
-        let mut s = STATE.lock().unwrap();
+        let mut s = state.lock().unwrap();
         s.draining = true;
         if s.critical > 0 {
             return "WAIT";
@@ -143,7 +146,7 @@ async fn status() -> &'static str {
         .await
         .unwrap_or(true)
     };
-    let s = STATE.lock().unwrap();
+    let s = state.lock().unwrap();
     if !Weak::ptr_eq(&s.current, &Arc::downgrade(&app.0)) || s.critical > 0 {
         return "WAIT";
     }
@@ -167,7 +170,7 @@ pub(super) async fn commands() {
     if reply("READY").is_ok() {
         while let Some(line) = rx.recv().await {
             let message = match line.trim_start_matches('\u{feff}') {
-                "PREPARE" => status().await,
+                "PREPARE" => status(&STATE).await,
                 "CANCEL" => {
                     STATE.lock().unwrap().draining = false;
                     "RESUMED"
@@ -181,7 +184,7 @@ pub(super) async fn commands() {
         }
     }
     // An orphan must not keep serving. Let a committed restore or batch finish.
-    while status().await == "WAIT" {
+    while status(&STATE).await == "WAIT" {
         tokio::time::sleep(Duration::from_millis(250)).await
     }
 }
@@ -219,15 +222,17 @@ mod tests {
 
     #[tokio::test]
     async fn drain_waits_for_batches_and_cancel_reopens_admission() {
-        let batch = batch().unwrap();
-        assert_eq!(status().await, "WAIT");
-        assert!(enter(false).is_none());
+        // Concurrent layout tests run real migration batches on the process state.
+        let state = Mutex::new(State::default());
+        let batch = enter(&state, true).unwrap();
+        assert_eq!(status(&state).await, "WAIT");
+        assert!(enter(&state, false).is_none());
         drop(batch);
-        assert_eq!(status().await, "IDLE");
-        STATE.lock().unwrap().draining = false;
-        let upload = enter(false).unwrap();
-        assert_eq!(STATE.lock().unwrap().transfers, 1);
+        assert_eq!(status(&state).await, "IDLE");
+        state.lock().unwrap().draining = false;
+        let upload = enter(&state, false).unwrap();
+        assert_eq!(state.lock().unwrap().transfers, 1);
         drop(upload);
-        assert_eq!(STATE.lock().unwrap().transfers, 0);
+        assert_eq!(state.lock().unwrap().transfers, 0);
     }
 }
