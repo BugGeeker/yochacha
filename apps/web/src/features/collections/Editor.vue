@@ -108,7 +108,11 @@ function save() {
       <Sharing v-if="share && c" :c="c" />
       <form v-else class="stack" @submit.prevent="save">
         <TextField :label="$t('名称')" v-model="title" required />
-        <CategoryField v-model="category" :inherit="!!c" />
+        <CategoryField
+          v-if="c?.kind === 'pdf'"
+          v-model="category"
+          :inherit="!!c"
+        />
         <div v-if="c" class="inline">
           <label
             >{{ $t("年份")
@@ -118,12 +122,8 @@ function save() {
             }}<input type="number" min="1" v-model="edition"
           /></label>
         </div>
-        <div
-          v-if="album"
-          class="inline credit-fields"
-          :class="{ multi: names.length > 1 }"
-        >
-          <CreditsField v-model="names" :options="creators" />
+        <template v-if="album">
+          <CreditsField v-model="names" :options="creators" :disabled="busy" />
           <TextField
             :label="$t('期号（可选）')"
             type="number"
@@ -133,7 +133,7 @@ function save() {
             :placeholder="$t('例如 12')"
             v-model="issue"
           />
-        </div>
+        </template>
         <TextField v-else :label="$t('单件署名（可选）')" v-model="author" />
         <StudioDetails
           v-if="album"
@@ -179,13 +179,3 @@ function save() {
     </div>
   </Modal>
 </template>
-<style scoped>
-.credit-fields {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 110px;
-  gap: 12px;
-}
-.credit-fields.multi {
-  grid-template-columns: minmax(0, 1fr);
-}
-</style>

@@ -73,6 +73,7 @@ test("从加密初始化到浏览、锁定与恢复访问", async ({ page, brows
       });
     await expect(page.getByLabel("作品集名称")).toHaveValue("习作");
     await input("创作者").fill("画室甲");
+    await input("创作者").press("Enter");
     await click("导入 25 项");
     await expect(page.locator(".tile")).toHaveCount(2);
     await click("创作者");
@@ -472,9 +473,7 @@ test("按创作者导入同名作品、设置期号并浏览目录", async ({ pa
     await page.locator("[webkitdirectory]").setInputFiles(dir);
     await expect(field("创作者")).toHaveCount(2);
     expect(
-      (
-        await field("创作者").evaluateAll((els) => els.map((e) => e.value))
-      ).sort(),
+      (await page.locator(".credit-tag .truncate").allTextContents()).sort(),
     ).toEqual(["画室乙", "画室甲"]);
     let uploads = 0;
     await page.route("**/api/imports/*/items/*", async (route) => {
@@ -512,14 +511,14 @@ test("按创作者导入同名作品、设置期号并浏览目录", async ({ pa
     ).toBe(375);
     await button("编辑").click();
     await page.getByRole("button", { name: /作品集资料/ }).click();
-    await expect(field("创作者（可选）")).toHaveValue("画室甲");
+    await expect(page.locator(".credit-tag")).toHaveText("画室甲");
     await field("期号（可选）").fill("1");
     await button("保存").click();
     await expect(page.locator(".byline")).toContainText("第 1 期");
     await page.locator(".byline a").click();
     await expect(page.locator(".tile")).toHaveCount(1);
     await button("新建作品集").click();
-    await expect(field("创作者（可选）")).toHaveValue("画室甲");
+    await expect(page.locator(".credit-tag")).toHaveText("画室甲");
     await field("名称").fill("仲夏");
     await field("期号（可选）").fill("10");
     await button("保存").click();

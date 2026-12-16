@@ -16,7 +16,10 @@ test("多人共创的选择、顺序、撤销、筛选与移除只影响同一�
   page.on("pageerror", (e) => errors.push(e.message));
   const button = (name) => page.getByRole("button", { name, exact: true });
   const field = (name) => page.getByLabel(name, { exact: true });
-  const picker = page.locator(".credit-picker");
+  const choose = async (name) => {
+    await page.locator(".creator-anchor input").first().click();
+    await page.getByRole("option", { name, exact: true }).click();
+  };
   const visible = page.locator(".coauthors a:visible");
   try {
     const login = { username: "curator", password: password() };
@@ -35,10 +38,10 @@ test("多人共创的选择、顺序、撤销、筛选与移除只影响同一�
     await field("新建作品集").click();
     await field("名称").fill("山海之间");
     await field("期号（可选）").fill("12");
-    await button("多人共创").click();
-    for (const name of ["梨霜儿", "林岚", "南栀"]) await button(name).click();
-    await picker.locator("input").fill("苏禾");
-    await button("新建「苏禾」").click();
+    for (const name of ["梨霜儿", "林岚", "南栀"]) await choose(name);
+    await field("创作者（可选）").fill("苏禾");
+    await page.getByRole("option", { name: "新建「苏禾」" }).click();
+    await button("排序").click();
     await button("上移 林岚").click();
     await button("完成").click();
     await expect(page.locator(".credit-tag .truncate")).toHaveText([
@@ -88,12 +91,15 @@ test("多人共创的选择、顺序、撤销、筛选与移除只影响同一�
     await expect(summary).toContainText("4 位创作者");
     await page.locator(".section-toggle").click();
     await expect(summary).toBeHidden();
-    await button("添加创作者").click();
-    await button("林岚").click();
-    await picker.getByRole("button", { name: "取消" }).click();
+    await button("排序").click();
+    await button("下移 林岚").click();
+    await page
+      .locator(".credit-actions")
+      .getByRole("button", { name: "取消" })
+      .click();
     await expect(page.locator(".credit-tag .truncate")).toHaveCount(4);
     await button("移除署名 苏禾").click();
-    await button("添加创作者").click();
+    await button("排序").click();
     await button("下移 林岚").click();
     await button("完成").click();
     expect(await saved()).toHaveLength(4);
@@ -119,10 +125,8 @@ test("多人共创的选择、顺序、撤销、筛选与移除只影响同一�
         buffer: fixture(),
       });
     await field("分组方式").selectOption("new");
-    await button("多人共创").click();
-    await button("南栀").click();
-    await button("苏禾").click();
-    await button("完成").click();
+    await choose("南栀");
+    await choose("苏禾");
     await expect(page.locator(".credit-tag .truncate")).toHaveText([
       "南栀",
       "苏禾",

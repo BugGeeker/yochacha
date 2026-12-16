@@ -13,6 +13,7 @@ export { Menu } from "@ark-ui/vue/menu";
 export {
   Aperture,
   ArrowRight,
+  ArrowLeftRight,
   LockKeyhole,
   EyeOff,
   Upload,

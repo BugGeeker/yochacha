@@ -18,6 +18,7 @@ import { translate as t } from "../../locale";
 import type { FolderRow, Destination } from "./folders";
 const props = defineProps<{
   folders: FolderRow[];
+  pdfFolders: Set<string>;
   menuBoundary?: HTMLElement;
   albums: Summary[];
   creators: Creator[];
@@ -187,25 +188,23 @@ async function move(step: number) {
                 :placeholder="$t('作品集名称')"
               />
             </label>
-            <div class="entry" :class="{ full: group.others?.length }">
-              <span v-if="!group.others?.length">{{ $t("创作者") }}</span>
-              <CreditsField
-                :menu-boundary="menuBoundary"
-                compact
-                :model-value="[group.creator, ...(group.others ?? [])]"
-                @update:model-value="
-                  (names) => {
-                    group.creator = names[0] ?? '';
-                    group.others = names.slice(1);
-                  }
-                "
-                :options="creators"
-              />
-            </div>
-            <div class="entry">
+            <div v-if="pdfFolders.has(id)" class="entry full">
               <span>{{ $t("藏品类别") }}</span>
               <CategoryField v-model="group.category" />
             </div>
+            <CreditsField
+              :menu-boundary="menuBoundary"
+              compact
+              :model-value="groupCredits(group)"
+              :disabled="busy"
+              @update:model-value="
+                (names) => {
+                  group.creator = names[0] ?? '';
+                  group.others = names.slice(1);
+                }
+              "
+              :options="creators"
+            />
           </template>
         </div>
         <template v-if="group.mode === 'new'">

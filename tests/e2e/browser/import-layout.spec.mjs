@@ -119,12 +119,12 @@ test("fnOS 导入表单在不同窗口宽度下保留创作者输入空间和可
           const box = (selector) =>
             el.querySelector(selector).getBoundingClientRect();
           const author = box(".creator-anchor input"),
-            multi = box(".multi-trigger"),
+            anchor = box(".creator-anchor"),
             group = box("article select"),
             title = box("article input");
           return {
             width: author.width,
-            gap: multi.left - author.right,
+            gap: anchor.right - author.right,
             stacked: title.top >= group.bottom,
             overflow: [
               el,
@@ -154,24 +154,36 @@ test("fnOS 导入表单在不同窗口宽度下保留创作者输入空间和可
           .toBe(true);
         await capture("import-" + width + "-open");
         await menu.getByRole("option", { name: "克劳德·莫奈" }).click();
-        await expect(input).toHaveValue("克劳德·莫奈");
-        await button("选择创作者").click();
-        await menu.getByRole("option", { name: "不指定创作者" }).click();
+        await expect(dialog.locator(".credit-tag")).toHaveText("克劳德·莫奈");
+        await expect(input).toBeFocused();
+        await button("移除署名 克劳德·莫奈").click();
         await expect(input).toHaveValue("");
       });
     }
     await page.setViewportSize({ width: 320, height: 568 });
-    await button("多人共创").click();
-    await button("克劳德·莫奈").click();
-    await button("卡米耶·毕沙罗").click();
-    await button("完成").click();
-    await expect(dialog.locator(".credit-tag")).toHaveCount(2);
-    await button("自定义类别").click();
-    await field("类别名称").fill("油画");
-    await button("创建").click();
-    await expect(field("藏品类别").locator("option:checked")).toHaveText(
-      "油画",
-    );
+    await expect(field("藏品类别")).toHaveCount(0);
+    await expect(button("自定义类别")).toHaveCount(0);
+    await input.fill("章小鱼");
+    await input.press("Enter");
+    await input.fill("林小满");
+    await menu.getByRole("option", { name: "新建「林小满」" }).click();
+    await input.fill("陆遥");
+    await input.press("Enter");
+    await expect(dialog.locator(".credit-tag")).toHaveText([
+      "章小鱼",
+      "林小满",
+      "陆遥",
+    ]);
+    await expect(input).toBeFocused();
+    await expect(input).toBeInViewport({ ratio: 1 });
+    await expect
+      .poll(
+        async () =>
+          (await input.boundingBox()).y + (await input.boundingBox()).height <=
+          (await button("导入 3 项").boundingBox()).y,
+      )
+      .toBe(true);
+    await capture("creator-wrap");
     await button("厂牌与期号").click();
     await expect(field("期号")).toBeInViewport({ ratio: 1 });
     await field("期号").fill("5");

@@ -84,18 +84,22 @@
   font-weight: 550;
   padding: 0 0 20px;
 }
-@media (min-width: 1200px) {
-  #content.edit-layout:has(.credit-fields.multi) {
-    grid-template-columns: 380px minmax(0, 1fr);
-  }
-}
-.credit-fields.multi {
+.fields .wide,
+.credit-fields {
   grid-column: 1/-1;
 }
+.edit-category,
 .credit-fields {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 102px;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
+  min-width: 0;
+}
+.edit-category {
+  align-self: end;
+  gap: 7px;
+  color: #c8c9d1;
+  font-size: 13px;
 }
 .fields :deep(.field) {
   min-width: 0;
@@ -341,9 +345,6 @@
   }
   .fields {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .credit-fields {
-    grid-row: 2;
   }
   .fields .disband {
     min-height: 32px;

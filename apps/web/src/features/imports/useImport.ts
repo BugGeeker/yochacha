@@ -130,6 +130,20 @@ export function useImport(creator = "", collection = "", studio = "") {
     confirmed.value = false;
   }
   const folders = computed(() => plan.value.folders);
+  // Only folders actually receiving a PDF can set an album category.
+  const pdfFolders = computed(
+    () =>
+      new Set(
+        works.value.flatMap(({ mode }) =>
+          mode.startsWith("folder:") ? [mode.slice("folder:".length)] : [],
+        ),
+      ),
+  );
+  watch(pdfFolders, (ids) => {
+    for (const folder of folders.value) {
+      if (!ids.has(folder.id)) delete folder.group.category;
+    }
+  });
   function removePdf(v: Volume) {
     if (busy.value || request.value) return;
     const w = works.value.find((w) => w.items.includes(v));
@@ -535,6 +549,7 @@ export function useImport(creator = "", collection = "", studio = "") {
   return {
     fnos,
     works,
+    pdfFolders,
     removePdf,
     reviewing,
     confirmed,

@@ -19,6 +19,7 @@ test("创作者下拉支持触屏、搜索、键盘、新名称和清空", async
     page.getByRole("button", { name, exact: true }).first();
   const field = (name) => page.getByLabel(name, { exact: true });
   const input = field("创作者（可选）");
+  const tags = page.locator(".credit-tag .truncate");
   const menu = page.getByRole("listbox");
   const option = (name) => page.getByRole("option", { name, exact: true });
   const errors = [];
@@ -39,11 +40,12 @@ test("创作者下拉支持触屏、搜索、键盘、新名称和清空", async
     await field("密码").fill(login.password);
     await button("登录").click();
     await page.getByRole("button", { name: /作品集资料/ }).tap();
-    await expect(input).toHaveValue("夏木");
+    await expect(tags).toHaveText(["夏木"]);
+    await expect(field("藏品类别")).toHaveCount(0);
     await button("选择创作者").tap();
     await expect(menu).toBeVisible();
     await expect(menu).toHaveCSS("background-color", "rgb(32, 33, 37)");
-    await expect(option("夏木")).toHaveAttribute("aria-selected", "true");
+    await expect(option("夏木")).toHaveCount(0);
     await expect(option("初夏")).toBeVisible();
     await expect
       .poll(async () => {
@@ -58,27 +60,38 @@ test("创作者下拉支持触屏、搜索、键盘、新名称和清空", async
         animations: "disabled",
       });
     await option("青禾").tap();
-    await expect(input).toHaveValue("青禾");
+    await expect(tags).toHaveText(["夏木", "青禾"]);
+    await button("移除署名 夏木").tap();
     await expect(menu).toHaveCount(0);
     await input.fill("夏");
     await expect(option("夏木")).toBeVisible();
     await expect(option("初夏")).toBeVisible();
     await expect(option("青禾")).toHaveCount(0);
+    await input.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+    await expect(tags).toHaveText(["青禾"]);
     await input.press("Enter");
-    await expect(input).toHaveValue("夏木");
-    await input.click();
-    await option("不指定创作者").click();
+    await expect(tags).toHaveText(["青禾", "夏"]);
+    await button("移除署名 夏").click();
+    await input.fill("夏");
+    await option("夏木").click();
+    await expect(tags).toHaveText(["青禾", "夏木"]);
+    await button("移除署名 青禾").click();
+    await button("移除署名 夏木").click();
     await expect(input).toHaveValue("");
     await input.fill("laKe");
     await expect(option("Lake")).toBeVisible();
     await expect(option("新建「laKe」")).toHaveCount(0);
     await input.press("Enter");
-    await expect(input).toHaveValue("Lake");
+    await expect(tags).toHaveText(["Lake"]);
+    await input.fill("LAKE");
+    await input.press("Enter");
+    await expect(tags).toHaveText(["Lake"]);
+    await button("移除署名 Lake").click();
     await input.fill("林间");
     await expect(option("新建「林间」")).toBeVisible();
     await input.press("Enter");
     await expect(menu).toHaveCount(0);
-    await expect(input).toHaveValue("林间");
+    await expect(tags).toHaveText(["林间"]);
     expect((await a("creators")).items.some((c) => c.name === "林间")).toBe(
       false,
     );
@@ -89,7 +102,7 @@ test("创作者下拉支持触屏、搜索、键盘、新名称和清空", async
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(s.base + "/collections/" + id + "/edit");
-    await expect(input).toHaveValue("林间");
+    await expect(tags).toHaveText(["林间"]);
     await input.click();
     await expect(menu).toBeVisible();
     await expect
@@ -123,11 +136,12 @@ test("创作者下拉支持触屏、搜索、键盘、新名称和清空", async
       expect(author).toEqual(issue);
     }
     await button("新建作品集").click();
+    await expect(field("藏品类别")).toHaveCount(0);
     await expect
       .poll(async () => {
         const heights = await page
           .getByRole("dialog")
-          .locator('input[role="combobox"], input[type="number"]')
+          .locator('.creator-anchor, input[type="number"]')
           .evaluateAll((els) => els.map((el) => el.offsetHeight));
         return heights;
       })
@@ -139,7 +153,7 @@ test("创作者下拉支持触屏、搜索、键盘、新名称和清空", async
     await expect(page.getByRole("dialog")).toBeVisible();
     await input.fill("青");
     await option("青禾").click();
-    await expect(input).toHaveValue("青禾");
+    await expect(tags).toHaveText(["青禾"]);
     await field("名称").fill("清泉");
     const labels = field("标签");
     await labels.fill("长".repeat(43));
@@ -168,7 +182,7 @@ test("创作者下拉支持触屏、搜索、键盘、新名称和清空", async
     await field("分组方式").selectOption("new");
     await field("创作者").click();
     await option("夏木").click();
-    await expect(field("创作者")).toHaveValue("夏木");
+    await expect(tags).toHaveText(["夏木"]);
     expect(errors).toEqual([]);
   } finally {
     await s.close();

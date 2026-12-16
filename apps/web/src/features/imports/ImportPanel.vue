@@ -28,6 +28,7 @@ const files = ref<HTMLInputElement>(),
 const {
   fnos,
   works,
+  pdfFolders,
   removePdf,
   reviewing,
   confirmed,
@@ -179,6 +180,7 @@ defineExpose({ accept });
             {{ $t("宽度需为 1 至 16384 的整数") }}
           </p>
           <FolderPreview
+            :pdf-folders="pdfFolders"
             v-if="folders.length"
             :menu-boundary="content"
             :folders="folders"

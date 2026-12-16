@@ -83,6 +83,7 @@ const {
   remove,
   dissolve,
 } = useCollectionEditor(id);
+const hasPdf = computed(() => items.value.some((item) => item.kind === "pdf"));
 const sortOptions = computed(
   () =>
     [
@@ -368,28 +369,20 @@ watch(panel, async (next) => {
           <fieldset class="fields" :disabled="locked">
             <legend>{{ $t("作品集资料") }}</legend>
             <TextField
+              :class="{ wide: !hasPdf }"
               :label="$t('名称')"
               v-model="draft.title"
               required
               autocomplete="off"
             />
-            <CategoryField v-model="draft.category" />
-            <div
-              class="credit-fields"
-              :class="{ multi: draft.creators.length > 1 }"
-            >
+            <div v-if="hasPdf" class="edit-category">
+              <span>{{ $t("藏品类别") }}</span>
+              <CategoryField v-model="draft.category" />
+            </div>
+            <div class="credit-fields">
               <CreditsField
                 v-model="draft.creators"
                 :options="creators"
-                :disabled="locked"
-              />
-              <StudioDetails
-                v-if="draft.creators.length > 1"
-                inline
-                v-model="draft.studio"
-                :collection="id"
-                :issue="draft.issue"
-                :studios="studios"
                 :disabled="locked"
               />
               <TextField
@@ -403,7 +396,6 @@ watch(panel, async (next) => {
               />
             </div>
             <StudioDetails
-              v-if="draft.creators.length < 2"
               v-model="draft.studio"
               :collection="id"
               :issue="draft.issue"
