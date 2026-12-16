@@ -114,7 +114,7 @@ async fn copy(app: &App, p: &Permit) -> Result<bool> {
         }
         if success {
             p.check_roots(used.iter().map(String::as_str)).await?;
-            let _ = commit::finish(app, Access::Remote(p), &batch)
+            let _ = commit::finish(app, Access::Remote(p), &batch, None)
                 .await
                 .map_err(|e| {
                     if e == crate::http::error::missing() {

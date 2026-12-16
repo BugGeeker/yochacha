@@ -9,7 +9,9 @@ use futures_util::StreamExt;
 use sqlx::Row;
 
 pub(super) fn detect(b: &[u8]) -> Option<(&'static str, &'static str)> {
-    if b.starts_with(b"\xff\xd8\xff") {
+    if b.starts_with(b"%PDF-") {
+        Some(("pdf", "application/pdf"))
+    } else if b.starts_with(b"\xff\xd8\xff") {
         Some(("image", "image/jpeg"))
     } else if b.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some(("image", "image/png"))
@@ -94,7 +96,9 @@ async fn write_source(
     let mut head = Vec::new();
     let mut count = 0_u64;
     let kind: &str = asset.get("kind");
-    let limit = if kind == "image" {
+    let limit = if kind == "pdf" {
+        512u64 << 20
+    } else if kind == "image" {
         128_u64 << 20
     } else {
         64_u64 << 30

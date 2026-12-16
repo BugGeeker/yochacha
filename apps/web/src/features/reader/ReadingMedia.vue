@@ -193,7 +193,7 @@ watch(video, (v) => {
 watch(
   [attempt, () => props.card.thumbnail, () => listImageId(props.card, false)],
   async (_, __, cleanup) => {
-    if (readingId.value) {
+    if (props.card.kind === "pdf" || readingId.value) {
       main.value = undefined;
       error.value = "";
       return;
@@ -258,8 +258,12 @@ watch(
 onBeforeUnmount(releaseVideo);
 </script>
 <template>
+  <button v-if="card.kind === 'pdf'" class="pdf-entry" @click="emit('open')">
+    <ReadingImage v-if="poster" :src="poster" tone="off" alt="" />
+    <span>{{ card.title }} · PDF · {{ card.pdfPages }} {{ $t("页") }}</span>
+  </button>
   <div
-    v-if="card.kind === 'video'"
+    v-else-if="card.kind === 'video'"
     class="video-stage"
     :class="{ revealed: !showPoster && !error, away: paused }"
   >
@@ -353,6 +357,31 @@ onBeforeUnmount(releaseVideo);
 </template>
 
 <style scoped>
+.pdf-entry {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: #151419;
+  cursor: zoom-in;
+}
+.pdf-entry :deep(img) {
+  object-fit: contain;
+  width: 100%;
+  height: 100%;
+}
+.pdf-entry span {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 12px;
+  background: #191821ed;
+  padding: 10px 16px;
+  color: white;
+  max-width: 94%;
+  width: max-content;
+}
+
 .unsupported {
   position: absolute;
   inset: 0;

@@ -23,6 +23,12 @@ export async function playback(c: Card, signal: AbortSignal): Promise<Variant> {
     signal,
   );
 }
+export const originalUrl = (card: Card, version: string) =>
+  variantUrl({
+    id: card.id,
+    version,
+    query: { grant: card.grant ?? undefined },
+  });
 export function downloadMedia(card: Card, main: Variant) {
   const ext =
     (
@@ -36,7 +42,10 @@ export function downloadMedia(card: Card, main: Variant) {
     "bin";
   const name = card.title
     .replace(/[\\/]/g, "-")
-    .replace(/\.(?:jpe?g|webp|png|avif|gif|mov|mp4|m4v|mkv|webm)$/i, "")
+    .replace(/\.(?:jpe?g|webp|png|avif|gif|mov|mp4|m4v|mkv|webm|pdf)$/i, "")
     .slice(0, 120);
-  return downloadFile(mediaUrl(card, main.id), (name || "media") + "." + ext);
+  return downloadFile(
+    card.kind === "pdf" ? originalUrl(card, main.id) : mediaUrl(card, main.id),
+    (name || "media") + "." + ext,
+  );
 }

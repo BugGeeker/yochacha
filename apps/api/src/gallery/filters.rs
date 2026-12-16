@@ -15,6 +15,10 @@ pub(crate) struct Search {
     include: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     issue: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    category: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    format: Option<String>,
 }
 
 #[utoipa::path(

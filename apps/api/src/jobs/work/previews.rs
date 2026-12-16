@@ -39,7 +39,9 @@ pub(in crate::jobs) async fn repair(
         },
     };
     let result = async {
-        let thumb = if mime.starts_with("video/") {
+        let thumb = if mime == "application/pdf" {
+            task.pdf_thumb().await?
+        } else if mime.starts_with("video/") {
             let input = task
                 .input(
                     &task.orig,

@@ -6,6 +6,7 @@ export function identify(bytes: Uint8Array) {
   const head = String.fromCharCode(...bytes.subarray(0, 256));
   if (head.startsWith("\xff\xd8\xff")) return "JPEG";
   if (head.startsWith("\x89PNG\r\n\x1a\n")) return "PNG";
+  if (head.startsWith("%PDF-")) return "PDF";
   if (head.startsWith("GIF8")) return "GIF";
   if (head.startsWith("RIFF") && head.slice(8, 12) === "WEBP") return "WebP";
   if (head.startsWith("\x1a\x45\xdf\xa3"))
@@ -58,9 +59,12 @@ async function inspect(source: Source): Promise<Entry | undefined> {
     new Uint8Array(await source.file.slice(0, 4096).arrayBuffer()),
   );
   if (!format) return;
-  const kind = ["MKV", "MOV", "MP4", "WebM"].includes(format)
-    ? "video"
-    : "image";
+  const kind =
+    format === "PDF"
+      ? "pdf"
+      : ["MKV", "MOV", "MP4", "WebM"].includes(format)
+        ? "video"
+        : "image";
   return { ...source, format, kind };
 }
 export async function inspectFiles(sources: Source[], signal: AbortSignal) {

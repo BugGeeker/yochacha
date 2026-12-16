@@ -1,4 +1,5 @@
 // 仅在两个新建的随机 Compose 项目中执行。备份在内存中传递。
+import { pdf } from "../support/pdf.mjs";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -67,6 +68,13 @@ try {
   const v = await a("assets/" + vid + "/playback");
   assert(jobs.every((j) => !j.notice));
   assert.equal((await a("assets/" + img + "/playback")).mime, "image/avif");
+  const sourcePdf = pdf(6, 1200000);
+  const book = await importFile(a, sourcePdf, "Inside.pdf", "", "pdf");
+  const bookPath = "assets/" + book + "/reading-position";
+  const before = await a(bookPath);
+  await a(bookPath, { ...before, page: 4 }, "PUT");
+  const shelf = await a("categories", { name: "Art", presentation: "book" });
+  await a("assets/" + book, { title: "Inside", category: shelf.id }, "PATCH");
   const src = execFileSync(
     "ffmpeg",
     [
@@ -149,6 +157,16 @@ try {
   await a("vault/recover", { ...owner, recovery });
   await a("sessions", owner);
   assert((await a(file)).equals(src));
+  assert.equal((await a(bookPath)).page, 4);
+  assert(
+    (await a("assets/" + book + "/variants/" + before.version)).equals(
+      sourcePdf,
+    ),
+  );
+  assert.equal(
+    (await a("gallery?view=assets&category=" + shelf.id)).items[0].id,
+    book,
+  );
   {
     const recovered = await a("assets/" + vid + "/variants/" + v.id);
     assert.equal(recovered.length, v.size);

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { provideCategories } from "../shared/categories";
 import CollectionDownload from "../features/collections/CollectionDownload.vue";
 import { usePendingCovers } from "../composables/usePendingCovers";
 import { readDrop } from "../features/imports/sources";
@@ -65,6 +66,7 @@ const emit = defineEmits<{
   changed: [];
   refresh: [];
 }>();
+const presentation = provideCategories();
 const { width, desktop, selectWidth } = useReadingWidth(props.user.id);
 const reader = ref<InstanceType<typeof Reader>>();
 const {
@@ -81,6 +83,8 @@ const {
   byStudio,
   chooseStudio,
   issue,
+  category,
+  format,
   directory,
   visitCreator,
   matches,
@@ -109,7 +113,7 @@ const {
   refresh,
   navigate,
   close,
-} = useGallery(props.user.id, preloadAlbum);
+} = useGallery(props.user.id, presentation, preloadAlbum);
 watch(width, preserveReadingPosition);
 function preloadAlbum(cards: Card[], anchor?: string) {
   const pool = pictures.value;
@@ -519,7 +523,12 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
         </div>
         <Filters
           v-if="
-            (filters || selected.length || include || issue) &&
+            (filters ||
+              selected.length ||
+              include ||
+              category ||
+              format ||
+              issue) &&
             !cid &&
             !directory &&
             mode !== 'shared'
@@ -529,10 +538,37 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
           v-model:selected="selected"
           v-model:include="include"
           v-model:issue="issue"
+          v-model:category="category"
+          v-model:format="format"
           :studios="studios"
           :studio-key="studioKey"
           @studio="chooseStudio"
         />
+        <div
+          v-if="
+            !cid &&
+            !directory &&
+            mode !== 'shared' &&
+            presentation(category) === 'comic'
+          "
+          class="inline"
+        >
+          <Button
+            v-for="link in [
+              { path: '/', label: '按作品' },
+              { path: '/media', label: '按分卷' },
+            ]"
+            :key="link.path"
+            :variant="route.path === link.path ? 'primary' : 'ghost'"
+            @click="
+              router.push({
+                path: link.path,
+                query: { filter: route.query.filter, view: 'grid' },
+              })
+            "
+            >{{ $t(link.label) }}</Button
+          >
+        </div>
         <div v-if="error" class="row">
           <p role="alert" class="error">{{ $t(error) }}</p>
           <Button @click="refresh">{{ $t("重试") }}</Button>
@@ -560,6 +596,7 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
           @load="load('next')"
         />
         <Wall
+          :presentation="presentation(album?.category ?? category) ?? undefined"
           v-else-if="displayed.length"
           :items="displayed"
           :more="!loading && viewing == null && !!cursor"
@@ -585,13 +622,16 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
             ><h2>{{ $t("暂无共享作品集") }}</h2>
             <p>{{ $t("其他成员与你共享的作品集将显示在这里。") }}</p></template
           >
-          <template v-else-if="query || selected.length || issue"
+          <template
+            v-else-if="query || selected.length || category || format || issue"
             ><h2>{{ $t("没有符合条件的作品") }}</h2>
             <Button
               @click="
                 query = '';
                 selected = [];
                 issue = '';
+                category = '';
+                format = '';
               "
               >{{ $t("清除筛选") }}</Button
             ></template
@@ -682,6 +722,7 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
       @saved="done"
     />
     <Viewer
+      :user="props.user.id"
       v-if="viewing != null"
       :items="displayed"
       :index="viewing"

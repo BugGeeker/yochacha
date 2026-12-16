@@ -11,6 +11,7 @@ pub(crate) fn routes() -> OpenApiRouter<App> {
         .routes(routes!(batch::begin, batch::incomplete))
         .routes(routes!(upload::upload))
         .routes(routes!(commit::commit))
+        .routes(routes!(commit::review))
         .routes(routes!(batch::abort))
 }
 

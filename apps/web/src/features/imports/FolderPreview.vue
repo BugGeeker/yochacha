@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CategoryField from "../../shared/CategoryField.vue";
 import { computed, ref, nextTick, watch } from "vue";
 import { Button, CreatorField, ChevronRight, X } from "@yochacha/ui";
 import type { Creator, Summary, Studio } from "@yochacha/api-client";
@@ -194,6 +195,7 @@ async function move(step: number) {
             :placeholder="$t('作品集名称')"
           />
         </div>
+        <CategoryField v-if="group.mode === 'new'" v-model="group.category" />
         <div class="inline" v-if="showStudios && group.mode === 'new'">
           <CreatorField
             compact

@@ -17,6 +17,7 @@ import { collectionWindow, type Direction } from "./collectionWindow";
 import { loadThrough } from "./pagination";
 export function useGallery(
   user: string,
+  presentation: (id?: string | null) => string | null | undefined,
   preload: (cards: Card[], anchor?: string) => void,
 ) {
   const {
@@ -36,6 +37,8 @@ export function useGallery(
   const error = ref("");
   const {
     query,
+    category,
+    format,
     issue,
     selected,
     include,
@@ -258,6 +261,8 @@ export function useGallery(
         if (!directory.value) {
           const params = {
             view: mode.value,
+            category: category.value || undefined,
+            format: format.value || undefined,
             creatorId: pid.value,
             studioId,
             unassignedStudio: studioKey.value === "none" || undefined,
@@ -371,10 +376,19 @@ export function useGallery(
     const c = displayed.value[i];
     if (!c) return;
     if (c.kind === "collection")
-      void router.push((c.grant ? "/shared/" : "/collections/") + c.id);
+      void router.push({
+        path: (c.grant ? "/shared/" : "/collections/") + c.id,
+        query: {
+          view: ["comic", "periodical", "book"].includes(
+            presentation(c.category) ?? "",
+          )
+            ? "grid"
+            : undefined,
+        },
+      });
     else
       void router.push({
-        query: { ...route.query, media: c.id },
+        query: { ...route.query, pdfPage: undefined, media: c.id },
         state: { overlay: true, reading: history.state?.reading ?? null },
       });
   }
@@ -383,7 +397,10 @@ export function useGallery(
     if (!delta) return;
     while (displayed.value[index]?.kind === "collection") index += delta;
     const c = displayed.value[index];
-    if (c) void router.replace({ query: { ...route.query, media: c.id } });
+    if (c)
+      void router.replace({
+        query: { ...route.query, pdfPage: undefined, media: c.id },
+      });
   }
   // 通过链接直接进入分页末尾时，也要提前准备下一页。
   watch([viewing, loading], ([index, pending]) => {
@@ -443,6 +460,8 @@ export function useGallery(
     chooseStudio,
     issue,
     query,
+    category,
+    format,
     selected,
     include,
     album,

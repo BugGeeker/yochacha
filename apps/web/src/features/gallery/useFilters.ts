@@ -5,6 +5,8 @@ import { message } from "../../shared/format";
 export function useFilters(error: Ref<string>) {
   const route = useRoute(),
     router = useRouter();
+  const category = ref(""),
+    format = ref("");
   const query = ref(""),
     issue = ref(""),
     selected = ref<string[]>([]),
@@ -23,6 +25,8 @@ export function useFilters(error: Ref<string>) {
         : null;
     if (!isCurrent() || revision !== searchSeq) return;
     changing = true;
+    category.value = state?.category ?? "";
+    format.value = state?.format ?? "";
     query.value = state?.query ?? "";
     issue.value = state?.issue ? String(state.issue) : "";
     selected.value = state?.selected ?? [];
@@ -39,12 +43,19 @@ export function useFilters(error: Ref<string>) {
         if (dirty) {
           const state = {
             query: query.value,
+            category: category.value || undefined,
+            format: format.value || undefined,
             issue: issue.value ? Number(issue.value) : undefined,
             selected: selected.value,
             include: include.value,
           };
           filter =
-            state.query || state.issue || state.selected.length || state.include
+            state.category ||
+            state.format ||
+            state.query ||
+            state.issue ||
+            state.selected.length ||
+            state.include
               ? (await saveFilter({ body: state })).id
               : undefined;
           if (revision !== searchSeq) return;
@@ -63,7 +74,7 @@ export function useFilters(error: Ref<string>) {
     }, delay);
   }
   watch(
-    [query, selected, include, issue],
+    [query, category, format, selected, include, issue],
     () => {
       if (changing) return;
       dirty = true;
@@ -84,6 +95,8 @@ export function useFilters(error: Ref<string>) {
   }
   return {
     query,
+    category,
+    format,
     issue,
     selected,
     include,

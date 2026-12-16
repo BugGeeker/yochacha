@@ -3,6 +3,7 @@ import type { Entry } from "./sources";
 
 export type Destination = {
   mode: string;
+  category?: string;
   creator: string;
   others?: string[];
   title: string;
@@ -167,5 +168,6 @@ export function groupKey(g: Destination) {
     groupCredits(g).map(directoryKey),
     g.title.trim(),
     Number(g.issue),
+    g.category ?? "",
   ]);
 }

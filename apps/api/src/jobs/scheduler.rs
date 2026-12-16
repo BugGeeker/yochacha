@@ -34,7 +34,7 @@ impl Pool {
         // leave the last slot free long enough for the oldest video to start.
         let row = sqlx::query_as::<_, (String, bool)>(
             "SELECT j.asset,a.kind='video' FROM jobs j
-        CROSS JOIN assets a ON a.id=j.asset WHERE j.state='pending' AND (? OR a.kind='image')
+        CROSS JOIN assets a ON a.id=j.asset WHERE j.state='pending' AND (? OR a.kind IN ('image','pdf'))
         ORDER BY j.updated,j.rowid LIMIT 1",
         )
         .bind(video || videos == 0)

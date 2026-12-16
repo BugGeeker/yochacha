@@ -19,6 +19,8 @@ use utoipa::ToSchema;
 
 #[derive(Deserialize, ToSchema)]
 struct FnosDestination {
+    index: Option<usize>,
+    catalog: Option<batch::CatalogInput>,
     folder: String,
     group: String,
     creators: Option<Vec<crate::collections::credits::CreditInput>>,
@@ -95,7 +97,17 @@ pub(super) async fn start(
         return Ok(Json(Id { id }));
     }
     let scan = browse::get(&app, &u, epoch, &req.scan)?;
-    let dest: HashMap<_, _> = req.destinations.iter().map(|d| (&d.folder, d)).collect();
+    let individual: HashMap<_, _> = req
+        .destinations
+        .iter()
+        .filter_map(|d| Some((d.index?, d)))
+        .collect();
+    let dest: HashMap<_, _> = req
+        .destinations
+        .iter()
+        .filter(|d| d.index.is_none())
+        .map(|d| (&d.folder, d))
+        .collect();
     let task = id();
     let mut tx = app.transaction().await?;
     sqlx::query("INSERT INTO fnos_tasks(id,owner,request,created,expires,total,state) VALUES(?,?,?,?,0,?,'running')").bind(&task).bind(&u.id).bind(&req.request).bind(now()).bind(req.order.len() as i64).execute(&mut *tx).await?;
@@ -108,7 +120,10 @@ pub(super) async fn start(
             if !seen.insert(n) || !roots.contains_key(&f.source.root) {
                 return Err(bad("请求参数无效"));
             }
-            let d = dest.get(&f.folder).ok_or_else(missing)?;
+            let d = individual
+                .get(&n)
+                .or_else(|| dest.get(&f.folder))
+                .ok_or_else(missing)?;
             items.push(Item {
                 name: f.name.clone(),
                 kind: f.kind.clone(),
@@ -118,6 +133,7 @@ pub(super) async fn start(
                 studio_id: d.studio_id.clone(),
                 studio: d.studio.clone(),
                 issue: d.issue,
+                catalog: d.catalog.clone(),
             });
         }
         let batch = batch::prepare(

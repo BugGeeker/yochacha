@@ -12,6 +12,7 @@ import { videoDuration } from "../media/videoCaption";
 import { coverPosition } from "../media/coverPosition";
 const props = defineProps<{
   items: Card[];
+  presentation?: string;
   more: boolean;
   previous: boolean;
   collection: boolean;
@@ -50,7 +51,12 @@ onUnmounted(() => {
 });
 const layout = computed(() => {
   const gap = width.value < 600 ? 12 : 20,
-    cols = Math.max(2, Math.floor((width.value + gap) / 238)),
+    cols = Math.max(
+      2,
+      Math.floor(
+        (width.value + gap) / (props.presentation === "book" ? 350 : 238),
+      ),
+    ),
     w = (width.value - (cols - 1) * gap) / cols;
   const levels = Array<number>(cols).fill(0);
   const cards = props.items.map((c, i) => {
@@ -160,9 +166,11 @@ watch(
           :direct="directThumbnail(c)"
           :group="group.value"
           :style="
-            c.kind === 'collection'
-              ? { objectPosition: coverPosition(c, aspect) }
-              : undefined
+            c.pdfPages || presentation === 'book'
+              ? { objectFit: 'contain' }
+              : c.kind === 'collection'
+                ? { objectPosition: coverPosition(c, aspect) }
+                : undefined
           "
           loading="lazy"
           decoding="async"
@@ -177,6 +185,13 @@ watch(
         <span v-if="c.kind === 'collection'" class="badge"
           ><Images />{{ c.count }}</span
         >
+        <span v-else-if="c.kind === 'pdf'" class="badge"
+          ><template v-if="presentation === 'periodical' && c.publicationYear"
+            >{{ c.publicationYear }} ·
+            {{ c.edition ? issueLabel(c.edition) : "PDF" }} · </template
+          ><template v-else>PDF · </template>{{ c.pdfPages }}
+          {{ $t("页") }}</span
+        >
         <span v-else-if="c.kind === 'video'" class="badge"
           ><Play />{{ videoDuration(c.duration) || $t("视频") }}</span
         >
@@ -186,10 +201,11 @@ watch(
           v-if="c.kind === 'collection'"
           class="truncate"
           :to="(c.grant ? '/shared/' : '/collections/') + c.id"
+          @click.exact.prevent="emit('select', i)"
           >{{ c.title }}</RouterLink
         >
         <span v-else class="truncate" dir="auto" :title="c.filename ?? c.title">
-          {{ c.filename ?? c.title }}
+          {{ c.kind === "pdf" ? c.title : (c.filename ?? c.title) }}
         </span>
         <button
           v-if="broken.get(c.id) === listImageId(c) && !!listImageId(c)"

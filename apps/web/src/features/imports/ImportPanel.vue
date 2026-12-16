@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import PdfDraft from "./PdfDraft.vue";
+import { ref } from "vue";
 import FnosFilePicker from "../../shared/fnos/FnosFilePicker.vue";
 import {
   HardDrive,
@@ -25,6 +26,12 @@ const files = ref<HTMLInputElement>(),
   directory = ref<HTMLInputElement>();
 const {
   fnos,
+  works,
+  removePdf,
+  reviewing,
+  confirmed,
+  shared,
+  keepPrivate,
   scan,
   scanning,
   selectFnos,
@@ -61,12 +68,6 @@ const {
   skipped,
   unreadable,
 } = useImport(props.creator, props.collection, props.studio);
-const shared = computed(() => {
-  const targets = new Set(folders.value.map(({ group }) => group.mode));
-  return albums.value.filter(
-    (a) => a.recipients && targets.has("existing:" + a.id),
-  );
-});
 function close() {
   if (!busy.value && !request.value) emit("close");
 }
@@ -101,7 +102,9 @@ defineExpose({ accept });
         v-else-if="!request"
       >
         <CloudUpload v-if="!entries.length" />
-        <h3 v-if="!entries.length">{{ $t("将图片、视频或文件夹拖到这里") }}</h3>
+        <h3 v-if="!entries.length">
+          {{ $t("将图片、视频、PDF 或文件夹拖到这里") }}
+        </h3>
         <div class="inline" :class="{ sources: fnos && !entries.length }">
           <Button @click="files?.click()" :disabled="busy"
             ><FileImage v-if="fnos && !entries.length" aria-hidden="true" />{{
@@ -133,7 +136,7 @@ defineExpose({ accept });
           type="file"
           multiple
           hidden
-          accept="image/*,video/*,.mkv"
+          accept="image/*,video/*,.mkv,.pdf,application/pdf"
           @change="choose"
         />
         <input
@@ -154,8 +157,15 @@ defineExpose({ accept });
         $t("已跳过 {count} 个不支持的文件。", { count: skipped })
       }}</small>
       <template v-if="entries.length && !request">
+        <PdfDraft
+          v-if="works.length"
+          v-model="works"
+          :albums="albums"
+          :folders="folders"
+          @remove="removePdf"
+        />
         <ProcessingOptions
-          v-if="ready"
+          v-if="ready && (images || videos)"
           v-model:image="image"
           v-model:video="video"
           :images="images"
@@ -167,6 +177,7 @@ defineExpose({ accept });
           {{ $t("宽度需为 1 至 16384 的整数") }}
         </p>
         <FolderPreview
+          v-if="folders.length"
           :folders="folders"
           :albums="albums"
           :creators="creators"
@@ -183,7 +194,7 @@ defineExpose({ accept });
         :value="(100 * done) / entries.length"
         :label="done + ' / ' + entries.length + '　' + current"
       />
-      <small v-if="entries.length && !request && !scan">{{
+      <small v-if="(images || videos) && !request && !scan">{{
         $t(
           "提交后记住设置。仅保留处理后的文件，无法安全转换时保留原文件并提示。请自行备份原件。",
         )
@@ -203,6 +214,20 @@ defineExpose({ accept });
             $t("多个作品集已共享，接收者也可下载自动保留的原文件。")
           }}</template>
         </p>
+        <div
+          v-if="shared.length && (!request || (reviewing && ready))"
+          class="inline"
+        >
+          <label
+            ><input type="checkbox" v-model="confirmed" :disabled="busy" />
+            {{ $t("确认加入已共享作品集") }} ·
+            {{
+              shared.map((a) => a.title + " (" + a.recipients + ")").join("、")
+            }}</label
+          ><Button :disabled="busy" @click="keepPrivate">{{
+            $t("仅自己可见")
+          }}</Button>
+        </div>
         <small v-if="entries.length && ready" class="summary">
           <span v-if="images">{{
             processingSummary({ image: processing.image })
@@ -220,7 +245,13 @@ defineExpose({ accept });
           >
           <Button
             variant="primary"
-            :disabled="busy || !entries.length || !ready || invalidWidth"
+            :disabled="
+              busy ||
+              !entries.length ||
+              !ready ||
+              invalidWidth ||
+              (!!shared.length && !confirmed)
+            "
             @click="send(() => emit('success'))"
             >{{
               busy

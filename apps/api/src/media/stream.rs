@@ -59,12 +59,12 @@ impl Drop for Lease {
     responses(
         (
             status = 200,
-            content((Vec<u8> = "image/*"), (Vec<u8> = "video/*")),
+            content((Vec<u8> = "image/*"), (Vec<u8> = "video/*"), (Vec<u8> = "application/pdf")),
             headers(("Accept-Ranges" = String), ("Content-Length" = u64))
         ),
         (
             status = 206,
-            content((Vec<u8> = "image/*"), (Vec<u8> = "video/*")),
+            content((Vec<u8> = "image/*"), (Vec<u8> = "video/*"), (Vec<u8> = "application/pdf")),
             headers(("Content-Range" = String), ("Accept-Ranges" = String), ("Content-Length" = u64))
         ),
         (status = 416, description = "范围无效", headers(("Content-Range" = String)))

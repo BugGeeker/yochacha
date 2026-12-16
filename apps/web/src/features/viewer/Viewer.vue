@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { ref, computed, watch, onBeforeUnmount, onMounted } from "vue";
+import {
+  defineAsyncComponent,
+  ref,
+  computed,
+  watch,
+  onBeforeUnmount,
+  onMounted,
+} from "vue";
 
 import { useMediaVariants } from "../media/useMediaVariants";
 import { useReadingImage } from "../media/useReadingImage";
@@ -11,6 +18,7 @@ import { useViewerSwipe } from "./useViewerSwipe";
 import { skinTone } from "../../skinTone";
 import { vToneVideo } from "../media/toneVideo";
 import ReadingImage from "../media/ReadingImage.vue";
+const PdfReader = defineAsyncComponent(() => import("./PdfReader.vue"));
 const downloadError = ref(false);
 function preview(item: Card, position: number) {
   if (
@@ -23,6 +31,7 @@ function preview(item: Card, position: number) {
   return item.thumbnail;
 }
 const props = defineProps<{
+  user: string;
   items: Card[];
   index: number;
   start?: number;
@@ -143,7 +152,7 @@ function play() {
   void video.value?.play().catch(() => {});
 }
 watch(
-  [() => card.value?.id, revision],
+  [() => card.value?.id, () => card.value?.grant, revision],
   async (_, __, cleanup) => {
     reset();
     generation++;
@@ -187,123 +196,140 @@ onBeforeUnmount(() => {
     class="viewer"
     :aria-label="$t('作品预览')"
     @cancel.prevent="emit('close')"
-    @keydown.left="move(-1)"
-    @keydown.right="move(1)"
+    @keydown.left="card?.kind !== 'pdf' && move(-1)"
+    @keydown.right="card?.kind !== 'pdf' && move(1)"
   >
-    <header class="row">
-      <Button v-if="current" variant="ghost" @click="download">{{
-        $t(card?.kind === "video" ? "下载视频" : "下载图片")
-      }}</Button>
-      <Button v-if="error" variant="ghost" @click="revision++"
-        ><RefreshCw />{{ $t("重试") }}</Button
-      >
-      <span class="truncate">{{ card?.title }}</span><small
-        >{{ (props.start ?? 0) + index + 1 }} /
-        {{ total ?? items.length }}</small
-      >
-      <button
-        autofocus
-        class="icon"
-        :aria-label="$t('关闭预览')"
-        @click="emit('close')"
-      >
-        <X />
-      </button>
-    </header>
-    <div
-      class="viewer-viewport"
-      @touchstart.passive="start"
-      @touchmove="drag"
-      @touchend="end"
-      @touchcancel="cancel"
-    >
-      <div ref="track" class="viewer-track">
-        <div
-          v-for="{ item, position, posterId } in slides"
-          :key="item.id"
-          class="viewer-slide"
-          aria-hidden="true"
-          :style="{ transform: `translate3d(${position * 100}%, 0, 0)` }"
+    <PdfReader
+      v-if="card?.kind === 'pdf' && current"
+      :key="[user, card.grant, card.id, current.id].join('/')"
+      :user="user"
+      :card="card"
+      :version="current.id"
+      @close="emit('close')"
+      @download="download"
+    />
+    <template v-else>
+      <header class="row">
+        <Button v-if="current" variant="ghost" @click="download">{{
+          $t(card?.kind === "video" ? "下载视频" : "下载图片")
+        }}</Button>
+        <Button v-if="error" variant="ghost" @click="revision++"
+          ><RefreshCw />{{ $t("重试") }}</Button
         >
-          <ReadingImage
-            v-if="posterId"
-            :tone="position === 0 && !settled && !videoReady ? skinTone : 'off'"
-            :hidden="
-              position === 0 &&
-              (settled || (videoReady && !error && item.kind === 'video'))
-            "
-            class="viewer-preview"
-            :style="
-              item.kind === 'image' && item.width
-                ? { maxWidth: item.width + 'px' }
-                : undefined
-            "
-            alt=""
-            draggable="false"
-            :src="mediaUrl(item, posterId)"
-          />
-          <p v-else-if="position !== 0" class="muted">{{ $t("正在载入…") }}</p>
-        </div>
-        <!-- 邻页只显示海报。当前播放器独立于循环，始终对应单个视频元素。 -->
-        <div class="frame" :class="{ zoom }">
-          <p v-if="downloadError" class="viewer-error" role="alert">
-            {{ $t("下载失败，请刷新后重试") }}
-          </p>
-          <p v-if="error" class="viewer-error" role="alert">{{ $t(error) }}</p>
-          <video
-            v-else-if="src && card?.kind === 'video'"
-            :key="src"
-            ref="video"
-            v-tone-video="skinTone"
-            :class="{
-              'awaiting-video':
-                !videoReady && poster && !error && skinTone !== 'off',
-            }"
-            @pointerdown="videoReady = true"
-            @focus="videoReady = true"
-            @loadeddata="videoReady = true"
-            :poster="poster || undefined"
-            controls
-            playsinline
-            preload="auto"
-            :src="src"
-            @loadedmetadata="play"
-            @error="fallback"
-            @keydown.stop
-          />
-          <ReadingImage
-            v-else-if="src"
-            :key="src"
-            :src="src"
-            :tone="skinTone"
-            :original-format="current?.mime"
-            :direct="streamMain(current)"
-            :alt="card?.title"
-            draggable="false"
-            :class="{ pending: !loaded }"
-            @load="ready"
-            :retries="3"
-            @click="toggleZoom"
-            @error="fallback"
-          />
-          <p v-else-if="!card?.thumbnail">{{ $t("正在载入…") }}</p>
+        <span class="truncate">{{ card?.title }}</span><small
+          >{{ (props.start ?? 0) + index + 1 }} /
+          {{ total ?? items.length }}</small
+        >
+        <button
+          autofocus
+          class="icon"
+          :aria-label="$t('关闭预览')"
+          @click="emit('close')"
+        >
+          <X />
+        </button>
+      </header>
+      <div
+        class="viewer-viewport"
+        @touchstart.passive="start"
+        @touchmove="drag"
+        @touchend="end"
+        @touchcancel="cancel"
+      >
+        <div ref="track" class="viewer-track">
+          <div
+            v-for="{ item, position, posterId } in slides"
+            :key="item.id"
+            class="viewer-slide"
+            aria-hidden="true"
+            :style="{ transform: `translate3d(${position * 100}%, 0, 0)` }"
+          >
+            <ReadingImage
+              v-if="posterId"
+              :tone="
+                position === 0 && !settled && !videoReady ? skinTone : 'off'
+              "
+              :hidden="
+                position === 0 &&
+                (settled || (videoReady && !error && item.kind === 'video'))
+              "
+              class="viewer-preview"
+              :style="
+                item.kind === 'image' && item.width
+                  ? { maxWidth: item.width + 'px' }
+                  : undefined
+              "
+              alt=""
+              draggable="false"
+              :src="mediaUrl(item, posterId)"
+            />
+            <p v-else-if="position !== 0" class="muted">
+              {{ $t("正在载入…") }}
+            </p>
+          </div>
+          <!-- 邻页只显示海报。当前播放器独立于循环，始终对应单个视频元素。 -->
+          <div class="frame" :class="{ zoom }">
+            <p v-if="downloadError" class="viewer-error" role="alert">
+              {{ $t("下载失败，请刷新后重试") }}
+            </p>
+            <p v-if="error" class="viewer-error" role="alert">
+              {{ $t(error) }}
+            </p>
+            <video
+              v-else-if="src && card?.kind === 'video'"
+              :key="src"
+              ref="video"
+              v-tone-video="skinTone"
+              :class="{
+                'awaiting-video':
+                  !videoReady && poster && !error && skinTone !== 'off',
+              }"
+              @pointerdown="videoReady = true"
+              @focus="videoReady = true"
+              @loadeddata="videoReady = true"
+              :poster="poster || undefined"
+              controls
+              playsinline
+              preload="auto"
+              :src="src"
+              @loadedmetadata="play"
+              @error="fallback"
+              @keydown.stop
+            />
+            <ReadingImage
+              v-else-if="src && card?.kind === 'image'"
+              :key="src"
+              :src="src"
+              :tone="skinTone"
+              :original-format="current?.mime"
+              :direct="streamMain(current)"
+              :alt="card?.title"
+              draggable="false"
+              :class="{ pending: !loaded }"
+              @load="ready"
+              :retries="3"
+              @click="toggleZoom"
+              @error="fallback"
+            />
+            <p v-else-if="!card?.thumbnail">{{ $t("正在载入…") }}</p>
+          </div>
         </div>
       </div>
-    </div>
-    <button
-      class="prev icon"
-      :aria-label="$t('上一个')"
-      :disabled="!items[previous]"
-      @click="move(-1)"
-    >
-      <ChevronLeft /></button
-    ><button
-      class="next icon"
-      :aria-label="$t('下一个')"
-      :disabled="!items[next]"
-      @click="move(1)"
-    >
-      <ChevronRight />
-    </button>
+      <button
+        class="prev icon"
+        :aria-label="$t('上一个')"
+        :disabled="!items[previous]"
+        @click="move(-1)"
+      >
+        <ChevronLeft /></button
+      ><button
+        class="next icon"
+        :aria-label="$t('下一个')"
+        :disabled="!items[next]"
+        @click="move(1)"
+      >
+        <ChevronRight />
+      </button>
+    </template>
   </dialog>
 </template>

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import CategoryField from "../shared/CategoryField.vue";
+provideCategories();
+import { provideCategories } from "../shared/categories";
 import { issueLabel } from "../shared/format";
 import { translate } from "../locale";
 import CreditsField from "../features/creators/CreditsField.vue";
@@ -370,6 +373,7 @@ watch(panel, async (next) => {
               required
               autocomplete="off"
             />
+            <CategoryField v-model="draft.category" />
             <div
               class="credit-fields"
               :class="{ multi: draft.creators.length > 1 }"
@@ -563,6 +567,7 @@ watch(panel, async (next) => {
       <h2 style="pointer-events: none">{{ $t("松开以上传到本集") }}</h2>
     </div>
     <Viewer
+      :user="props.user.id"
       v-if="viewing >= 0"
       :items="items"
       :index="viewing"

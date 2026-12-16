@@ -1,9 +1,12 @@
+import { arrange, sourceKey, type Volume, type Work } from "./pdfDraft";
+import { message } from "../../shared/format";
 import { locale } from "../../locale";
 import { creditResolver, studioInput } from "../../shared/studio";
 import { groupFiles, groupCredits, toggleRecognition } from "./folders";
 import { inspectFiles, formatCounts } from "./formats";
 import {
   ApiError,
+  reviewImport,
   scanFnos,
   readFnosScan,
   cancelFnosScan,
@@ -71,7 +74,7 @@ export function useImport(creator = "", collection = "", studio = "") {
         }
         if (!files.length) {
           releaseScan();
-          throw Error("未找到可导入的图片或视频");
+          throw Error("未找到可导入的图片、视频或 PDF");
         }
         const order = new Intl.Collator(locale.value, { numeric: true });
         setEntries(
@@ -80,7 +83,12 @@ export function useImport(creator = "", collection = "", studio = "") {
               file: { name: file.name, size: file.size },
               folder: file.folder,
               format: file.format,
-              kind: file.kind === "image" ? "image" : "video",
+              kind:
+                file.kind === "pdf"
+                  ? "pdf"
+                  : file.kind === "image"
+                    ? "image"
+                    : "video",
               scanIndex,
             }))
             .sort(
@@ -97,11 +105,13 @@ export function useImport(creator = "", collection = "", studio = "") {
       }
     });
   }
+  const works = ref<Work[]>([]);
+  const confirmed = ref(false);
   const entries = shallowRef<Entry[]>([]);
   const plan = ref(groupFiles([], creator, collection));
   function setEntries(files: Entry[]) {
     plan.value = groupFiles(
-      files,
+      files.filter((e) => e.kind !== "pdf"),
       creator,
       collection,
       plan.value.folders,
@@ -109,13 +119,34 @@ export function useImport(creator = "", collection = "", studio = "") {
       batchStudio.value,
       recognize.value,
     );
+    works.value = arrange(
+      files,
+      plan.value.folders,
+      albums.value,
+      collection,
+      works.value,
+    );
     entries.value = files;
+    confirmed.value = false;
   }
   const folders = computed(() => plan.value.folders);
+  function removePdf(v: Volume) {
+    if (busy.value || request.value) return;
+    const w = works.value.find((w) => w.items.includes(v));
+    if (w) {
+      w.items = w.items.filter((item) => item !== v);
+      if (!w.items.length) works.value = works.value.filter((row) => row !== w);
+      else if (w.cover === v.id) w.cover = w.items[0]!.id;
+    }
+    setEntries(
+      entries.value.filter((e) => sourceKey(e) !== sourceKey(v.entry)),
+    );
+    if (!entries.value.length) releaseScan();
+  }
   function remove(id: string) {
     if (busy.value || request.value) return;
     const remaining = entries.value.filter(
-      (e) => plan.value.bySource.get(e.folder)?.id !== id,
+      (e) => e.kind === "pdf" || plan.value.bySource.get(e.folder)?.id !== id,
     );
     setEntries(remaining);
     if (!remaining.length) releaseScan();
@@ -138,7 +169,50 @@ export function useImport(creator = "", collection = "", studio = "") {
   const images = computed(
     () => entries.value.filter((e) => e.kind === "image").length,
   );
-  const videos = computed(() => entries.value.length - images.value);
+  const videos = computed(
+    () => entries.value.filter((e) => e.kind === "video").length,
+  );
+  const folderFor = (w: Work) =>
+    folders.value.find((f) => w.mode === "folder:" + f.id);
+  const targets = computed(() => [
+    ...folders.value.map((f) => f.group.mode),
+    ...works.value.map((w) => folderFor(w)?.group.mode ?? w.mode),
+  ]);
+  const reviewing = ref(false);
+  const originalAudience = new Map<string, string>();
+  const detached = ref(new Set<string>());
+  const affected = computed(() =>
+    albums.value.filter(
+      (a) =>
+        targets.value.includes("existing:" + a.id) &&
+        !detached.value.has(a.id) &&
+        (!reviewing.value ||
+          (a.audience ?? "") !== (originalAudience.get(a.id) ?? "")),
+    ),
+  );
+  const shared = computed(() => affected.value.filter((a) => a.recipients));
+  watch(
+    targets,
+    () => {
+      confirmed.value = false;
+    },
+    { flush: "sync" },
+  );
+  function keepPrivate() {
+    if (reviewing.value) {
+      for (const a of shared.value) detached.value.add(a.id);
+      confirmed.value = false;
+      return;
+    }
+    const affected = new Set(shared.value.map((a) => "existing:" + a.id));
+    for (const w of works.value)
+      if (affected.has(w.mode)) {
+        w.mode = w.items.length > 1 ? "new" : "";
+        w.edited = true;
+      }
+    for (const f of folders.value)
+      if (affected.has(f.group.mode)) f.group.mode = "";
+  }
   const invalidWidth = computed(() => {
     const w = image.value.maxWidth;
     return (
@@ -202,7 +276,12 @@ export function useImport(creator = "", collection = "", studio = "") {
     });
   }
   async function send(success: () => void) {
-    if (!ready.value || invalidWidth.value) return;
+    if (
+      !ready.value ||
+      invalidWidth.value ||
+      (shared.value.length && !confirmed.value)
+    )
+      return;
     await run(async () => {
       if (!scan.value && entries.value.length > 5000)
         throw Error("每批最多导入 5000 项，请分批选择");
@@ -233,24 +312,80 @@ export function useImport(creator = "", collection = "", studio = "") {
           ];
         }),
       );
-      const target = (folder: string) => {
-        const g = plan.value.bySource.get(folder)!.group;
+      const audience = (mode: string) =>
+        mode.startsWith("existing:")
+          ? (albums.value.find((a) => "existing:" + a.id === mode)?.audience ??
+            "")
+          : undefined;
+      const destination = (g: (typeof folders.value)[number]["group"]) => {
         if (g.mode === "new" && !g.title.trim())
           throw Error("请填写作品集名称");
         return {
           ...destinations.get(g),
+          catalog: {
+            albumCategory: g.mode === "new" ? g.category : undefined,
+            audience: audience(g.mode),
+          },
           group: g.mode === "new" ? "new:" + g.title.trim() : g.mode,
         };
       };
+      const target = (folder: string) =>
+        destination(plan.value.bySource.get(folder)!.group);
+      const pdfs = works.value.flatMap((w) => {
+        const folder = folderFor(w);
+        if (w.mode === "new" && !w.title.trim())
+          throw Error("请填写作品集名称");
+        const mixed = folder ? destination(folder.group) : undefined;
+        const group =
+          mixed?.group ??
+          (w.mode === "new"
+            ? "new:" + w.title.trim()
+            : w.mode.startsWith("folder:")
+              ? ""
+              : w.mode);
+        return w.items.map((v) => ({
+          entry: v.entry,
+          destination: {
+            ...mixed,
+            group,
+            catalog: {
+              ...mixed?.catalog,
+              title: v.title.trim(),
+              author: v.author.trim() || undefined,
+              category: v.category || undefined,
+              edition: v.edition || undefined,
+              publicationYear: v.year || undefined,
+              ...(w.mode === "new"
+                ? {
+                    albumCategory: w.category || undefined,
+                    key: w.id,
+                    manual: w.manual,
+                    cover: v.id === w.cover,
+                  }
+                : {}),
+              audience: audience(group),
+            },
+          },
+        }));
+      });
+      const original = entries.value.filter((e) => e.kind !== "pdf");
+      const ordered = [...original, ...pdfs.map((p) => p.entry)];
       if (scan.value) {
         const body = {
           scan: scan.value,
           processing: processing.value,
-          destinations: Array.from(plan.value.bySource.keys(), (folder) => ({
-            folder,
-            ...target(folder),
-          })),
-          order: entries.value.map((e) => {
+          destinations: [
+            ...Array.from(plan.value.bySource.keys(), (folder) => ({
+              folder,
+              ...target(folder),
+            })),
+            ...pdfs.map(({ entry, destination }) => ({
+              folder: entry.folder,
+              index: "scanIndex" in entry ? entry.scanIndex : undefined,
+              ...destination,
+            })),
+          ],
+          order: ordered.map((e) => {
             if (!("scanIndex" in e)) throw Error("请求参数无效");
             return e.scanIndex;
           }),
@@ -261,17 +396,24 @@ export function useImport(creator = "", collection = "", studio = "") {
         success();
         return;
       }
-      const items = entries.value.map(({ file, kind, folder }) => {
+      const items = ordered.map(({ file, kind, folder }, i) => {
         if (
           !file.size ||
-          file.size > (kind === "image" ? 128 * 2 ** 20 : 64 * 2 ** 30)
+          file.size >
+            (kind === "pdf"
+              ? 512 * 2 ** 20
+              : kind === "image"
+                ? 128 * 2 ** 20
+                : 64 * 2 ** 30)
         ) {
           invalidFile.value = file.name;
           throw Error("「{name}」为空或超过大小限制");
         }
         return {
           name: file.name,
-          ...target(folder),
+          ...(kind === "pdf"
+            ? pdfs[i - original.length]!.destination
+            : target(folder)),
           kind,
         };
       });
@@ -296,7 +438,40 @@ export function useImport(creator = "", collection = "", studio = "") {
           request.value = "";
         throw e;
       }
-      await uploadPending(batch.value, entries.value, done, current, signal);
+      try {
+        if (reviewing.value) {
+          await reviewImport(
+            {
+              batch: batch.value.id,
+              body: {
+                confirmed: Object.fromEntries(
+                  affected.value.map((a) => [a.id, a.audience ?? ""]),
+                ),
+                private: [...detached.value],
+              },
+            },
+            signal,
+          );
+        } else {
+          await uploadPending(batch.value, ordered, done, current, signal);
+        }
+      } catch (e) {
+        if (
+          e instanceof ApiError &&
+          e.status === 409 &&
+          message(e) === "共享范围已变化，请重新确认"
+        ) {
+          if (!reviewing.value) {
+            for (const a of albums.value)
+              originalAudience.set(a.id, a.audience ?? "");
+          }
+          reviewing.value = true;
+          confirmed.value = false;
+          ready.value = false;
+          await load();
+        }
+        throw e;
+      }
       success();
     });
   }
@@ -309,6 +484,12 @@ export function useImport(creator = "", collection = "", studio = "") {
   async function load() {
     error.value = "";
     try {
+      if (reviewing.value) {
+        // The uploaded manifest is frozen. Refresh only the changed audiences.
+        albums.value = (await listCollections(controller.signal)).items;
+        ready.value = true;
+        return;
+      }
       const [status, collections, labels] = await Promise.all([
         getStatus(controller.signal),
         listCollections(controller.signal),
@@ -317,6 +498,14 @@ export function useImport(creator = "", collection = "", studio = "") {
       studios.value = labels.items;
       fnos.value = !!status.fnosImport;
       albums.value = collections.items;
+      if (entries.value.length)
+        works.value = arrange(
+          entries.value,
+          folders.value,
+          albums.value,
+          collection,
+          works.value,
+        );
       image.value = status.processing?.image ?? image.value;
       video.value = status.processing?.video ?? video.value;
       ready.value = true;
@@ -345,6 +534,12 @@ export function useImport(creator = "", collection = "", studio = "") {
   });
   return {
     fnos,
+    works,
+    removePdf,
+    reviewing,
+    confirmed,
+    shared,
+    keepPrivate,
     scan,
     scanning,
     selectFnos,

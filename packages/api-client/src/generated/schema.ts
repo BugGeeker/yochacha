@@ -335,6 +335,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{id}/reading-position": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["readPdfPosition"];
+        put: operations["savePdfPosition"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{id}/tags": {
         parameters: {
             query?: never;
@@ -378,6 +394,38 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listCategories"];
+        put?: never;
+        post: operations["createCategory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/categories/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateCategory"];
+        post?: never;
+        delete: operations["deleteCategory"];
         options?: never;
         head?: never;
         patch?: never;
@@ -851,6 +899,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/imports/{batch}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reviewImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/job-batches/{batch}/reauthorize": {
         parameters: {
             query?: never;
@@ -1312,6 +1376,12 @@ export interface components {
             /** Format: int64 */
             size: number;
         };
+        AudienceReview: {
+            confirmed: {
+                [key: string]: string;
+            };
+            private: string[];
+        };
         Backups: {
             archives: components["schemas"]["ArchiveFile"][];
             items: components["schemas"]["Task"][];
@@ -1341,6 +1411,7 @@ export interface components {
         };
         Card: {
             author: string | null;
+            category?: string | null;
             /** Format: int64 */
             count: number;
             cover: string | null;
@@ -1354,6 +1425,8 @@ export interface components {
             creators?: components["schemas"]["Credit"][] | null;
             /** Format: double */
             duration: number | null;
+            /** Format: int64 */
+            edition?: number | null;
             filename?: string | null;
             grant: string | null;
             /** Format: int64 */
@@ -1363,6 +1436,10 @@ export interface components {
             issue?: number | null;
             kind: components["schemas"]["Kind"];
             mainImage?: string | null;
+            /** Format: int64 */
+            pdfPages?: number | null;
+            /** Format: int64 */
+            publicationYear?: number | null;
             studio?: string | null;
             studioId?: string | null;
             tags: string[];
@@ -1370,6 +1447,24 @@ export interface components {
             title: string;
             /** Format: int64 */
             width: number | null;
+        };
+        CatalogInput: {
+            albumCategory?: string | null;
+            audience?: string | null;
+            author?: string | null;
+            category?: string | null;
+            cover?: boolean | null;
+            /** Format: int32 */
+            edition?: number | null;
+            key?: string | null;
+            manual?: boolean | null;
+            /** Format: int32 */
+            publicationYear?: number | null;
+            title?: string | null;
+        };
+        CategoryInput: {
+            name: string;
+            presentation: string;
         };
         CdnChange: {
             config: components["schemas"]["Distribution"];
@@ -1404,6 +1499,7 @@ export interface components {
         };
         Collection: {
             author: string | null;
+            category?: string | null;
             cover: string | null;
             coverFocus?: [
                 number,
@@ -1458,6 +1554,7 @@ export interface components {
             pending: number;
         };
         Create: {
+            category?: string | null;
             creator?: string | null;
             creators?: components["schemas"]["CreditInput"][] | null;
             /** Format: int32 */
@@ -1542,6 +1639,7 @@ export interface components {
             id: string;
         };
         Edit: {
+            category?: string | null;
             /** @description 省略保留封面，null 恢复自动选择。 */
             cover?: string | null;
             creator?: string | null;
@@ -1555,7 +1653,14 @@ export interface components {
             title: string;
         };
         EditAsset: {
+            audience?: string | null;
             author?: string | null;
+            category?: string | null;
+            collection?: string | null;
+            /** Format: int32 */
+            edition?: number | null;
+            /** Format: int32 */
+            publicationYear?: number | null;
             title: string;
         };
         Export: {
@@ -1565,9 +1670,11 @@ export interface components {
             plain?: boolean;
         };
         FnosDestination: {
+            catalog?: components["schemas"]["CatalogInput"] | null;
             creators?: components["schemas"]["CreditInput"][] | null;
             folder: string;
             group: string;
+            index?: number | null;
             /** Format: int32 */
             issue?: number;
             studio?: string | null;
@@ -1674,6 +1781,7 @@ export interface components {
             total: number;
         };
         Item: {
+            catalog?: components["schemas"]["CatalogInput"] | null;
             creator?: string;
             creators?: components["schemas"]["CreditInput"][] | null;
             group?: string;
@@ -1685,6 +1793,7 @@ export interface components {
             studioId?: string | null;
         };
         Items: {
+            audience?: string | null;
             items: string[];
             /** Format: int64 */
             revision: number;
@@ -1723,9 +1832,14 @@ export interface components {
         /** @enum {string} */
         JobState: "pending" | "running" | "waiting" | "failed" | "done";
         /** @enum {string} */
-        Kind: "image" | "video" | "collection";
+        Kind: "image" | "video" | "pdf" | "collection";
         Language: {
             locale: string;
+        };
+        LibraryCategory: {
+            id: string;
+            name: string;
+            presentation: string;
         };
         LoginChallenge: {
             /** Format: int64 */
@@ -1842,6 +1956,16 @@ export interface components {
         Password: {
             password: string;
         };
+        PdfPosition: {
+            /** Format: double */
+            fraction: number;
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            revision: number;
+            rtl: boolean;
+            version: string;
+        };
         PendingBatch: {
             /** Format: int64 */
             count: number;
@@ -1949,6 +2073,8 @@ export interface components {
             revision: number;
         };
         Search: {
+            category?: string | null;
+            format?: string | null;
             include: boolean;
             /** Format: int32 */
             issue?: number | null;
@@ -2029,7 +2155,9 @@ export interface components {
             ok: boolean;
         };
         Summary: {
+            audience?: string | null;
             author: string | null;
+            category?: string | null;
             creatorNames?: string[] | null;
             id: string;
             /** Format: int64 */
@@ -2935,6 +3063,72 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
+    readPdfPosition: {
+        parameters: {
+            query?: {
+                grant?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PdfPosition"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    savePdfPosition: {
+        parameters: {
+            query?: {
+                grant?: string;
+            };
+            header: {
+                "X-Yochacha": "1";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PdfPosition"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PdfPosition"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     setAssetTags: {
         parameters: {
             query?: never;
@@ -2994,6 +3188,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/pdf": string;
                     "image/*": string;
                     "video/*": string;
                 };
@@ -3006,6 +3201,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/pdf": string;
                     "image/*": string;
                     "video/*": string;
                 };
@@ -3054,6 +3250,128 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    listCategories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryCategory"][];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    createCategory: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Yochacha": "1";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategoryInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryCategory"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    updateCategory: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Yochacha": "1";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategoryInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryCategory"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    deleteCategory: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Yochacha": "1";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"];
+                };
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
@@ -4117,8 +4435,10 @@ export interface operations {
     getGallery: {
         parameters: {
             query?: {
+                category?: string;
                 creatorId?: string;
                 cursor?: string;
+                format?: string;
                 includeCollectionTags?: boolean;
                 issue?: number;
                 query?: string;
@@ -4311,6 +4631,40 @@ export interface operations {
         requestBody: {
             content: {
                 "application/octet-stream": string;
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    reviewImport: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Yochacha": "1";
+            };
+            path: {
+                batch: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AudienceReview"];
             };
         };
         responses: {

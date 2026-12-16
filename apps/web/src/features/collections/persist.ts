@@ -45,6 +45,7 @@ export async function persist(
       : undefined;
     const body = {
       title: draft.title.trim(),
+      category: draft.category,
       ...studio,
       creators: changedCredits
         ? creditResolver([...creators, ...d.creators])(draft.creators)
@@ -58,6 +59,7 @@ export async function persist(
       ...detail.value!,
       revision: ++revision,
       title: body.title,
+      category: body.category || null,
       studio: draft.studio.trim() || null,
       studioId: studio ? studio.studioId : d.studioId,
       issue: body.issue,

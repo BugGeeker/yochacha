@@ -17,6 +17,7 @@ pub(super) struct Revision {
 pub(super) struct Items {
     revision: i64,
     items: Vec<String>,
+    audience: Option<String>,
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]
@@ -144,8 +145,24 @@ pub(super) async fn membership(
         }
         old.insert(asset);
     }
-    for a in &req.items {
-        if !old.contains(a) {
+    let additions: Vec<_> = req.items.iter().filter(|a| !old.contains(*a)).collect();
+    if !additions.is_empty() {
+        // Old image/video clients do not send an audience. PDFs always require it
+        // for a shared destination, including through the membership endpoint.
+        if req.audience.is_some()
+            || sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM assets WHERE owner=? AND kind='pdf'
+             AND id IN (SELECT value FROM json_each(?)))",
+            )
+            .bind(&u.id)
+            .bind(serde_json::json!(additions).to_string())
+            .fetch_one(&mut *tx)
+            .await?
+        {
+            super::check_audience(&mut tx, &cid, req.audience.as_deref().unwrap_or_default())
+                .await?;
+        }
+        for a in additions {
             pos += 1;
             let key = if u.encrypted {
                 let wrapped =

@@ -56,7 +56,12 @@ export function useGalleryRoute(user: string) {
     if (history.state?.overlay && history.state?.back) router.back();
     else
       void router.replace({
-        query: { ...route.query, media: undefined, panel: undefined },
+        query: {
+          ...route.query,
+          media: undefined,
+          pdfPage: undefined,
+          panel: undefined,
+        },
         state: { overlay: false },
       });
   }

@@ -1,4 +1,10 @@
 [
+  ["GET", "/api/categories", "listCategories"],
+  ["POST", "/api/categories", "createCategory"],
+  ["PUT", "/api/categories/{id}", "updateCategory"],
+  ["DELETE", "/api/categories/{id}", "deleteCategory"],
+  ["GET", "/api/assets/{id}/reading-position", "readPdfPosition"],
+  ["PUT", "/api/assets/{id}/reading-position", "savePdfPosition"],
   ["POST", "/api/fnos/imports", "startFnosImport"],
   ["GET", "/api/fnos/imports", "listFnosImports"],
   ["GET", "/api/fnos/imports/{id}", "fnosFailures"],
@@ -70,6 +76,7 @@
   ["GET", "/api/imports", "listImports"],
   ["PUT", "/api/imports/{batch}/items/{asset}", "uploadAsset"],
   ["POST", "/api/imports/{batch}/commit", "commitImport"],
+  ["POST", "/api/imports/{batch}/review", "reviewImport"],
   ["DELETE", "/api/imports/{batch}", "abortImport"],
   ["GET", "/api/assets/thumbnails", "thumbnailBatch"],
   ["GET", "/api/assets/{id}/playback", "playback"],

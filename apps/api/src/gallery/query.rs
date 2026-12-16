@@ -7,11 +7,17 @@ use axum::extract::{Query, State};
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::Row;
+pub(crate) fn audience_key(value: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(value.as_bytes()))
+}
 
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct Filter {
     view: String,
+    category: String,
+    format: String,
     creator_id: String,
     studio_id: String,
     unassigned_studio: bool,
@@ -27,6 +33,10 @@ const ASSETS: &str = "
  SELECT a.id,a.title,a.kind,a.author,a.created,NULL creator,0 issue,0 sort_issue,NULL studio,NULL studio_name
  FROM assets a
  WHERE a.owner=?1 AND a.visible=1 AND (a.created,a.id)<(?4,?5) AND ?6=''
+ AND (?11='' OR a.kind=?11)
+ AND (?10='' OR a.category=?10 OR (a.category IS NULL AND
+    ((?10='none' AND NOT EXISTS(SELECT 1 FROM collection_items i JOIN collections c ON c.id=i.collection WHERE i.asset=a.id AND c.category IS NOT NULL))
+    OR EXISTS(SELECT 1 FROM collection_items i JOIN collections c ON c.id=i.collection WHERE i.asset=a.id AND c.category=?10 AND c.owner=?1))))
  AND (?2='' OR instr(lower(a.title),lower(?2))>0 OR instr(lower(a.author),lower(?2))>0)
  AND (?3 IS NULL OR EXISTS (
     SELECT 1 FROM tags t WHERE t.owner=?1 AND t.target=a.id AND t.kind='asset'
@@ -40,6 +50,8 @@ const COLLECTIONS: &str = "
  FROM collections c LEFT JOIN studios s ON s.id=c.studio AND s.owner=c.owner LEFT JOIN collection_creators first ON first.collection=c.id AND first.position=0
  LEFT JOIN creators p ON p.id=first.creator AND p.owner=c.owner
  WHERE c.owner=?1
+ AND (?10='' OR coalesce(c.category,'none')=?10)
+ AND (?11='' OR EXISTS(SELECT 1 FROM collection_items i JOIN assets a ON a.id=i.asset WHERE i.collection=c.id AND a.visible=1 AND a.kind=?11))
  AND (?2='' OR instr(lower(c.title),lower(?2))>0 OR EXISTS (
      SELECT 1 FROM collection_creators cc JOIN creators author ON author.id=cc.creator AND author.owner=c.owner
      WHERE cc.collection=c.id AND instr(lower(author.name),lower(?2))>0) OR instr(lower(s.name),lower(?2))>0)
@@ -91,7 +103,9 @@ fn cards_sql(assets: bool, q: &Filter, scoped: bool) -> String {
       FROM page
     )
     SELECT d.*,CASE WHEN d.kind='collection' THEN (SELECT count(*) FROM collection_creators WHERE collection=d.id) END creator_count,
-      CASE WHEN d.kind!='collection' THEN m.name END filename,m.width,m.height,m.duration,
+      CASE WHEN d.kind!='collection' THEN m.name END filename,
+      CASE WHEN d.kind='collection' THEN (SELECT category FROM collections WHERE id=d.id) ELSE m.category END category,
+      m.pdf_pages,m.publication_year,m.edition,m.width,m.height,m.duration,
       CASE WHEN d.kind='collection' THEN (
         SELECT count(*) FROM collection_items ci JOIN assets ready ON ready.id=ci.asset AND ready.visible=1
         WHERE ci.collection=d.id) ELSE 1 END n,
@@ -109,7 +123,7 @@ fn cards_sql(assets: bool, q: &Filter, scoped: bool) -> String {
     path = "/gallery",
     operation_id = "getGallery",
     params(
-        ("view" = Option<String>, Query),
+        ("view" = Option<String>, Query),("category"=Option<String>,Query),("format"=Option<String>,Query),
         ("creatorId" = Option<String>, Query),
         ("studioId" = Option<String>, Query),
         ("unassignedStudio" = Option<bool>, Query),
@@ -168,14 +182,18 @@ async fn read_page(db: &sqlx::SqlitePool, owner: &str, q: &Filter) -> Result<Pag
         if let Some(number) = q.issue {
             query.bind(&q.studio_id).bind(number)
         } else if !q.studio_id.is_empty() {
-            query.bind(&q.studio_id)
+            query.bind(&q.studio_id).bind(0)
         } else {
-            query
+            query.bind("").bind(0)
         }
     } else {
-        query.bind(q.include_collection_tags)
+        query.bind(q.include_collection_tags).bind("").bind(0)
     };
-    let rows = query.fetch_all(db).await?;
+    let rows = query
+        .bind(&q.category)
+        .bind(&q.format)
+        .fetch_all(db)
+        .await?;
     let next = (rows.len() > 48).then(|| {
         format!(
             "{}:{}/{}",
@@ -198,6 +216,8 @@ async fn read_page(db: &sqlx::SqlitePool, owner: &str, q: &Filter) -> Result<Pag
         && studio
         && q.query.trim().is_empty()
         && q.tag_ids.is_empty()
+        && q.category.is_empty()
+        && q.format.is_empty()
         && q.issue.is_none()
     {
         Some(
@@ -229,7 +249,8 @@ async fn read_page(db: &sqlx::SqlitePool, owner: &str, q: &Filter) -> Result<Pag
 )]
 pub(super) async fn list(State(app): State<App>, u: User) -> Result<Json<Collections>> {
     let rows = sqlx::query(
-        "SELECT c.id,c.title,c.issue,c.studio,s.name studio_name,
+        "SELECT c.id,c.title,c.issue,c.category,c.studio,s.name studio_name,
+         (SELECT group_concat(id,',' ORDER BY id) FROM shares WHERE collection=c.id) audience,
          (SELECT json_group_array(p.name ORDER BY cc.position) FROM collection_creators cc
           JOIN creators p ON p.id=cc.creator AND p.owner=c.owner WHERE cc.collection=c.id) names,
          (SELECT count(*) FROM shares WHERE collection=c.id) recipients
@@ -252,6 +273,8 @@ pub(super) async fn list(State(app): State<App>, u: User) -> Result<Json<Collect
             studio_id: r.get("studio"),
             studio: r.get("studio_name"),
             recipients: r.get("recipients"),
+            category: r.get("category"),
+            audience: r.get::<Option<&str>, _>("audience").map(audience_key),
         });
     }
     u.check()?;
@@ -282,6 +305,10 @@ pub(super) struct Summary {
     creator_names: Option<Vec<String>>,
     issue: i64,
     recipients: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    category: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    audience: Option<String>,
 }
 
 #[derive(serde::Serialize, utoipa::ToSchema)]

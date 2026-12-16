@@ -1,3 +1,4 @@
+import { pdf } from "../support/pdf.mjs";
 import { objectPath } from "../support/objects.mjs";
 import { seedGallery, measureGallery } from "../performance/cdn-reader.mjs";
 import {
@@ -262,6 +263,24 @@ try {
   const item = { asset, version, start: 0 };
   const get = async (req, account, items) =>
     (await req("media/tickets", { account, items })).items;
+  const pdfBytes = pdf(2);
+  const book = await importFile(a, pdfBytes, "Book.pdf", "", "pdf");
+  const bookVersion = (await a("assets/" + book + "/playback")).id;
+  const source = { asset: book, version: bookVersion, start: 0 };
+  const [pdfAccess] = await get(a, account, [source]);
+  assert(pdfAccess.direct && !pdfAccess.ticket);
+  const [unshared] = await get(b, other, [source]);
+  assert(!unshared.direct && !unshared.ticket);
+  assert.deepEqual(
+    await a(
+      "assets/" + book + "/variants/" + bookVersion,
+      undefined,
+      "GET",
+      206,
+      { range: "bytes=11-255" },
+    ),
+    pdfBytes.subarray(11, 256),
+  );
   const [t] = await get(a, account, [item]);
   const sealed = await readFile(data + "/distribution.sealed");
   assert(

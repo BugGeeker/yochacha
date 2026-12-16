@@ -5,6 +5,7 @@ pub(crate) use downloads::Backfill;
 mod memory;
 pub(crate) use memory::Activity;
 mod playback;
+mod position;
 mod stream;
 mod thumbnails;
 
@@ -18,6 +19,7 @@ pub(crate) fn routes() -> OpenApiRouter<App> {
         .merge(cdn::routes())
         .merge(downloads::routes())
         .routes(routes!(playback::playback))
+        .routes(routes!(position::read, position::save))
         .routes(routes!(stream::download))
         .routes(routes!(thumbnails::thumbnails))
 }

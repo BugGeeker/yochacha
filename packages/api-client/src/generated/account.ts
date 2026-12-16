@@ -1,6 +1,10 @@
 // 自动生成。请修改 Rust 接口并执行 pnpm api:generate。
 import type { operations } from "./schema";
 import {request, url} from "../runtime/request";
+export const listCategories = (signal?: AbortSignal) => request<operations["listCategories"]["responses"][200]["content"]["application/json"]>("GET", "/api/categories", undefined, signal);
+export const createCategory = (input: {body: operations["createCategory"]["requestBody"]["content"]["application/json"]}, signal?: AbortSignal) => request<operations["createCategory"]["responses"][200]["content"]["application/json"]>("POST", "/api/categories", input.body, signal);
+export const deleteCategory = (input: {id: operations["deleteCategory"]["parameters"]["path"]["id"]}, signal?: AbortSignal) => request<operations["deleteCategory"]["responses"][200]["content"]["application/json"]>("DELETE", "/api/categories/"+encodeURIComponent(String(input.id)), undefined, signal);
+export const updateCategory = (input: {id: operations["updateCategory"]["parameters"]["path"]["id"]; body: operations["updateCategory"]["requestBody"]["content"]["application/json"]}, signal?: AbortSignal) => request<operations["updateCategory"]["responses"][200]["content"]["application/json"]>("PUT", "/api/categories/"+encodeURIComponent(String(input.id)), input.body, signal);
 export const setLanguage = (input: {body: operations["setLanguage"]["requestBody"]["content"]["application/json"]}, signal?: AbortSignal) => request<operations["setLanguage"]["responses"][200]["content"]["application/json"]>("PATCH", "/api/me/language", input.body, signal);
 export const changePassword = (input: {body: operations["changePassword"]["requestBody"]["content"]["application/json"]}, signal?: AbortSignal) => request<operations["changePassword"]["responses"][200]["content"]["application/json"]>("POST", "/api/me/password", input.body, signal);
 export const updateSecurity = (input: {body: operations["updateSecurity"]["requestBody"]["content"]["application/json"]}, signal?: AbortSignal) => request<operations["updateSecurity"]["responses"][200]["content"]["application/json"]>("POST", "/api/me/security", input.body, signal);

@@ -123,6 +123,17 @@ async fn check_ownership(db: &mut sqlx::SqliteConnection) -> Result<()> {
     drop(pending);
     let inconsistent: bool = sqlx::query_scalar(
         "SELECT EXISTS(
+            SELECT 1 FROM assets a WHERE a.kind='pdf' AND a.visible=1 AND (
+                coalesce(a.pdf_pages,0) NOT BETWEEN 1 AND 50000 OR NOT EXISTS(
+                  SELECT 1 FROM variants v WHERE v.asset=a.id AND v.purpose='main' AND v.verified=1 AND v.mime='application/pdf'))
+        ) OR EXISTS(
+            SELECT 1 FROM (
+                SELECT category,owner FROM assets UNION ALL
+                SELECT pending_album_category,owner FROM assets UNION ALL
+                SELECT category,owner FROM collections
+            ) x WHERE x.category NOT IN ('comic','photo','book','periodical')
+               AND NOT EXISTS(SELECT 1 FROM library_categories c WHERE c.id=x.category AND c.owner=x.owner)
+        ) OR EXISTS(
             SELECT 1 FROM assets a JOIN imports i ON i.id=a.batch WHERE i.owner<>a.owner
         ) OR EXISTS(
             SELECT 1 FROM imports i JOIN fnos_tasks t ON i.fnos_task=t.id WHERE i.owner<>t.owner

@@ -133,6 +133,7 @@ fn filename(name: &str, mime: &str) -> String {
                     | "m4v"
                     | "mkv"
                     | "webm"
+                    | "pdf"
             )
         })
         .map_or(name, |(s, _)| s);
@@ -155,7 +156,7 @@ async fn snapshot(
         return Err(bad("请选择要下载的作品"));
     }
     let (title,mode):(String,String)=sqlx::query_as(
-        "SELECT title,order_mode FROM collections c WHERE id=?1 AND
+        "SELECT title,CASE WHEN order_mode='global' AND (SELECT presentation FROM collection_layout WHERE id=?1) IN ('comic','periodical') THEN 'series' ELSE order_mode END FROM collections c WHERE id=?1 AND
         ((owner=?2 AND ?3 IS NULL) OR EXISTS(SELECT 1 FROM shares WHERE collection=c.id AND recipient=?2 AND id=?3))")
         .bind(cid).bind(&u.id).bind(&selection.grant).fetch_one(&mut **tx).await?;
     let rows=sqlx::query(
@@ -165,7 +166,7 @@ async fn snapshot(
          LEFT JOIN variants v ON v.asset=a.id AND v.verified=1 AND v.purpose='main'
          WHERE ci.collection=?1 ORDER BY
          CASE WHEN ?2='global' THEN (a.kind='video')=((SELECT video_position FROM settings)='last') ELSE 0 END,
-         CASE WHEN ?2='manual' THEN ci.position ELSE ci.original_position END,ci.asset")
+         CASE WHEN ?2='series' THEN ci.series_position WHEN ?2='manual' THEN ci.position ELSE ci.original_position END,ci.asset")
         .bind(cid).bind(mode).bind(&selection.grant).fetch_all(&mut **tx).await?;
     let rows = if selection.all {
         rows

@@ -124,7 +124,11 @@ fn describe_bytes(message: &mut Value) {
     for (mime, media) in content {
         if matches!(
             mime.as_str(),
-            "application/octet-stream" | "application/zip" | "image/*" | "video/*"
+            "application/octet-stream"
+                | "application/zip"
+                | "image/*"
+                | "video/*"
+                | "application/pdf"
         ) {
             media["schema"] = json!({"type": "string", "format": "binary"});
         }

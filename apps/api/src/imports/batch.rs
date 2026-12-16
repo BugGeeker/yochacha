@@ -40,8 +40,23 @@ struct MissingFile {
     name: String,
 }
 
+#[derive(Clone, Deserialize, utoipa::ToSchema, Default)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct CatalogInput {
+    pub(super) category: Option<String>,
+    pub(super) album_category: Option<String>,
+    pub(super) key: Option<String>,
+    pub(super) title: Option<String>,
+    pub(super) author: Option<String>,
+    pub(super) edition: Option<u32>,
+    pub(super) publication_year: Option<u16>,
+    pub(super) cover: Option<bool>,
+    pub(super) manual: Option<bool>,
+    pub(super) audience: Option<String>,
+}
 #[derive(Deserialize, utoipa::ToSchema)]
 pub(super) struct Item {
+    pub(super) catalog: Option<CatalogInput>,
     pub(super) name: String,
     pub(super) kind: String,
     #[serde(default)]
@@ -139,8 +154,8 @@ pub(super) async fn prepare(
     for (i, item) in req.items.iter().enumerate() {
         let a = id();
         let name = gallery::title(&item.name)?;
-        if name.contains(['/', '\\']) || !matches!(item.kind.as_str(), "image" | "video") {
-            return Err(bad("请上传图片或视频"));
+        if name.contains(['/', '\\']) || !matches!(item.kind.as_str(), "image" | "video" | "pdf") {
+            return Err(bad("请上传图片、视频或 PDF"));
         }
         if let Some(cid) = item.group.strip_prefix("existing:") {
             sqlx::query("SELECT id FROM collections WHERE owner=? AND id=?")
@@ -154,6 +169,22 @@ pub(super) async fn prepare(
                 .strip_prefix("new:")
                 .ok_or_else(|| bad("请求参数无效"))?;
             gallery::title(name)?;
+        }
+        let meta = item.catalog.clone().unwrap_or_default();
+        crate::collections::categories::validate(tx, &u.id, meta.category.as_deref()).await?;
+        crate::collections::categories::validate(tx, &u.id, meta.album_category.as_deref()).await?;
+        if meta
+            .publication_year
+            .is_some_and(|v| !(1..=9999).contains(&v))
+            || meta.edition == Some(0)
+            || meta.key.as_ref().is_some_and(|v| v.len() > 128)
+            || meta
+                .author
+                .as_ref()
+                .is_some_and(|v| v.len() > 500 || v.chars().any(char::is_control))
+            || meta.audience.as_ref().is_some_and(|v| v.len() > 64)
+        {
+            return Err(bad("请求参数无效"));
         }
         let legacy;
         let requested = match &item.creators {
@@ -214,14 +245,14 @@ pub(super) async fn prepare(
         };
         sqlx::query(
             "INSERT INTO assets(id,owner,batch,name,title,kind,grouping,position,wrapped,created,
-             pending_creators,pending_studio_id,pending_studio,pending_issue)
-             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+             pending_creators,pending_studio_id,pending_studio,pending_issue,category,pending_album_category,pending_key,pending_cover,pending_audience,author,edition,publication_year,pending_manual)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,nullif(?,''),nullif(?,''),?,?,?,?,?,?,?)",
         )
         .bind(&a)
         .bind(&u.id)
         .bind(&batch)
         .bind(name)
-        .bind(name)
+        .bind(gallery::title(meta.title.as_deref().unwrap_or(name))?)
         .bind(&item.kind)
         .bind(&item.group)
         .bind(i as i64)
@@ -231,6 +262,8 @@ pub(super) async fn prepare(
         .bind(studio_id)
         .bind(studio_name.filter(|_| studio_id.is_none()))
         .bind(item.issue)
+        .bind(meta.category).bind(meta.album_category).bind(meta.key).bind(meta.cover.unwrap_or(false)).bind(meta.audience)
+        .bind(meta.author.unwrap_or_default().trim()).bind(meta.edition).bind(meta.publication_year).bind(meta.manual.unwrap_or(false))
         .execute(&mut **tx)
         .await?;
         items.push(a)

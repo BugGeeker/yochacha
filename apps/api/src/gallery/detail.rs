@@ -20,7 +20,8 @@ pub(crate) async fn detail(
 ) -> Result<Json<Collection>> {
     let mut tx = app.db.begin().await?;
     let c = sqlx::query(
-        "SELECT title,revision,cover,effective,order_mode,issue,studio,
+        "SELECT title,category,revision,cover,effective,order_mode,issue,studio,
+        (SELECT presentation FROM collection_layout WHERE id=?1) layout,
         (SELECT name FROM studios WHERE id=collection_cards.studio AND owner=?2) studio_name
         FROM collection_cards WHERE id=?1 AND owner=?2",
     )
@@ -31,6 +32,14 @@ pub(crate) async fn detail(
     // Only fixed expressions are interpolated. Plain column order lets SQLite
     // stream manual and original order directly from their membership indexes.
     let order = match c.get::<&str, _>("order_mode") {
+        "global"
+            if matches!(
+                c.get::<Option<&str>, _>("layout"),
+                Some("comic" | "periodical")
+            ) =>
+        {
+            "ci.series_position,ci.asset"
+        }
         "manual" => "ci.position,ci.asset",
         "original" => "ci.original_position,ci.asset",
         _ => {
@@ -38,7 +47,7 @@ pub(crate) async fn detail(
         }
     };
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT a.id,a.name filename,a.title,a.kind,a.author,a.width,a.height,a.duration,a.id cover,1 n,
+        "SELECT a.id,a.name filename,a.title,a.kind,a.category,a.pdf_pages,a.publication_year,a.edition,a.author,a.width,a.height,a.duration,a.id cover,1 n,
           coalesce((SELECT group_concat(name) FROM tags WHERE owner=a.owner AND target=a.id AND kind='asset'),'') tags,
           v.id thumbnail,f.x fx,f.y fy,
           (SELECT id FROM variants WHERE asset=a.id AND purpose='main' AND verified=1 AND mime LIKE 'image/%') main_image
@@ -64,6 +73,7 @@ pub(crate) async fn detail(
     u.check()?;
     Ok(Json(Collection {
         id: cid,
+        category: c.get("category"),
         effective_cover: effective,
         cover_focus: framing,
         title: c.get("title"),

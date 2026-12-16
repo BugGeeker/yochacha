@@ -21,6 +21,14 @@ pub(super) struct Card {
     pub(super) id: String,
     pub(super) kind: Kind,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) pdf_pages: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) edition: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) publication_year: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) category: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) filename: Option<String>,
     pub(super) title: String,
     #[schema(required)]
@@ -62,6 +70,7 @@ pub(super) struct Card {
 pub(super) enum Kind {
     Image,
     Video,
+    Pdf,
     Collection,
 }
 
@@ -80,6 +89,8 @@ pub(crate) struct Collection {
     pub(super) id: String,
     pub(super) title: String,
     pub(super) revision: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) category: Option<String>,
     pub(super) order_mode: OrderMode,
     #[schema(required)]
     pub(super) cover: Option<String>,
@@ -103,6 +114,16 @@ pub(super) fn item(r: &SqliteRow, grant: Option<&str>) -> Card {
     Card {
         id: r.get("id"),
         kind: r.get("kind"),
+        pdf_pages: r.try_get("pdf_pages").ok().flatten(),
+        publication_year: private
+            .then(|| r.try_get("publication_year").ok().flatten())
+            .flatten(),
+        edition: private
+            .then(|| r.try_get("edition").ok().flatten())
+            .flatten(),
+        category: private
+            .then(|| r.try_get("category").ok().flatten())
+            .flatten(),
         filename: if private { r.get("filename") } else { None },
         title: r.get("title"),
         count: r.get("n"),

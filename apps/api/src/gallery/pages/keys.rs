@@ -12,6 +12,7 @@ impl Order<'_> {
     // index in order even if SQLite prefers the more selective class index.
     fn columns(&self) -> (&'static str, &'static str, &'static str) {
         match self.mode {
+            "series" => ("collection_series", "series_position", "media_class>=0"),
             "manual" => ("collection_manual", "position", "media_class>=0"),
             "original" => ("collection_original", "original_position", "media_class>=0"),
             _ => ("collection_by_media", "original_position", "media_class=?2"),

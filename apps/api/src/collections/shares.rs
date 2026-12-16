@@ -18,6 +18,24 @@ struct Share {
     username: String,
 }
 
+pub(crate) async fn check_audience(tx: &mut Tx<'_>, cid: &str, seen: &str) -> Result<()> {
+    let current: Option<String> = sqlx::query_scalar(
+        "SELECT group_concat(id,',' ORDER BY id) FROM shares WHERE collection=?",
+    )
+    .bind(cid)
+    .fetch_one(&mut **tx)
+    .await?;
+    if current
+        .as_deref()
+        .map(crate::gallery::audience_key)
+        .unwrap_or_default()
+        != seen
+    {
+        return Err(conflict("共享范围已变化，请重新确认"));
+    }
+    Ok(())
+}
+
 pub(super) async fn wrap(
     tx: &mut Tx<'_>,
     u: &User,

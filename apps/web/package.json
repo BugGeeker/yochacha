@@ -15,6 +15,7 @@
     "@yochacha/hooks": "workspace:*",
     "@yochacha/ui": "workspace:*",
     "libsodium-wrappers": "0.8.4",
+    "pdfjs-dist": "5.4.624",
     "vue": "^3.5.26",
     "vue-draggable-plus": "^0.6.1",
     "vue-router": "^4.6.4"

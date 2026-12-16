@@ -24,7 +24,7 @@ COPY --from=api /bin/yochacha /bin/yo-origin /
 
 FROM debian:trixie-slim AS gallery
 COPY LICENSE /usr/share/doc/yochacha/LICENSE
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg curl && \
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg poppler-utils poppler-data curl && \
     rm -rf /var/lib/apt/lists/* && mkdir /data /ipc && chown 10001:10001 /data /ipc && \
     for codec in libsvtav1 libx264 aac png; do ffmpeg -hide_banner -encoders | grep -w "$codec" >/dev/null || exit 1; done
 COPY --from=web /src/apps/web/dist /web

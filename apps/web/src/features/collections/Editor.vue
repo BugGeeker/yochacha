@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CategoryField from "../../shared/CategoryField.vue";
 import CreditsField from "../creators/CreditsField.vue";
 import StudioDetails from "./StudioDetails.vue";
 import { creditResolver, studioInput } from "../../shared/studio";
@@ -7,10 +8,10 @@ import Sharing from "./Sharing.vue";
 import { editItem, newCollection } from "./metadata";
 import { listCreators, listCollections } from "@yochacha/api-client";
 
-import { ref, onMounted } from "vue";
+import { computed, ref, onMounted, watch } from "vue";
 import { useAction } from "../../shared/useAction";
 import { type Card, type Creator, type Summary } from "@yochacha/api-client";
-import { collectionLabel } from "../../shared/format";
+import { collectionLabel, message } from "../../shared/format";
 import { Button, Modal, TextField, TagField } from "@yochacha/ui";
 import { checkedTags } from "./checkedTags";
 const props = defineProps<{
@@ -25,6 +26,9 @@ const c = props.card,
   album = !c;
 const { run, busy, error } = useAction();
 const studio = ref(props.studio ?? "");
+const category = ref(c?.category ?? ""),
+  edition = ref(c?.edition ?? ""),
+  year = ref(c?.publicationYear ?? "");
 const title = ref(c?.title ?? ""),
   author = ref(c?.author ?? ""),
   names = ref(props.creator ? [props.creator] : []),
@@ -34,6 +38,20 @@ const title = ref(c?.title ?? ""),
   pending = ref(""),
   target = ref("");
 const albums = ref<Summary[]>([]);
+const destination = computed(() =>
+  albums.value.find((a) => a.id === target.value),
+);
+const confirmed = ref(false);
+const needsConfirmation = computed(
+  () => !!destination.value?.recipients && !confirmed.value,
+);
+watch(
+  destination,
+  () => {
+    confirmed.value = false;
+  },
+  { flush: "sync" },
+);
 onMounted(() =>
   run(async () => {
     if (props.share) return;
@@ -44,14 +62,33 @@ onMounted(() =>
 function save() {
   void run(async () => {
     const labels = checkedTags(tags.value, pending.value);
-    if (c)
-      await editItem(c.id, title.value, author.value, labels, target.value);
-    else
+    if (c) {
+      if (needsConfirmation.value) return;
+      try {
+        await editItem(
+          c.id,
+          title.value,
+          author.value,
+          labels,
+          destination.value,
+          category.value,
+          Number(edition.value),
+          Number(year.value),
+        );
+      } catch (e) {
+        if (message(e) === "共享范围已变化，请重新确认") {
+          confirmed.value = false;
+          albums.value = (await listCollections()).items;
+        }
+        throw e;
+      }
+    } else
       await newCollection(
         title.value,
         creditResolver(creators.value)(names.value),
         Number(issue.value),
         labels,
+        category.value,
         studioInput(studio.value, props.studios),
       );
     emit("saved");
@@ -71,6 +108,16 @@ function save() {
       <Sharing v-if="share && c" :c="c" />
       <form v-else class="stack" @submit.prevent="save">
         <TextField :label="$t('名称')" v-model="title" required />
+        <CategoryField v-model="category" :inherit="!!c" />
+        <div v-if="c" class="inline">
+          <label
+            >{{ $t("年份")
+            }}<input type="number" min="1" max="9999" v-model="year" /></label
+          ><label
+            >{{ $t("卷号或期号")
+            }}<input type="number" min="1" v-model="edition"
+          /></label>
+        </div>
         <div
           v-if="album"
           class="inline credit-fields"
@@ -97,7 +144,7 @@ function save() {
         <TagField v-model="tags" v-model:pending="pending" />
         <label v-if="albums.length" class="field"
           >{{ $t("同时加入作品集")
-          }}<select v-model="target">
+          }}<select v-model="target" :disabled="busy">
             <option value="">{{ $t("保持现有归属") }}</option>
             <option v-for="a in albums" :key="a.id" :value="a.id">
               {{ collectionLabel(a)
@@ -109,10 +156,24 @@ function save() {
             </option>
           </select></label
         >
+        <template v-if="destination?.recipients">
+          <small>{{
+            $t("已共享给 {count} 人。接收者也可下载自动保留的原文件。", {
+              count: destination.recipients,
+            })
+          }}</small>
+          <label
+            ><input type="checkbox" v-model="confirmed" :disabled="busy" />
+            {{ $t("确认加入已共享作品集") }}</label
+          >
+        </template>
         <footer class="inline">
-          <Button type="submit" variant="primary" :disabled="busy">{{
-            $t("保存")
-          }}</Button>
+          <Button
+            type="submit"
+            variant="primary"
+            :disabled="busy || needsConfirmation"
+            >{{ $t("保存") }}</Button
+          >
         </footer>
       </form>
     </div>

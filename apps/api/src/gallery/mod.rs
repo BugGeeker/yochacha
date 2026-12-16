@@ -13,6 +13,7 @@ use cards::{Card, focus, item, tag_list};
 pub(crate) use detail::detail;
 pub(crate) use filters::SavedFilters;
 use query::Page;
+pub(crate) use query::audience_key;
 
 use utoipa_axum::{router::OpenApiRouter, routes};
 

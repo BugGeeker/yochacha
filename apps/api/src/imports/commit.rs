@@ -16,9 +16,38 @@ use std::collections::HashMap;
     responses((status = 200, body = Success))
 )]
 pub(super) async fn commit(State(app): State<App>, u: User, Path(batch): Path<String>) -> Reply {
-    finish(&app, super::Access::Local(&u), &batch).await
+    finish(&app, super::Access::Local(&u), &batch, None).await
 }
-pub(super) async fn finish(app: &App, u: super::Access<'_>, batch: &str) -> Reply {
+
+#[derive(serde::Deserialize, utoipa::ToSchema)]
+pub(super) struct AudienceReview {
+    confirmed: HashMap<String, String>,
+    private: std::collections::HashSet<String>,
+}
+
+#[utoipa::path(
+    post,
+    path = "/imports/{batch}/review",
+    operation_id = "reviewImport",
+    params(("batch" = String, Path)),
+    request_body = AudienceReview,
+    responses((status = 200, body = Success), (status = 409, description = "Audience changed"))
+)]
+pub(super) async fn review(
+    State(app): State<App>,
+    u: User,
+    Path(batch): Path<String>,
+    axum::Json(review): axum::Json<AudienceReview>,
+) -> Reply {
+    finish(&app, super::Access::Local(&u), &batch, Some(review)).await
+}
+
+pub(super) async fn finish(
+    app: &App,
+    u: super::Access<'_>,
+    batch: &str,
+    review: Option<AudienceReview>,
+) -> Reply {
     let _gate = app.gate.lock().await;
     u.check()?;
     let mut tx = app.transaction().await?;
@@ -36,7 +65,7 @@ pub(super) async fn finish(app: &App, u: super::Access<'_>, batch: &str) -> Repl
         super::fnos::split_failed(&mut tx, task, batch).await?;
     }
     let rows = sqlx::query(
-        "SELECT id,grouping,pending_creator,pending_creators,pending_studio_id,pending_studio,pending_issue,wrapped,original_size FROM assets WHERE batch=? ORDER BY position",
+        "SELECT id,kind,grouping,pending_key,pending_album_category,pending_cover,pending_manual,pending_audience,pending_creator,pending_creators,pending_studio_id,pending_studio,pending_issue,wrapped,original_size FROM assets WHERE batch=? ORDER BY position",
     )
     .bind(batch)
     .fetch_all(&mut *tx)
@@ -83,19 +112,35 @@ pub(super) async fn finish(app: &App, u: super::Access<'_>, batch: &str) -> Repl
                 studios[&input].clone()
             }
         };
-        let key = (
+        let legacy_key = (
             studio.clone(),
             creators.iter().map(CreditInput::key).collect::<Vec<_>>(),
             group,
             issue,
         );
-        sqlx::query("UPDATE assets SET pending_creator='',pending_creators=NULL,pending_studio_id=NULL,pending_studio=NULL,pending_issue=0 WHERE id=? AND visible=0")
+        let category = r.get::<Option<&str>, _>("pending_album_category");
+        let key = (
+            legacy_key,
+            category,
+            r.get::<Option<&str>, _>("pending_key"),
+        );
+        sqlx::query("UPDATE assets SET pending_key=NULL,pending_album_category=NULL,pending_audience=NULL,pending_cover=0,pending_manual=0,pending_creator='',pending_creators=NULL,pending_studio_id=NULL,pending_studio=NULL,pending_issue=0 WHERE id=? AND visible=0")
             .bind(&a)
             .execute(&mut *tx)
             .await?;
-        if !group.is_empty() {
+        // Only allow detaching or re-confirming an existing destination. Never
+        // reassign an uploaded item to a new collection through a review.
+        let detach = group
+            .strip_prefix("existing:")
+            .is_some_and(|id| review.as_ref().is_some_and(|r| r.private.contains(id)));
+        if !group.is_empty() && !detach {
             let mapped = if let Some(task) = u.task() {
-                let key = serde_json::to_string(&key).map_err(|_| denied())?;
+                let key = if category.is_none() && key.2.is_none() {
+                    serde_json::to_string(&key.0)
+                } else {
+                    serde_json::to_string(&key)
+                }
+                .map_err(|_| denied())?;
                 let cid = sqlx::query_scalar::<_, String>(
                     "SELECT collection FROM fnos_groups WHERE task=? AND grouping=?",
                 )
@@ -124,6 +169,11 @@ pub(super) async fn finish(app: &App, u: super::Access<'_>, batch: &str) -> Repl
                     studio.as_deref(),
                 )
                 .await?;
+                sqlx::query("UPDATE collections SET category=?,order_mode=CASE WHEN ? THEN 'manual' ELSE order_mode END WHERE id=?")
+                    .bind(category).bind(r.get::<bool,_>("pending_manual"))
+                    .bind(&cid)
+                    .execute(&mut *tx)
+                    .await?;
                 groups.insert(key, cid.clone());
                 cid
             };
@@ -131,6 +181,24 @@ pub(super) async fn finish(app: &App, u: super::Access<'_>, batch: &str) -> Repl
                 sqlx::query("INSERT INTO fnos_groups VALUES(?,?,?)")
                     .bind(task)
                     .bind(key)
+                    .bind(&cid)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            if r.get::<&str, _>("kind") == "pdf"
+                || r.get::<Option<&str>, _>("pending_audience").is_some()
+            {
+                let seen = review
+                    .as_ref()
+                    .and_then(|r| r.confirmed.get(&cid))
+                    .map(String::as_str)
+                    .or_else(|| r.get::<Option<&str>, _>("pending_audience"))
+                    .unwrap_or_default();
+                collections::check_audience(&mut tx, &cid, seen).await?;
+            }
+            if group.starts_with("new:") && r.get::<bool, _>("pending_cover") {
+                sqlx::query("UPDATE collections SET cover=? WHERE id=?")
+                    .bind(&a)
                     .bind(&cid)
                     .execute(&mut *tx)
                     .await?;

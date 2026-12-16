@@ -31,6 +31,7 @@ pub(super) struct Edit {
     creator: Option<String>,
     creators: Option<Vec<CreditInput>>,
     issue: Option<u32>,
+    category: Option<String>,
 }
 
 // 省略保留原值，显式 null 清空关联。
@@ -49,6 +50,7 @@ pub(super) struct Create {
     creator: Option<String>,
     creators: Option<Vec<CreditInput>>,
     issue: Option<u32>,
+    category: Option<String>,
     #[serde(default)]
     tags: Vec<String>,
 }
@@ -82,6 +84,14 @@ pub(super) async fn create(
         studio.as_deref(),
     )
     .await?;
+    if let Some(value) = e.category {
+        super::categories::validate(&mut tx, &u.id, Some(&value)).await?;
+        sqlx::query("UPDATE collections SET category=NULLIF(?, '') WHERE id=?")
+            .bind(value)
+            .bind(&cid)
+            .execute(&mut *tx)
+            .await?;
+    }
     if !e.tags.is_empty() {
         write_tags(&mut tx, &u.id, &cid, "collection", e.tags).await?;
     }
@@ -148,6 +158,14 @@ pub(super) async fn edit(
         e.studio.flatten().as_deref(),
     )
     .await?;
+    if let Some(value) = e.category {
+        super::categories::validate(&mut tx, &u.id, Some(&value)).await?;
+        sqlx::query("UPDATE collections SET category=NULLIF(?, '') WHERE id=?")
+            .bind(value)
+            .bind(&cid)
+            .execute(&mut *tx)
+            .await?;
+    }
     let cover = e.cover.unwrap_or_else(|| old.clone());
     let n=sqlx::query("UPDATE collections SET title=?1,cover=?2,revision=revision+1,
         issue=coalesce(?5,issue),
@@ -170,7 +188,13 @@ pub(super) async fn edit(
 #[derive(Deserialize, utoipa::ToSchema)]
 pub(super) struct EditAsset {
     title: String,
+    collection: Option<String>,
+    audience: Option<String>,
     author: Option<String>,
+    category: Option<String>,
+    #[serde(rename = "publicationYear")]
+    publication_year: Option<u16>,
+    edition: Option<u32>,
 }
 
 #[utoipa::path(
@@ -187,16 +211,55 @@ pub(super) async fn edit_asset(
     Path(a): Path<String>,
     Json(e): Json<EditAsset>,
 ) -> Reply {
-    let n = sqlx::query("UPDATE assets SET title=?,author=? WHERE id=? AND owner=? AND visible=1")
+    let mut tx = app.transaction().await?;
+    if e.publication_year.is_some_and(|v| v > 9999) {
+        return Err(crate::http::error::bad("请求参数无效"));
+    }
+    super::categories::validate(&mut tx, &u.id, e.category.as_deref()).await?;
+    let n =sqlx::query("UPDATE assets SET category=nullif(coalesce(?,category),''),publication_year=nullif(coalesce(?,publication_year),0),edition=nullif(coalesce(?,edition),0),title=?,author=? WHERE id=? AND owner=? AND visible=1")
+ .bind(e.category).bind(e.publication_year).bind(e.edition)
         .bind(title(&e.title)?)
         .bind(e.author.unwrap_or_default().trim())
-        .bind(a)
-        .bind(u.id)
-        .execute(&app.db)
+        .bind(&a)
+        .bind(&u.id)
+        .execute(&mut *tx)
         .await?;
     if n.rows_affected() == 0 {
         return Err(missing());
     }
+    if let Some(cid) = e.collection {
+        let member: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM collection_items WHERE collection=c.id AND asset=?)
+             FROM collections c WHERE c.id=? AND c.owner=?",
+        )
+        .bind(&a)
+        .bind(&cid)
+        .bind(&u.id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !member {
+            super::check_audience(&mut tx, &cid, e.audience.as_deref().unwrap_or_default()).await?;
+            let wrapped = sqlx::query_scalar("SELECT wrapped FROM assets WHERE id=? AND owner=?")
+                .bind(&a)
+                .bind(&u.id)
+                .fetch_one(&mut *tx)
+                .await?;
+            let key = crate::objects::asset_key(&u, &a, wrapped)?;
+            let pos = sqlx::query_scalar(
+                "SELECT coalesce(max(position),-1)+1 FROM collection_items WHERE collection=?",
+            )
+            .bind(&cid)
+            .fetch_one(&mut *tx)
+            .await?;
+            super::attach(&mut tx, &u.id, key.as_ref(), &cid, &a, pos, None).await?;
+            sqlx::query("UPDATE collections SET revision=revision+1 WHERE id=?")
+                .bind(cid)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+    u.check()?;
+    tx.commit().await?;
     ok()
 }
 

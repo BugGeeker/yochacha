@@ -17,6 +17,7 @@ const singular = new Map([
     "保存后将从本集移出 {count} 项作品。作品仍在「全部媒体」中，其他作品集不受影响。",
     "Saving will remove {count} work from this collection. It’ll remain in All media and other collections.",
   ],
+  ["{count} 部作品", "{count} work"],
   ["{count} 项", "{count} item"],
   ["{count} 项作品", "{count} work"],
   ["{count} 个作品集", "{count} collection"],

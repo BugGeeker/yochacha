@@ -1,3 +1,4 @@
+import { pdf } from "../support/pdf.mjs";
 import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
 import {
@@ -107,6 +108,7 @@ async function run(encrypted) {
       order: scan.items.map((_, i) => i),
     });
     const request = start(preview);
+    request.destinations[0].catalog = { albumCategory: "comic" };
     await rename(join(folder, "2.png"), join(dir, "saved"));
     const task = await b("fnos/imports", request);
     assert.equal((await b("fnos/imports", request)).id, task.id);
@@ -143,6 +145,10 @@ async function run(encrypted) {
       (g) => g.items[0]?.count === 3,
     );
     assert.equal(gallery.items.length, 1);
+    assert.deepEqual(
+      (await b("collections/" + album.id)).items.map((i) => i.filename),
+      preview.items.map((i) => i.name),
+    );
     const sharedPath = "assets/" + failed.asset;
     const query = "?grant=" + share.id;
     const version = await a(sharedPath + "/playback" + query);
@@ -255,6 +261,37 @@ async function run(encrypted) {
     assert.equal((await b("imports")).total, 1);
     await b("imports/" + local.id, undefined, "DELETE");
     assert.equal((await b("gallery")).items[0].count, 3);
+    await set(true);
+    const comics = join(dir, "Books");
+    await mkdir(comics);
+    await writeFile(join(comics, "Set.pdf"), pdf(2));
+    await writeFile(join(comics, "Notes.pdf"), pdf(1));
+    const root = (await b("fnos/roots")).items[0].source;
+    const docs = await b("fnos/scans", { items: [{ ...root, path: "Books" }] });
+    assert.deepEqual(
+      docs.items.map((item) => item.kind),
+      ["pdf", "pdf"],
+    );
+    const docImport = start(docs);
+    docImport.destinations = docs.items.map((item, index) => ({
+      index,
+      folder: item.folder,
+      group: item.name === "Set.pdf" ? "new:Books" : "",
+      catalog: { category: item.name === "Notes.pdf" ? "book" : undefined },
+    }));
+    await b("fnos/imports", docImport);
+    await until(
+      () => b("gallery?view=assets&format=pdf"),
+      (page) => page.items.length === 2,
+    );
+    assert.equal(
+      (await b("gallery?view=assets&category=book")).items[0].pdfPages,
+      1,
+    );
+    assert.equal(
+      (await b("collections")).items.find((c) => c.title === "Books").title,
+      "Books",
+    );
     console.log("fnOS import, encryption=" + encrypted + " OK");
   } finally {
     await s.close();

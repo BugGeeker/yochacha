@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import CategoryField from "../../shared/CategoryField.vue";
+const category = defineModel<string>("category", { required: true }),
+  format = defineModel<string>("format", { required: true });
 import { Button, X } from "@yochacha/ui";
 import type { Studio } from "@yochacha/api-client";
 import type { Mode } from "./useGalleryRoute";
@@ -19,6 +22,13 @@ const include = defineModel<boolean>("include", { required: true });
 </script>
 <template>
   <div class="chips inline">
+    <CategoryField v-model="category" filter />
+    <select v-model="format" :aria-label="$t('文件格式')">
+      <option value="">{{ $t("全部格式") }}</option>
+      <option value="pdf">PDF</option>
+      <option value="image">{{ $t("图片") }}</option>
+      <option value="video">{{ $t("视频") }}</option>
+    </select>
     <template v-if="mode !== 'assets'">
       <select
         v-if="studios.length || studioKey"
@@ -55,9 +65,13 @@ const include = defineModel<boolean>("include", { required: true });
     >
     <Button
       variant="ghost"
-      v-if="selected.length || issue || include || studioKey"
+      v-if="
+        category || format || selected.length || issue || include || studioKey
+      "
       @click="
         selected = [];
+        category = '';
+        format = '';
         issue = '';
         include = false;
         if (studioKey) emit('studio', '');

@@ -1,3 +1,4 @@
+import { pdf } from "../support/pdf.mjs";
 import { test, expect } from "@playwright/test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -68,6 +69,8 @@ test("FPK 成员开关、未授权提示、跨目录混选和后台任务", asyn
     await mkdir(join(root, "[青]春"));
     await writeFile(join(root, "[青]春", "01.png"), img);
     await writeFile(join(root, "cover.png"), img);
+    await writeFile(join(root, "Book 01.pdf"), pdf(1));
+    await writeFile(join(root, "Book 02.pdf"), pdf(1));
     process.env.TRIM_DATA_ACCESSIBLE_PATHS = root;
     await s.restart();
     await signIn();
@@ -81,6 +84,8 @@ test("FPK 成员开关、未授权提示、跨目录混选和后台任务", asyn
     await button(basename(root)).click();
     await page.getByRole("checkbox", { name: "cover.png" }).check();
     await expect(page.getByText(/已选 3 项/)).toBeVisible();
+    for (const name of ["Book 01.pdf", "Book 02.pdf"])
+      await page.getByRole("checkbox", { name }).check();
     await expect(page.locator(".picker")).toBeVisible();
     expect(
       await page
@@ -107,14 +112,24 @@ test("FPK 成员开关、未授权提示、跨目录混选和后台任务", asyn
     }
     await page.setViewportSize({ width: 375, height: 740 });
     await button("确认选择").click();
-    await expect(button("导入 2 项")).toBeEnabled();
-    await button("导入 2 项").click();
+    const book = page.locator("details").filter({ hasText: "Book" });
+    await book.locator("summary").click();
+    await book.getByLabel("作品集名称").fill("Edited");
+    await book.getByRole("button", { name: "移除" }).last().click();
+    await expect(button("导入 3 项")).toBeEnabled({ timeout: 3000 });
+    await expect(book.getByLabel("作品集名称")).toHaveValue("Edited");
+    await button("导入 3 项").click();
     await expect(page.getByRole("dialog", { name: "导入作品" })).toHaveCount(0);
     await page.setViewportSize({ width: 1200, height: 840 });
     await button("处理任务").click();
     await expect(page.getByText("所有任务已完成")).toBeVisible();
     await button("历史记录").click();
     await expect(page.locator(".nas")).toContainText("已提交");
+    const books = (await a("gallery?view=assets&format=pdf")).items;
+    expect(books.map((v) => v.title)).toEqual(["Book 01"]);
+    expect((await a("collections")).items.map((v) => v.title)).toContain(
+      "Edited",
+    );
   } finally {
     process.env = original;
     await s.close();

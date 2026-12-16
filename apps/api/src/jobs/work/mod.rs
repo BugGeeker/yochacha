@@ -37,6 +37,7 @@ struct Task<'a> {
 }
 mod cleanup;
 mod image;
+mod pdf;
 mod previews;
 mod reading;
 pub(crate) use reading::fill_reading;
@@ -100,7 +101,13 @@ pub async fn run(app: &App, a: &str, g: &Grant) -> Result<()> {
         mime.starts_with("image/") && mime != "image/avif",
     )
     .await?;
-    let mut outcome = if mime.starts_with("video/") {
+    let mut outcome = if mime == "application/pdf" {
+        if t.existing("thumb").await?.is_none() {
+            let thumb = t.pdf_thumb().await?;
+            t.save("thumb", "image/webp", &thumb, None).await?;
+        }
+        Outcome::source(None)
+    } else if mime.starts_with("video/") {
         t.video(mime, settings.video.unwrap_or_default()).await?
     } else {
         t.image(mime, settings.image.unwrap_or_default(), pixels)

@@ -3,6 +3,7 @@ import { checkedTags } from "./checkedTags";
 export function fields(d: Collection) {
   return {
     title: d.title,
+    category: d.category ?? "",
     studio: d.studio ?? "",
     creators: d.creators.map((p) => p.name),
     issue: d.issue ? String(d.issue) : "",

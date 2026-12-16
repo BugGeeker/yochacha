@@ -161,6 +161,8 @@ impl Distribution {
     fn selected(&self, purpose: &str, mime: &str) -> bool {
         if purpose == "thumb" {
             self.thumbs
+        } else if mime == "application/pdf" {
+            false
         } else if mime.starts_with("video/") {
             self.videos
         } else {

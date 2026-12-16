@@ -61,7 +61,9 @@ pub(super) async fn read(
     let mut tx = app.db.begin().await?;
     let grant = q.grant.as_deref();
     let (revision,mode):(i64,String)=sqlx::query_as(
-        "SELECT revision,CASE WHEN order_mode='global' THEN (SELECT video_position FROM settings) ELSE order_mode END
+        "SELECT revision,CASE
+         WHEN order_mode='global' AND (SELECT presentation FROM collection_layout WHERE id=?1) IN ('comic','periodical') THEN 'series'
+         WHEN order_mode='global' THEN (SELECT video_position FROM settings) ELSE order_mode END
          FROM collections WHERE id=?1 AND ((owner=?2 AND ?3 IS NULL)
             OR EXISTS(SELECT 1 FROM shares WHERE recipient=?2 AND collection=?1 AND id=?3))")
         .bind(&cid).bind(&u.id).bind(grant).fetch_one(&mut *tx).await?;
@@ -134,7 +136,7 @@ pub(super) async fn read(
 
 async fn header(tx: &mut Tx<'_>, cid: &str, grant: Option<&str>) -> Result<Card> {
     let row=sqlx::query("WITH card AS MATERIALIZED (SELECT * FROM collection_cards WHERE id=?1)
-        SELECT c.id,c.title,'collection' kind,NULL creator,c.issue,c.studio,s.name studio_name,NULL author,c.effective cover,
+        SELECT c.id,c.category,c.title,'collection' kind,NULL creator,c.issue,c.studio,s.name studio_name,NULL author,c.effective cover,
           (SELECT count(*) FROM collection_items WHERE collection=c.id AND media_class>=0) n,
           coalesce((SELECT group_concat(name) FROM tags WHERE target=c.id AND owner=c.owner AND kind='collection'),'') tags,
           v.id thumbnail,f.x fx,f.y fy,NULL width,NULL height,NULL duration,NULL filename
@@ -155,7 +157,7 @@ async fn header(tx: &mut Tx<'_>, cid: &str, grant: Option<&str>) -> Result<Card>
 async fn cards(tx: &mut Tx<'_>, keys: &[Key], grant: Option<&str>) -> Result<Vec<Card>> {
     let ids: Vec<_> = keys.iter().map(|k| &k.id).collect();
     let rows=sqlx::query(
-        "SELECT a.id,a.name filename,a.title,a.kind,a.author,a.width,a.height,a.duration,a.id cover,1 n,
+        "SELECT a.id,a.name filename,a.title,a.kind,a.category,a.pdf_pages,a.publication_year,a.edition,a.author,a.width,a.height,a.duration,a.id cover,1 n,
           coalesce((SELECT group_concat(name) FROM tags WHERE owner=a.owner AND target=a.id AND kind='asset'),'') tags,
           v.id thumbnail,f.x fx,f.y fy,
           (SELECT id FROM variants WHERE asset=a.id AND purpose='main' AND verified=1 AND mime LIKE 'image/%') main_image

@@ -45,6 +45,9 @@ pub(super) async fn snapshot(tx: &mut Tx<'_>, owner: &str) -> Result<Activity> {
         .fetch_all(&mut **tx)
         .await?;
         result.estimate(time, images, videos, &samples);
+        if running + queued > images + videos {
+            result.minutes = None;
+        }
     }
     Ok(result)
 }
