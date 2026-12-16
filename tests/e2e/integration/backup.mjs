@@ -12,6 +12,8 @@ import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
+  mkdtemp,
+  rm,
   open,
   stat,
   readFile,
@@ -20,6 +22,7 @@ import {
   unlink,
 } from "node:fs/promises";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 const hash = (b) => createHash("sha256").update(b).digest("hex");
 async function wait(a, id) {
   for (let n = 0; n < 300; n++) {
@@ -52,6 +55,13 @@ async function restored(a, token) {
 }
 const size = 4 << 20;
 for (const encrypted of [false, true]) {
+  const nas = await mkdtemp(join(tmpdir(), "yo-backup-fnos-"));
+  Object.assign(process.env, {
+    YOCHACHA_FPK: "1",
+    TRIM_APPDEST: nas,
+    TRIM_API_TOKEN: "",
+    TRIM_DATA_ACCESSIBLE_PATHS: nas,
+  });
   const s = await server(0),
     target = await server(0),
     a = client(s.base),
@@ -86,6 +96,23 @@ for (const encrypted of [false, true]) {
     await guest("sessions", member);
     if (encrypted)
       await guest("vault/verify-recovery", await guest("vault/setup", member));
+    // A restore on a different NAS must not inherit grants or resume source reads.
+    const guestId = (await a("admin/users")).items.find((u) => !u.admin).id;
+    const permission = "admin/users/" + guestId + "/fnos-import";
+    await a(permission, { enabled: true, username: member.username }, "PUT");
+    await writeFile(join(nas, "moved.png"), src);
+    const root = (await guest("fnos/roots")).items[0].source;
+    const previewNas = await guest("fnos/scans", {
+      items: [{ ...root, path: "moved.png" }],
+    });
+    await unlink(join(nas, "moved.png"));
+    const taskNas = await guest("fnos/imports", {
+      scan: previewNas.id,
+      request: password(),
+      order: [0],
+      processing: {},
+      destinations: [{ folder: "", group: "" }],
+    });
     assert.equal((await a("status")).skinTone, "off");
     assert.equal((await guest("status")).skinTone, "off");
     await guest("me/skin-tone", { skinTone: "natural" }, "PATCH");
@@ -278,7 +305,7 @@ for (const encrypted of [false, true]) {
       token,
     );
     const plan = await b(preview, source, "POST", 200, token);
-    assert.equal(plan.manifest.schema, 17);
+    assert.equal(plan.manifest.schema, 18);
     assert.equal(plan.manifest.assets, 2);
     await b(
       "admin/restores/" + plan.id + "/start",
@@ -329,6 +356,14 @@ for (const encrypted of [false, true]) {
     await receiver("admin/backups", undefined, "GET", 403);
     await b("sessions", login);
     assert.equal((await b("status")).skinTone, "sakura");
+    assert.equal((await receiver("status")).fnosImport, false);
+    await receiver("fnos/imports", undefined, "GET", 403);
+    await b(permission, { enabled: true, username: member.username }, "PUT");
+    const restoredNas = (await receiver("fnos/imports")).items.find(
+      (t) => t.id === taskNas.id,
+    );
+    assert.equal(restoredNas.state, "cancelled");
+    assert.equal(restoredNas.failed, 0);
     assert.deepEqual((await b("studios")).items[0].profile, profile);
     for (const [i, path] of photos.entries()) {
       assert.deepEqual(await b(path), images[i]);
@@ -459,5 +494,6 @@ for (const encrypted of [false, true]) {
   } finally {
     await s.close();
     await target.close();
+    await rm(nas, { recursive: true, force: true });
   }
 }

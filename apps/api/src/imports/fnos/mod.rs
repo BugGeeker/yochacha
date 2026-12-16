@@ -1,0 +1,211 @@
+mod browse;
+mod paths;
+mod tasks;
+mod worker;
+use crate::{
+    auth::User,
+    http::error::{Reply, Result, Success, denied, expired, missing, ok},
+    state::{App, Tx, now},
+};
+use axum::{
+    Json,
+    extract::{Path, State},
+};
+use serde::Deserialize;
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
+use tokio::sync::Semaphore;
+use tokio_util::sync::CancellationToken;
+use utoipa::ToSchema;
+use utoipa_axum::{router::OpenApiRouter, routes};
+
+pub(crate) fn enabled() -> bool {
+    std::env::var("YOCHACHA_FPK").as_deref() == Ok("1")
+        && std::env::var_os("TRIM_APPDEST").is_some()
+}
+pub(crate) struct Runtime {
+    scans: Mutex<HashMap<String, Arc<browse::Scan>>>,
+    tokens: Mutex<HashMap<String, CancellationToken>>,
+    running: Mutex<HashMap<String, CancellationToken>>,
+    scanning: Semaphore,
+    copying: Semaphore,
+}
+impl Default for Runtime {
+    fn default() -> Self {
+        Self {
+            running: Default::default(),
+            scans: Default::default(),
+            tokens: Default::default(),
+            scanning: Semaphore::new(2),
+            copying: Semaphore::new(2),
+        }
+    }
+}
+impl Runtime {
+    pub(crate) fn reap(&self) {
+        let time = now();
+        self.scans.lock().unwrap().retain(|_, s| s.expires > time);
+    }
+    fn token(&self, owner: &str) -> CancellationToken {
+        self.tokens
+            .lock()
+            .unwrap()
+            .entry(owner.into())
+            .or_default()
+            .clone()
+    }
+    pub(crate) fn stop(&self, owner: &str) {
+        if let Some(t) = self.tokens.lock().unwrap().remove(owner) {
+            t.cancel()
+        }
+        self.scans.lock().unwrap().retain(|_, s| s.owner != owner);
+    }
+}
+pub(super) struct Permit {
+    pub owner: String,
+    pub task: String,
+    pub encrypted: bool,
+    pub cancel: CancellationToken,
+    pub keys: HashMap<String, Option<yo_crypto::Key>>,
+    end: i64,
+    deadline: tokio::time::Instant,
+    epoch: i64,
+}
+impl Permit {
+    pub async fn check_roots<'a>(&self, used: impl IntoIterator<Item = &'a str>) -> Result<()> {
+        let roots = paths::roots(&self.owner, self.epoch).await?;
+        if used.into_iter().any(|root| !roots.contains_key(root)) {
+            return Err(crate::http::error::conflict(
+                "请在 fnOS 应用设置中添加允许访问的路径",
+            ));
+        }
+        self.check()
+    }
+    pub fn check(&self) -> Result<()> {
+        if self.cancel.is_cancelled()
+            || now() >= self.end
+            || tokio::time::Instant::now() >= self.deadline
+        {
+            return Err(expired());
+        }
+        Ok(())
+    }
+}
+async fn access(app: &App, u: &User) -> Result<i64> {
+    if !enabled() {
+        return Err(missing());
+    }
+    u.check()?;
+    sqlx::query_scalar("SELECT fnos_epoch FROM users WHERE id=? AND (admin=1 OR fnos_import=1)")
+        .bind(&u.id)
+        .fetch_optional(&app.db)
+        .await?
+        .ok_or_else(denied)
+}
+
+#[derive(Deserialize, ToSchema)]
+struct FnosPermission {
+    username: String,
+    enabled: bool,
+}
+#[utoipa::path(put,path="/admin/users/{id}/fnos-import",operation_id="setFnosPermission",params(("id"=String,Path)),request_body=FnosPermission,responses((status=200,body=Success)))]
+async fn permission(
+    State(app): State<App>,
+    u: User,
+    Path(id): Path<String>,
+    Json(req): Json<FnosPermission>,
+) -> Reply {
+    u.admin()?;
+    if !enabled() {
+        return Err(missing());
+    }
+    let gate = app.gate.lock().await;
+    u.check()?;
+    let mut tx = crate::auth::member_tx(&app, &id, &req.username).await?;
+    sqlx::query(
+        "UPDATE users SET fnos_import=?1, fnos_epoch=fnos_epoch+1 WHERE id=?2 AND fnos_import!=?1",
+    )
+    .bind(req.enabled)
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
+    let mut objects = vec![];
+    if !req.enabled {
+        app.fnos.stop(&id);
+        objects = cleanup(&mut tx, &id, None).await?;
+    }
+    tx.commit().await?;
+    drop(gate);
+    for v in objects {
+        crate::objects::discard(&app, &v).await?
+    }
+    ok()
+}
+
+// The same gate serializes the permission update and the final batch commit.
+// Never infer that a committed item is disposable just because it is not yet visible.
+pub(crate) async fn cleanup(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    task: Option<&str>,
+) -> Result<Vec<String>> {
+    let objects=sqlx::query_scalar::<_,String>("INSERT OR IGNORE INTO staging SELECT v.id FROM variants v JOIN assets a ON a.id=v.asset JOIN imports i ON i.id=a.batch WHERE i.owner=?1 AND a.owner=?1 AND i.state='open' AND i.fnos_task IS NOT NULL AND (?2 IS NULL OR i.fnos_task=?2) RETURNING id").bind(owner).bind(task).fetch_all(&mut **tx).await?;
+    for stmt in [
+        "DELETE FROM assets WHERE owner=?1 AND batch IN (SELECT id FROM imports WHERE owner=?1 AND state='open' AND fnos_task IS NOT NULL AND (?2 IS NULL OR fnos_task=?2))",
+        "DELETE FROM imports WHERE owner=?1 AND state='open' AND fnos_task IS NOT NULL AND (?2 IS NULL OR fnos_task=?2)",
+        "DELETE FROM fnos_items WHERE submitted=0 AND task IN (SELECT id FROM fnos_tasks WHERE owner=?1 AND (?2 IS NULL OR id=?2))",
+        "UPDATE fnos_tasks SET state='cancelled',error=NULL WHERE owner=?1 AND state!='done' AND (?2 IS NULL OR id=?2)",
+    ] {
+        sqlx::query(stmt)
+            .bind(owner)
+            .bind(task)
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(objects)
+}
+
+pub(super) async fn split_failed(tx: &mut Tx<'_>, task: &str, batch: &str) -> Result<()> {
+    let failed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM assets a JOIN fnos_items f ON f.asset=a.id WHERE a.batch=? AND f.task=? AND reason IS NOT NULL)").bind(batch).bind(task).fetch_one(&mut **tx).await?;
+    if failed {
+        // Move only unfilled placeholders to a retry batch. Keep their original keys,
+        // destination, and preference revision. Local upload completeness stays strict.
+        let new = crate::state::id();
+        sqlx::query("INSERT INTO imports(id,owner,request,created,processing,revision,fnos_task) SELECT ?1,owner,?1,created,processing,revision,fnos_task FROM imports WHERE id=?2 AND fnos_task=?3").bind(&new).bind(batch).bind(task).execute(&mut **tx).await?;
+        sqlx::query("UPDATE assets SET batch=? WHERE batch=? AND original_size IS NULL AND id IN (SELECT asset FROM fnos_items WHERE task=? AND reason IS NOT NULL)").bind(&new).bind(batch).bind(task).execute(&mut **tx).await?;
+    }
+    Ok(())
+}
+pub(super) async fn restore_order(
+    tx: &mut Tx<'_>,
+    task: &str,
+    asset: &str,
+    cid: &str,
+) -> Result<()> {
+    let row: Option<i64> =
+        sqlx::query_scalar("SELECT ordinal FROM fnos_items WHERE asset=? AND task=? AND retried=1")
+            .bind(asset)
+            .bind(task)
+            .fetch_optional(&mut **tx)
+            .await?;
+    let Some(ordinal) = row else { return Ok(()) };
+    let next:Option<i64>=sqlx::query_scalar("SELECT i.original_position FROM fnos_items f JOIN collection_items i ON i.asset=f.asset WHERE f.task=? AND f.ordinal>? AND i.collection=? ORDER BY f.ordinal LIMIT 1").bind(task).bind(ordinal).bind(cid).fetch_optional(&mut **tx).await?;
+    if let Some(pos) = next {
+        sqlx::query("UPDATE collection_items SET original_position=CASE WHEN asset=? THEN ? ELSE original_position+1 END WHERE collection=? AND original_position>=?").bind(asset).bind(pos).bind(cid).bind(pos).execute(&mut **tx).await?;
+    }
+    Ok(())
+}
+pub(super) fn routes() -> OpenApiRouter<App> {
+    OpenApiRouter::new()
+        .routes(routes!(permission))
+        .routes(routes!(browse::roots))
+        .routes(routes!(browse::list))
+        .routes(routes!(browse::scan))
+        .routes(routes!(browse::read, browse::cancel))
+        .routes(routes!(tasks::start, tasks::list))
+        .routes(routes!(tasks::detail, tasks::cancel))
+        .routes(routes!(tasks::retry))
+        .routes(routes!(tasks::authorize))
+}

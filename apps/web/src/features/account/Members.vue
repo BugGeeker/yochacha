@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import {
+  setFnosPermission,
   createUser,
   deleteMember,
   listUsers,
@@ -10,6 +11,7 @@ import {
 } from "@yochacha/api-client";
 import {
   Button,
+  HardDrive,
   Modal,
   TextField,
   PencilLine,
@@ -56,6 +58,23 @@ function edit(mode: typeof action.value, user?: Member) {
   target.value = user;
   name.value = user?.username ?? "";
   password.value = "";
+}
+const revoke = ref<Member>();
+function toggleFnos(user: Member) {
+  if (user.fnosImport) {
+    error.value = "";
+    revoke.value = user;
+  } else setAccess(user, true);
+}
+function setAccess(user: Member, enabled: boolean) {
+  void run(async () => {
+    await setFnosPermission({
+      id: user.id,
+      body: { enabled, username: user.username },
+    });
+    user.fnosImport = enabled;
+    revoke.value = undefined;
+  });
 }
 function save() {
   void run(async () => {
@@ -111,7 +130,49 @@ function save() {
         ><Plus />{{ $t("创建账号") }}</Button
       >
     </div>
-    <p v-if="error && !action" class="error" role="alert">{{ $t(error) }}</p>
+    <p v-if="error && !action && !revoke" class="error" role="alert">
+      {{ $t(error) }}
+    </p>
+    <div
+      class="access-note"
+      v-if="users.some((u) => u.fnosImport !== undefined)"
+    >
+      <HardDrive aria-hidden="true" /><small>{{
+        $t("允许从 fnOS 导入的成员可访问私匣当前及以后获授权的全部目录。")
+      }}</small>
+    </div>
+    <Modal
+      v-if="revoke"
+      :open="true"
+      :title="$t('关闭 fnOS 导入权限')"
+      @update:open="!busy && (revoke = undefined)"
+    >
+      <div class="stack">
+        <strong>{{ revoke.username }}</strong>
+        <p>
+          {{
+            $t(
+              "关闭后将终止并清理该成员未提交的 fnOS 导入。已提交的作品和源文件不受影响。",
+            )
+          }}
+        </p>
+        <p v-if="error" class="error" role="alert">{{ $t(error) }}</p>
+        <div class="row">
+          <Button
+            variant="ghost"
+            :disabled="busy"
+            @click="revoke = undefined"
+            >{{ $t("取消") }}</Button
+          >
+          <Button
+            variant="danger"
+            :loading="busy"
+            @click="setAccess(revoke, false)"
+            >{{ $t("确认关闭") }}</Button
+          >
+        </div>
+      </div>
+    </Modal>
     <div class="list">
       <article v-for="user in visible" :key="user.id">
         <span class="avatar" :class="{ admin: user.admin }"
@@ -122,6 +183,19 @@ function save() {
             $t(user.admin ? "管理员" : user.pending ? "等待首次登录" : "成员")
           }}</small>
         </div>
+        <label
+          v-if="!user.admin && user.fnosImport !== undefined"
+          class="fnos-permission"
+        >
+          <input
+            type="checkbox"
+            :checked="user.fnosImport"
+            :disabled="busy"
+            :aria-label="$t('允许从 fnOS 导入') + ' ' + user.username"
+            @click.prevent="toggleFnos(user)"
+          />
+          <span>{{ $t("允许从 fnOS 导入") }}</span>
+        </label>
         <button
           class="icon"
           :aria-label="$t('修改用户名') + ' ' + user.username"
@@ -217,6 +291,70 @@ function save() {
   </section>
 </template>
 <style scoped>
+.access-note {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+}
+.access-note svg {
+  margin-top: 2px;
+  color: var(--accent);
+  flex: none;
+}
+.fnos-permission {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  min-height: 44px;
+  cursor: pointer;
+  margin-right: 12px;
+}
+.fnos-permission input {
+  appearance: none;
+  flex: none;
+  position: relative;
+  background: var(--line);
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  border: 1px solid color-mix(in srgb, var(--muted) 50%, transparent);
+  border-radius: 16px;
+  cursor: pointer;
+}
+.fnos-permission input::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  background: var(--fg);
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  transition: transform 0.15s;
+}
+.fnos-permission input:checked {
+  background: var(--button);
+  border-color: var(--accent);
+}
+.fnos-permission input:checked::before {
+  transform: translateX(14px);
+}
+.fnos-permission:has(:checked) {
+  color: var(--accent);
+}
+@media (max-width: 600px) {
+  article:has(.fnos-permission) {
+    flex-wrap: wrap;
+  }
+  .fnos-permission {
+    order: 1;
+    flex-basis: 100%;
+    margin: 0 7px 0 44px;
+    justify-content: space-between;
+    flex-direction: row-reverse;
+  }
+}
 .member-tools,
 article,
 .search-member,

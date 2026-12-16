@@ -25,6 +25,7 @@ pub(crate) fn now() -> i64 {
 #[derive(Clone)]
 pub(crate) struct App(pub(crate) Arc<Inner>);
 pub(crate) struct Inner {
+    pub(crate) fnos: crate::imports::fnos::Runtime,
     pub(crate) cdn: crate::media::cdn::Service,
     pub(crate) backup: backup::Control,
     pub(crate) db: SqlitePool,

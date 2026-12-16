@@ -17,7 +17,7 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def verify(package, fingerprint, version, platform):
+def read_archive(package):
     files = {}
     with tarfile.open(package, "r:gz") as archive:
         seen = set()
@@ -31,6 +31,11 @@ def verify(package, fingerprint, version, platform):
             require(entry.isfile(), "Unexpected archive entry")
             files[entry.name] = archive.extractfile(entry).read()
 
+    return files
+
+
+def verify(package, fingerprint, version, platform):
+    files = read_archive(package)
     cert = files.pop("META-INF/developer.crt")
     index = files.pop("META-INF/checksums.json")
     signature = json.loads(files.pop("META-INF/signature.json"))
@@ -54,8 +59,15 @@ def verify(package, fingerprint, version, platform):
     for item in inventory["files"]:
         require(sums.pop(item["path"]) == item["sha256"], "Invalid package checksum")
     require(not sums, "Unsigned files")
+    check_payload(files, version, platform)
+
+
+def check_payload(files, version, platform):
     require(b"docker" not in (files["config/resource"] + files["manifest"]).lower(),
             "Unexpected Docker dependency")
+    require(json.loads(files["config/resource"]) == {"api-scope": ["trim.file.sharedAccess"]},
+            "Unexpected fnOS API permissions")
+    require(b"export YOCHACHA_FPK=1" in files["cmd/main"], "Missing FPK feature flag")
     privilege = json.loads(files["config/privilege"])
     require(privilege == {"defaults": {"run-as": "package"}, "username": "yochacha",
                           "groupname": "yochacha"}, "Unexpected service privileges")

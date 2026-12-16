@@ -1,4 +1,3 @@
-use super::shares::wrap;
 use crate::auth::User;
 use crate::gallery::{Collection, detail};
 use crate::http::error::{Reply, Result, bad, conflict};
@@ -148,7 +147,18 @@ pub(super) async fn membership(
     for a in &req.items {
         if !old.contains(a) {
             pos += 1;
-            attach(&mut tx, &u, &cid, a, pos, None).await?;
+            let key = if u.encrypted {
+                let wrapped =
+                    sqlx::query_scalar("SELECT wrapped FROM assets WHERE id=? AND owner=?")
+                        .bind(a)
+                        .bind(&u.id)
+                        .fetch_one(&mut *tx)
+                        .await?;
+                crate::objects::asset_key(&u, a, wrapped)?
+            } else {
+                None
+            };
+            attach(&mut tx, &u.id, key.as_ref(), &cid, a, pos, None).await?;
         }
     }
     sqlx::query("UPDATE collections SET cover=NULL WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM collection_items WHERE collection=?1 AND asset=cover)").bind(&cid).execute(&mut *tx).await?;
@@ -173,18 +183,19 @@ pub(super) async fn queue_cover(tx: &mut Tx<'_>, cid: &str) -> Result<()> {
 
 pub async fn attach(
     tx: &mut Tx<'_>,
-    u: &User,
+    owner: &str,
+    key: Option<&yo_crypto::Key>,
     cid: &str,
     a: &str,
     pos: i64,
     committing: Option<&str>,
 ) -> Result<()> {
     // Only commit may reserve a position for an unpublished item from its own batch.
-    let asset = sqlx::query(
+    sqlx::query(
         "SELECT wrapped FROM assets WHERE owner=?1 AND id=?2 AND (visible=1 OR batch=?4)
       AND EXISTS(SELECT 1 FROM collections WHERE owner=?1 AND id=?3)",
     )
-    .bind(&u.id)
+    .bind(owner)
     .bind(a)
     .bind(cid)
     .bind(committing)
@@ -197,18 +208,10 @@ pub async fn attach(
         .execute(&mut **tx)
         .await?;
     queue_cover(tx, cid).await?;
-    if u.encrypted {
+    if let Some(key) = key {
         let grants=sqlx::query("SELECT s.id,u.public_key FROM shares s JOIN users u ON s.recipient=u.id WHERE s.collection=?").bind(cid).fetch_all(&mut **tx).await?;
         for g in grants {
-            wrap(
-                tx,
-                u,
-                g.get("id"),
-                g.get("public_key"),
-                a,
-                asset.get("wrapped"),
-            )
-            .await?
+            super::shares::wrap_key(tx, key, g.get("id"), g.get("public_key"), a).await?
         }
     }
     Ok(())

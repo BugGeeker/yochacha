@@ -74,6 +74,7 @@ if running; then
     fi
     stop_service || fail "停止私匣失败，请检查应用状态后重试。"
 fi
+export YOCHACHA_FPK=1
 export YOCHACHA_SECURE=0
 if [[ -f "$var/https-only" ]]; then export YOCHACHA_SECURE=1; fi
 mkdir -p "$YOCHACHA_DATA"

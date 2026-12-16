@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Button, CloudUpload, FolderOpen, Meter, Modal } from "@yochacha/ui";
+import FnosFilePicker from "../../shared/fnos/FnosFilePicker.vue";
+import {
+  HardDrive,
+  Button,
+  CloudUpload,
+  FileImage,
+  FolderOpen,
+  Meter,
+  Modal,
+} from "@yochacha/ui";
 import { processingSummary } from "../../shared/processing";
 import ProcessingOptions from "./ProcessingOptions.vue";
 import { useImport } from "./useImport";
@@ -11,9 +20,15 @@ const props = defineProps<{
   studio?: string;
 }>();
 const emit = defineEmits<{ close: []; success: [] }>();
+const picking = ref(false);
 const files = ref<HTMLInputElement>(),
   directory = ref<HTMLInputElement>();
 const {
+  fnos,
+  scan,
+  scanning,
+  selectFnos,
+  cancelScan,
   processing,
   studios,
   recognize,
@@ -44,6 +59,7 @@ const {
   remove,
   done,
   skipped,
+  unreadable,
 } = useImport(props.creator, props.collection, props.studio);
 const shared = computed(() => {
   const targets = new Set(folders.value.map(({ group }) => group.mode));
@@ -63,16 +79,55 @@ defineExpose({ accept });
       @dragover.prevent
       @drop.prevent.stop="$event.dataTransfer && drop($event.dataTransfer)"
     >
-      <div class="stack" :class="{ drop: !entries.length }" v-if="!request">
+      <div class="row" v-if="scanning">
+        <span role="status">{{ $t("正在扫描 fnOS 文件…") }}</span>
+        <Button @click="cancelScan">{{ $t("取消") }}</Button>
+      </div>
+      <div v-else-if="scan" class="source-info">
+        <HardDrive aria-hidden="true" />
+        <strong
+          >{{ $t("从 fnOS 导入") }} ·
+          {{ $t("{count} 项", { count: entries.length }) }}</strong
+        >
+        <small>{{
+          $t(
+            "确认后将在后台复制，保留源文件。退出登录后仍会继续，可在「处理任务」查看进度。",
+          )
+        }}</small>
+      </div>
+      <div
+        class="stack"
+        :class="{ drop: !entries.length }"
+        v-else-if="!request"
+      >
         <CloudUpload v-if="!entries.length" />
         <h3 v-if="!entries.length">{{ $t("将图片、视频或文件夹拖到这里") }}</h3>
-        <div class="inline">
-          <Button @click="files?.click()" :disabled="busy">{{
-            $t("选择文件")
-          }}</Button><Button @click="directory?.click()" :disabled="busy"
+        <div class="inline" :class="{ sources: fnos && !entries.length }">
+          <Button @click="files?.click()" :disabled="busy"
+            ><FileImage v-if="fnos && !entries.length" aria-hidden="true" />{{
+              $t("选择文件")
+            }}</Button
+          ><Button @click="directory?.click()" :disabled="busy"
             ><FolderOpen />{{ $t("选择文件夹") }}</Button
           >
+          <Button
+            class="nas-source"
+            v-if="fnos && !entries.length"
+            :disabled="busy"
+            @click="picking = true"
+            ><HardDrive />{{ $t("从 fnOS 导入") }}</Button
+          >
         </div>
+        <FnosFilePicker
+          v-if="picking"
+          @cancel="picking = false"
+          @select="
+            (items) => {
+              picking = false;
+              selectFnos(items);
+            }
+          "
+        />
         <input
           ref="files"
           type="file"
@@ -90,6 +145,11 @@ defineExpose({ accept });
           @change="choose"
         />
       </div>
+      <small v-if="unreadable">{{
+        $t("已跳过 {count} 个无法读取的项目，请检查 fnOS 路径授权。", {
+          count: unreadable,
+        })
+      }}</small>
       <small v-if="skipped">{{
         $t("已跳过 {count} 个不支持的文件。", { count: skipped })
       }}</small>
@@ -123,7 +183,7 @@ defineExpose({ accept });
         :value="(100 * done) / entries.length"
         :label="done + ' / ' + entries.length + '　' + current"
       />
-      <small v-if="entries.length && !request">{{
+      <small v-if="entries.length && !request && !scan">{{
         $t(
           "提交后记住设置。仅保留处理后的文件，无法安全转换时保留原文件并提示。请自行备份原件。",
         )
@@ -132,7 +192,7 @@ defineExpose({ accept });
       <p role="alert" class="error" v-if="error">
         {{ $t(error, { name: invalidFile }) }}
       </p>
-      <footer>
+      <footer v-if="entries.length || !fnos">
         <p v-if="shared.length" class="audience">
           <template v-if="shared.length === 1">{{
             $t("已共享给 {count} 人。接收者也可下载自动保留的原文件。", {
@@ -178,6 +238,55 @@ defineExpose({ accept });
 <style scoped>
 .stack {
   grid-template-columns: minmax(0, 1fr);
+}
+.source-info {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  align-items: center;
+}
+.source-info svg {
+  grid-row: 1/3;
+  align-self: start;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  width: 36px;
+  height: 36px;
+  padding: 9px;
+  border-radius: 10px;
+}
+.source-info small {
+  line-height: 1.6;
+}
+.sources {
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.sources :deep(.nas-source) {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.sources :deep(.nas-source:hover) {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+@media (max-width: 600px) {
+  .drop .sources {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sources :deep(.nas-source) {
+    grid-column: 1/-1;
+  }
+  .sources :deep(.btn) {
+    padding: 6px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .sources :deep(svg) {
+    flex: none;
+  }
 }
 .audience {
   margin-bottom: 6px;

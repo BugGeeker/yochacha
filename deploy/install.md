@@ -64,6 +64,14 @@ YOCHACHA_DATA="$HOME/yochacha-data" YOCHACHA_BIND=127.0.0.1:4480 ./start.sh
 
 使用 HTTPS 反代时，在 NAS 上创建标记文件 `touch /var/apps/yochacha/var/https-only` 并重启应用。之后从 HTTPS 地址登录，桌面图标的 HTTP 直连无法维持安全会话。
 
+### 允许私匣读取 NAS 目录
+
+在 fnOS 应用中心打开「Yochacha 私匣」的应用设置，**添加允许访问的路径**，只选需要导入的目录。回到私匣「导入 → 从 fnOS 导入」，刷新已授权目录。应用以专用账号 `yochacha` 读取文件，无需 root，也无需开放整个存储空间。
+
+FPK 通过 [fnOS 共享授权接口](https://developer.fnnas.com/api/authorization/shared-access) 查询应用获准访问的目录。查询失败时暂停读取，请检查授权后重试。如果系统只在应用启动时提供路径，新增或移除目录后都要重启私匣。重启后请在「处理任务」中重新授权未完成的任务。
+
+默认仅私匣管理员可以使用此功能。管理员给成员开启权限后，该成员可以浏览和导入应用获准访问的**全部目录**，包括以后新增的目录。详见[从 fnOS 导入](usage.md#从-fnos-导入)。
+
 **旧 Docker 型 FPK 迁移**　先导出完整加密备份，离线保存并试恢复。停止旧应用，确认卸载时保留 `yochacha-fnos-library` 卷。安装原生 FPK 后从备份恢复，核对数据再处理旧卷。原生版不会自动接管 Docker 卷。
 
 ## 从源码构建 Docker 镜像

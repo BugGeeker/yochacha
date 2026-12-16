@@ -85,11 +85,12 @@ pub(super) async fn list(
     Query(filter): Query<JobFilter>,
 ) -> Result<Json<Jobs>> {
     let mut tx = app.db.begin().await?;
-    let incomplete =
-        sqlx::query_scalar("SELECT count(*) FROM imports WHERE owner=? AND state='open'")
-            .bind(&u.id)
-            .fetch_one(&mut *tx)
-            .await?;
+    let incomplete = sqlx::query_scalar(
+        "SELECT count(*) FROM imports WHERE owner=? AND fnos_task IS NULL AND state='open'",
+    )
+    .bind(&u.id)
+    .fetch_one(&mut *tx)
+    .await?;
     let limit = filter.limit.unwrap_or(20).clamp(1, 500);
     // A notice filter selects completed jobs even without an explicit history flag.
     if filter.grouped || (filter.batch.is_none() && !filter.history && !filter.notices) {

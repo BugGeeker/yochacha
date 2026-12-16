@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { ref } from "vue";
+import FnosTasks from "./FnosTasks.vue";
 import { processingSummary } from "../../shared/processing";
 import { locale } from "../../locale";
 import {
@@ -29,6 +31,8 @@ import {
 } from "@yochacha/ui";
 import { bytes } from "../../shared/format";
 import { useJobPages, tabs, size } from "./useJobPages";
+const fnosActive = ref(false);
+const fnosTasks = ref<InstanceType<typeof FnosTasks>>();
 const props = defineProps<{ status: Status; pulse: number }>();
 const emit = defineEmits<{ close: []; refresh: [] }>();
 const {
@@ -93,7 +97,10 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
           class="icon"
           :disabled="busy"
           :aria-label="$t('刷新')"
-          @click="reload"
+          @click="
+            reload();
+            fnosTasks?.refresh();
+          "
         >
           <RefreshCw />
         </button>
@@ -234,6 +241,20 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
           </div>
         </template>
         <template v-else-if="data">
+          <FnosTasks
+            ref="fnosTasks"
+            v-if="
+              status.fnosImport &&
+              (overview || (tab === '历史记录' && !filtered && !offset))
+            "
+            :key="tab"
+            :history="!overview"
+            @active="fnosActive = $event"
+            @refresh="
+              reload();
+              emit('refresh');
+            "
+          />
           <template v-if="overview">
             <button
               v-if="count"
@@ -290,6 +311,7 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
             </button>
             <div
               v-if="
+                !(status.fnosImport && fnosActive) &&
                 !count &&
                 !data.total &&
                 !data.covers.pending &&
@@ -308,7 +330,18 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
               /></Button>
             </div>
           </template>
-          <div v-else-if="!data.items.length" class="task-empty">
+          <div
+            v-else-if="
+              !data.items.length &&
+              !(
+                status.fnosImport &&
+                tab === '历史记录' &&
+                !filtered &&
+                fnosActive
+              )
+            "
+            class="task-empty"
+          >
             <Clock3 />{{ $t("暂无记录") }}
           </div>
           <article v-for="j in data.items" :key="j.id" class="job">

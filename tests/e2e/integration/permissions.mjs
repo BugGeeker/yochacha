@@ -14,6 +14,9 @@ import {
 // Keep the deny checks in sync with the admin API. Supply parseable bodies so
 // validation failures cannot pass for authorization decisions.
 async function adminOnly(member, admin, target, encrypted) {
+  assert.equal((await admin("status")).fnosImport, undefined);
+  await admin("fnos/roots", undefined, "GET", 404);
+  await member("fnos/roots", undefined, "GET", 404);
   const { config, revision } = await admin("admin/cdn");
   const pass = password();
   const id = target.id;
@@ -50,6 +53,7 @@ async function adminOnly(member, admin, target, encrypted) {
     updateSettings: { hours: 12, encrypted },
     listUsers: undefined,
     createUser: { username: "extra", password: pass },
+    setFnosPermission: { enabled: true, username: target.username },
     deleteMember: auth,
     renameMember: { ...auth, newUsername: "renamed" },
   };

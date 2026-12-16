@@ -4,6 +4,11 @@ import { groupFiles, groupCredits, toggleRecognition } from "./folders";
 import { inspectFiles, formatCounts } from "./formats";
 import {
   ApiError,
+  scanFnos,
+  readFnosScan,
+  cancelFnosScan,
+  startFnosImport,
+  type FnosRef,
   getStatus,
   type ImageSettings,
   type VideoSettings,
@@ -32,6 +37,66 @@ export function useImport(creator = "", collection = "", studio = "") {
   });
   const { run, error, busy } = useAction();
   const invalidFile = ref("");
+  const fnos = ref(false),
+    scan = ref(""),
+    scanning = ref(false);
+  let scanRequest: AbortController | undefined;
+  function releaseScan() {
+    if (scan.value) void cancelFnosScan({ id: scan.value }).catch(() => {});
+    scan.value = "";
+    unreadable.value = skipped.value = 0;
+  }
+  function cancelScan() {
+    scanRequest?.abort();
+  }
+  function selectFnos(items: FnosRef[]) {
+    if (entries.value.length || !fnos.value) return;
+    void run(async () => {
+      scanning.value = true;
+      scanRequest = new AbortController();
+      const signal = scanRequest.signal;
+      try {
+        const page = await scanFnos({ body: { items } }, signal);
+        scan.value = page.id;
+        unreadable.value = page.unreadable;
+        skipped.value = page.skipped - page.unreadable;
+        const files = page.items;
+        while (files.length < page.total) {
+          const more = await readFnosScan(
+            { id: page.id, query: { offset: files.length } },
+            signal,
+          );
+          if (!more.items.length) throw Error("请求未完成");
+          files.push(...more.items);
+        }
+        if (!files.length) {
+          releaseScan();
+          throw Error("未找到可导入的图片或视频");
+        }
+        const order = new Intl.Collator(locale.value, { numeric: true });
+        setEntries(
+          files
+            .map((file, scanIndex): Entry => ({
+              file: { name: file.name, size: file.size },
+              folder: file.folder,
+              format: file.format,
+              kind: file.kind === "image" ? "image" : "video",
+              scanIndex,
+            }))
+            .sort(
+              (a, b) =>
+                order.compare(a.file.name, b.file.name) ||
+                order.compare(a.folder, b.folder),
+            ),
+        );
+      } catch (e) {
+        releaseScan();
+        if (!signal.aborted) throw e;
+      } finally {
+        scanning.value = false;
+      }
+    });
+  }
   const entries = shallowRef<Entry[]>([]);
   const plan = ref(groupFiles([], creator, collection));
   function setEntries(files: Entry[]) {
@@ -53,12 +118,14 @@ export function useImport(creator = "", collection = "", studio = "") {
       (e) => plan.value.bySource.get(e.folder)?.id !== id,
     );
     setEntries(remaining);
+    if (!remaining.length) releaseScan();
   }
   const albums = ref<Summary[]>([]),
     creators = ref<Creator[]>([]);
   const batch = ref<Batch>(),
     current = ref(""),
     request = ref(""),
+    unreadable = ref(0),
     skipped = ref(0);
   const controller = new AbortController();
   const image = ref<ImageSettings>({ format: "original" });
@@ -127,6 +194,7 @@ export function useImport(creator = "", collection = "", studio = "") {
   }
   function accept(roots: FileSystemEntry[], files: File[]) {
     void run(async () => {
+      if (scan.value) return;
       if (!roots.length) return add(fromFiles(files));
       const sources: Source[] = [];
       for (const entry of roots) sources.push(...(await walk(entry)));
@@ -136,7 +204,7 @@ export function useImport(creator = "", collection = "", studio = "") {
   async function send(success: () => void) {
     if (!ready.value || invalidWidth.value) return;
     await run(async () => {
-      if (entries.value.length > 5000)
+      if (!scan.value && entries.value.length > 5000)
         throw Error("每批最多导入 5000 项，请分批选择");
       const credits = creditResolver(creators.value);
       const destinations = new Map(
@@ -165,10 +233,35 @@ export function useImport(creator = "", collection = "", studio = "") {
           ];
         }),
       );
-      const items = entries.value.map(({ file, kind, folder }) => {
+      const target = (folder: string) => {
         const g = plan.value.bySource.get(folder)!.group;
         if (g.mode === "new" && !g.title.trim())
           throw Error("请填写作品集名称");
+        return {
+          ...destinations.get(g),
+          group: g.mode === "new" ? "new:" + g.title.trim() : g.mode,
+        };
+      };
+      if (scan.value) {
+        const body = {
+          scan: scan.value,
+          processing: processing.value,
+          destinations: Array.from(plan.value.bySource.keys(), (folder) => ({
+            folder,
+            ...target(folder),
+          })),
+          order: entries.value.map((e) => {
+            if (!("scanIndex" in e)) throw Error("请求参数无效");
+            return e.scanIndex;
+          }),
+          request: scan.value,
+        };
+        await startFnosImport({ body }, controller.signal);
+        scan.value = "";
+        success();
+        return;
+      }
+      const items = entries.value.map(({ file, kind, folder }) => {
         if (
           !file.size ||
           file.size > (kind === "image" ? 128 * 2 ** 20 : 64 * 2 ** 30)
@@ -178,9 +271,8 @@ export function useImport(creator = "", collection = "", studio = "") {
         }
         return {
           name: file.name,
-          ...destinations.get(g),
+          ...target(folder),
           kind,
-          group: g.mode === "new" ? "new:" + g.title.trim() : g.mode,
         };
       });
       request.value ||=
@@ -223,6 +315,7 @@ export function useImport(creator = "", collection = "", studio = "") {
         listStudios(controller.signal),
       ]);
       studios.value = labels.items;
+      fnos.value = !!status.fnosImport;
       albums.value = collections.items;
       image.value = status.processing?.image ?? image.value;
       video.value = status.processing?.video ?? video.value;
@@ -245,8 +338,17 @@ export function useImport(creator = "", collection = "", studio = "") {
     },
   );
   void load();
-  onUnmounted(() => controller.abort());
+  onUnmounted(() => {
+    controller.abort();
+    cancelScan();
+    releaseScan();
+  });
   return {
+    fnos,
+    scan,
+    scanning,
+    selectFnos,
+    cancelScan,
     processing,
     studios,
     recognize,
@@ -276,6 +378,7 @@ export function useImport(creator = "", collection = "", studio = "") {
     folders,
     remove,
     done,
+    unreadable,
     skipped,
   };
 }

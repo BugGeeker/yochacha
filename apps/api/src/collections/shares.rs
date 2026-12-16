@@ -27,7 +27,16 @@ pub(super) async fn wrap(
     wrapped: &[u8],
 ) -> Result<()> {
     let k = crypto::unwrap_key(u.master()?, &format!("asset/{a}"), wrapped)?;
-    let claim = crypto::share(public, &format!("grant/{grant}/{a}"), &k)?;
+    wrap_key(tx, &k, grant, public, a).await
+}
+pub(super) async fn wrap_key(
+    tx: &mut Tx<'_>,
+    k: &yo_crypto::Key,
+    grant: &str,
+    public: &[u8],
+    a: &str,
+) -> Result<()> {
+    let claim = crypto::share(public, &format!("grant/{grant}/{a}"), k)?;
     sqlx::query("INSERT OR REPLACE INTO share_keys VALUES(?,?,?)")
         .bind(grant)
         .bind(a)

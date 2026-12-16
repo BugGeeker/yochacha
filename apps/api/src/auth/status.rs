@@ -92,6 +92,9 @@ pub(crate) struct Status {
     cdn: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     cdn_revision: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    fnos_import: Option<bool>,
     setup: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     site_locale: Option<String>,
@@ -161,7 +164,7 @@ pub(super) async fn status(
     };
     let current = lookup(&app, &h).await;
     let preferences = if let Some(u) = current.as_ref() {
-        sqlx::query("SELECT locale, skin_tone FROM users WHERE id=?")
+        sqlx::query("SELECT locale, skin_tone, fnos_import FROM users WHERE id=?")
             .bind(&u.id)
             .fetch_optional(&app.db)
             .await?
@@ -176,6 +179,8 @@ pub(super) async fn status(
     let admin = ready.is_some_and(|u| u.admin);
     let member = ready.is_some();
     Ok(Json(Status {
+        fnos_import: (member && crate::imports::fnos::enabled())
+            .then(|| admin || preferences.as_ref().is_some_and(|r| r.get("fnos_import"))),
         performance: admin.then(|| row.get("performance")),
         workers: admin.then(|| row.get("workers")),
         parallelism: admin.then(|| app.resources.cores),

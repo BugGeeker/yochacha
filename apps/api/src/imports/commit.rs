@@ -1,7 +1,7 @@
 use crate::auth::User;
 use crate::collections::credits::{self, CreditInput};
 use crate::http::error::{Reply, Success, conflict, denied, ok};
-use crate::objects::asset_key;
+
 use crate::state::{App, now};
 use crate::{collections, jobs};
 use axum::extract::{Path, State};
@@ -16,21 +16,29 @@ use std::collections::HashMap;
     responses((status = 200, body = Success))
 )]
 pub(super) async fn commit(State(app): State<App>, u: User, Path(batch): Path<String>) -> Reply {
+    finish(&app, super::Access::Local(&u), &batch).await
+}
+pub(super) async fn finish(app: &App, u: super::Access<'_>, batch: &str) -> Reply {
     let _gate = app.gate.lock().await;
     u.check()?;
     let mut tx = app.transaction().await?;
-    let state: String = sqlx::query_scalar("SELECT state FROM imports WHERE owner=? AND id=?")
-        .bind(&u.id)
-        .bind(&batch)
-        .fetch_one(&mut *tx)
-        .await?;
+    let state: String =
+        sqlx::query_scalar("SELECT state FROM imports WHERE owner=? AND id=? AND fnos_task IS ?")
+            .bind(u.owner())
+            .bind(batch)
+            .bind(u.task())
+            .fetch_one(&mut *tx)
+            .await?;
     if state == "committed" {
         return ok();
+    }
+    if let Some(task) = u.task() {
+        super::fnos::split_failed(&mut tx, task, batch).await?;
     }
     let rows = sqlx::query(
         "SELECT id,grouping,pending_creator,pending_creators,pending_studio_id,pending_studio,pending_issue,wrapped,original_size FROM assets WHERE batch=? ORDER BY position",
     )
-    .bind(&batch)
+    .bind(batch)
     .fetch_all(&mut *tx)
     .await?;
     if rows.is_empty()
@@ -42,7 +50,7 @@ pub(super) async fn commit(State(app): State<App>, u: User, Path(batch): Path<St
     }
     let hours: i64 =
         sqlx::query_scalar("UPDATE settings SET fixed=1 WHERE encrypted=? RETURNING hours")
-            .bind(u.encrypted)
+            .bind(u.encrypted())
             .fetch_one(&mut *tx)
             .await?;
     let end = yo_domain::deadline(now(), hours).ok_or_else(denied)?;
@@ -51,6 +59,7 @@ pub(super) async fn commit(State(app): State<App>, u: User, Path(batch): Path<St
     let mut grants = Vec::new();
     for r in &rows {
         let a: String = r.get("id");
+        let media_key = u.key(&a, r.get("wrapped"))?;
         let group: &str = r.get("grouping");
         let creators: Vec<CreditInput> = match r.get::<Option<&str>, _>("pending_creators") {
             Some(json) => {
@@ -68,7 +77,7 @@ pub(super) async fn commit(State(app): State<App>, u: User, Path(batch): Path<St
             input => {
                 if let std::collections::hash_map::Entry::Vacant(entry) = studios.entry(input) {
                     entry.insert(
-                        crate::studios::resolve(&mut tx, &u.id, studio_id, studio_name).await?,
+                        crate::studios::resolve(&mut tx, u.owner(), studio_id, studio_name).await?,
                     );
                 }
                 studios[&input].clone()
@@ -85,14 +94,29 @@ pub(super) async fn commit(State(app): State<App>, u: User, Path(batch): Path<St
             .execute(&mut *tx)
             .await?;
         if !group.is_empty() {
-            let cid = if let Some(cid) = group.strip_prefix("existing:") {
+            let mapped = if let Some(task) = u.task() {
+                let key = serde_json::to_string(&key).map_err(|_| denied())?;
+                let cid = sqlx::query_scalar::<_, String>(
+                    "SELECT collection FROM fnos_groups WHERE task=? AND grouping=?",
+                )
+                .bind(task)
+                .bind(&key)
+                .fetch_optional(&mut *tx)
+                .await?;
+                Some((task, key, cid))
+            } else {
+                None
+            };
+            let cid = if let Some((_, _, Some(cid))) = &mapped {
+                cid.clone()
+            } else if let Some(cid) = group.strip_prefix("existing:") {
                 cid.to_string()
             } else if let Some(cid) = groups.get(&key) {
                 cid.clone()
             } else {
                 let cid = collections::new_collection(
                     &mut tx,
-                    &u.id,
+                    u.owner(),
                     // 已落库的待补传批次可能早于分组前缀规则。
                     group.strip_prefix("new:").unwrap_or(group),
                     &creators,
@@ -103,13 +127,33 @@ pub(super) async fn commit(State(app): State<App>, u: User, Path(batch): Path<St
                 groups.insert(key, cid.clone());
                 cid
             };
+            if let Some((task, key, None)) = mapped {
+                sqlx::query("INSERT INTO fnos_groups VALUES(?,?,?)")
+                    .bind(task)
+                    .bind(key)
+                    .bind(&cid)
+                    .execute(&mut *tx)
+                    .await?;
+            }
             let pos: i64 = sqlx::query_scalar(
                 "SELECT coalesce(max(position),-1)+1 FROM collection_items WHERE collection=?",
             )
             .bind(&cid)
             .fetch_one(&mut *tx)
             .await?;
-            collections::attach(&mut tx, &u, &cid, &a, pos, Some(&batch)).await?;
+            collections::attach(
+                &mut tx,
+                u.owner(),
+                media_key.as_ref(),
+                &cid,
+                &a,
+                pos,
+                Some(batch),
+            )
+            .await?;
+            if let Some(task) = u.task() {
+                super::fnos::restore_order(&mut tx, task, &a, &cid).await?;
+            }
             sqlx::query("UPDATE collections SET revision=revision+1 WHERE id=?")
                 .bind(&cid)
                 .execute(&mut *tx)
@@ -120,17 +164,33 @@ pub(super) async fn commit(State(app): State<App>, u: User, Path(batch): Path<St
             .bind(now())
             .execute(&mut *tx)
             .await?;
-        grants.push((
-            a.clone(),
-            jobs::Grant::new(&u.id, end, asset_key(&u, &a, r.get("wrapped"))?),
-        ));
+        grants.push((a.clone(), jobs::Grant::new(u.owner(), end, media_key)));
     }
-    super::settings::Processing::remember(&mut tx, &batch, &u.id).await?;
+    super::settings::Processing::remember(&mut tx, batch, u.owner()).await?;
     sqlx::query("UPDATE imports SET state='committed',expires=? WHERE id=?")
         .bind(end)
-        .bind(&batch)
+        .bind(batch)
         .execute(&mut *tx)
         .await?;
+    if let Some(task) = u.task() {
+        sqlx::query(
+            "UPDATE fnos_items SET submitted=1,path='',root='',stamp=''
+                     WHERE task=? AND asset IN (SELECT id FROM assets WHERE batch=?)",
+        )
+        .bind(task)
+        .bind(batch)
+        .execute(&mut *tx)
+        .await?;
+        // A restart between the final commit and worker teardown must not
+        // leave an already completed import asking for a new authorization.
+        sqlx::query(
+            "UPDATE fnos_tasks SET state='done' WHERE id=?1 AND state='running'
+                     AND NOT EXISTS (SELECT 1 FROM fnos_items WHERE task=?1 AND submitted=0)",
+        )
+        .bind(task)
+        .execute(&mut *tx)
+        .await?;
+    }
     u.check()?;
     tx.commit().await?;
     app.grants.write().await.extend(grants);

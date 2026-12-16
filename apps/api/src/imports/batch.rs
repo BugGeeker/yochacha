@@ -13,8 +13,8 @@ use yo_crypto as crypto;
 
 #[derive(serde::Serialize, utoipa::ToSchema)]
 pub(super) struct Batch {
-    id: String,
-    items: Vec<String>,
+    pub(super) id: String,
+    pub(super) items: Vec<String>,
     state: String,
 }
 
@@ -42,25 +42,25 @@ struct MissingFile {
 
 #[derive(Deserialize, utoipa::ToSchema)]
 pub(super) struct Item {
-    name: String,
-    kind: String,
+    pub(super) name: String,
+    pub(super) kind: String,
     #[serde(default)]
-    group: String,
+    pub(super) group: String,
     #[serde(default)]
-    creator: String,
-    creators: Option<Vec<CreditInput>>,
+    pub(super) creator: String,
+    pub(super) creators: Option<Vec<CreditInput>>,
     #[serde(rename = "studioId")]
-    studio_id: Option<String>,
-    studio: Option<String>,
+    pub(super) studio_id: Option<String>,
+    pub(super) studio: Option<String>,
     #[serde(default)]
-    issue: u32,
+    pub(super) issue: u32,
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]
 pub(super) struct Begin {
-    processing: Processing,
-    request: String,
-    items: Vec<Item>,
+    pub(super) processing: Processing,
+    pub(super) request: String,
+    pub(super) items: Vec<Item>,
 }
 
 #[utoipa::path(
@@ -71,6 +71,17 @@ pub(super) struct Begin {
     responses((status = 200, body = Batch))
 )]
 pub(super) async fn begin(State(app): State<App>, u: User, Json(req): Json<Begin>) -> Reply<Batch> {
+    let mut tx = app.transaction().await?;
+    let batch = prepare(&mut tx, &u, req, None).await?;
+    tx.commit().await?;
+    Ok(Json(batch))
+}
+pub(super) async fn prepare(
+    tx: &mut crate::state::Tx<'_>,
+    u: &User,
+    req: Begin,
+    task: Option<&str>,
+) -> crate::http::error::Result<Batch> {
     if req.request.is_empty()
         || req.request.len() > 100
         || req.items.is_empty()
@@ -86,38 +97,41 @@ pub(super) async fn begin(State(app): State<App>, u: User, Json(req): Json<Begin
     if !req.items.iter().any(|i| i.kind == "video") {
         settings.video = None;
     }
-    let mut tx = app.transaction().await?;
+
     u.check()?;
-    let existing = sqlx::query("SELECT id,state FROM imports WHERE owner=? AND request=?")
-        .bind(&u.id)
-        .bind(&req.request)
-        .fetch_optional(&mut *tx)
-        .await?;
+    let existing = sqlx::query(
+        "SELECT id,state FROM imports WHERE owner=? AND request=? AND fnos_task IS NULL",
+    )
+    .bind(&u.id)
+    .bind(&req.request)
+    .fetch_optional(&mut **tx)
+    .await?;
     if let Some(r) = existing {
         let batch: &str = r.get("id");
         let items = sqlx::query_scalar::<_, String>(
             "SELECT id FROM assets WHERE batch=? ORDER BY position",
         )
         .bind(batch)
-        .fetch_all(&mut *tx)
+        .fetch_all(&mut **tx)
         .await?;
-        return Ok(Json(Batch {
+        return Ok(Batch {
             id: batch.to_owned(),
             items,
             state: r.get("state"),
-        }));
+        });
     }
     let batch = id();
     sqlx::query("UPDATE import_clock SET revision=revision+1")
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-    sqlx::query("INSERT INTO imports(id,owner,request,created,processing,revision) SELECT ?,?,?,?,?,revision FROM import_clock")
+    sqlx::query("INSERT INTO imports(id,owner,request,created,processing,fnos_task,revision) SELECT ?,?,?,?,?,?,revision FROM import_clock")
         .bind(&batch)
         .bind(&u.id)
         .bind(req.request)
         .bind(now())
         .bind(settings.encode()?)
-        .execute(&mut *tx)
+        .bind(task)
+        .execute(&mut **tx)
         .await?;
     let mut items = Vec::new();
     let mut studios = std::collections::HashMap::new();
@@ -132,7 +146,7 @@ pub(super) async fn begin(State(app): State<App>, u: User, Json(req): Json<Begin
             sqlx::query("SELECT id FROM collections WHERE owner=? AND id=?")
                 .bind(&u.id)
                 .bind(cid)
-                .fetch_one(&mut *tx)
+                .fetch_one(&mut **tx)
                 .await?;
         } else if !item.group.is_empty() {
             let name = item
@@ -158,7 +172,7 @@ pub(super) async fn begin(State(app): State<App>, u: User, Json(req): Json<Begin
         for input in requested {
             let key = input.key();
             if let std::collections::hash_map::Entry::Vacant(e) = people.entry(key.clone()) {
-                e.insert(input.pin(&mut tx, &u.id).await?);
+                e.insert(input.pin(tx, &u.id).await?);
             }
             let pinned = &people[&key];
             if !unique.insert(pinned.key()) {
@@ -176,12 +190,12 @@ pub(super) async fn begin(State(app): State<App>, u: User, Json(req): Json<Begin
         // Pin existing names to their IDs before upload, even if renamed before commit.
         // Leave new names pending so an aborted batch creates no studios.
         if let std::collections::hash_map::Entry::Vacant(entry) = studios.entry(input) {
-            crate::studios::validate(&mut tx, &u.id, input.0, studio_name).await?;
+            crate::studios::validate(tx, &u.id, input.0, studio_name).await?;
             let sid = if let Some(name) = studio_name {
                 sqlx::query_scalar::<_, String>("SELECT id FROM studios WHERE owner=? AND name=?")
                     .bind(&u.id)
                     .bind(name)
-                    .fetch_optional(&mut *tx)
+                    .fetch_optional(&mut **tx)
                     .await?
             } else {
                 item.studio_id.clone()
@@ -217,16 +231,15 @@ pub(super) async fn begin(State(app): State<App>, u: User, Json(req): Json<Begin
         .bind(studio_id)
         .bind(studio_name.filter(|_| studio_id.is_none()))
         .bind(item.issue)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
         items.push(a)
     }
-    tx.commit().await?;
-    Ok(Json(Batch {
+    Ok(Batch {
         id: batch,
         items,
         state: "open".into(),
-    }))
+    })
 }
 
 #[utoipa::path(
@@ -238,6 +251,14 @@ pub(super) async fn begin(State(app): State<App>, u: User, Json(req): Json<Begin
 )]
 pub(super) async fn abort(State(app): State<App>, u: User, Path(batch): Path<String>) -> Reply {
     let mut tx = app.transaction().await?;
+    u.check()?;
+    sqlx::query(
+        "SELECT id FROM imports WHERE id=? AND owner=? AND state='open' AND fnos_task IS NULL",
+    )
+    .bind(&batch)
+    .bind(&u.id)
+    .fetch_one(&mut *tx)
+    .await?;
     let objects=sqlx::query_scalar::<_,String>("SELECT v.id FROM variants v JOIN assets a ON v.asset=a.id WHERE a.batch=? AND a.owner=? AND a.visible=0").bind(&batch).bind(&u.id).fetch_all(&mut *tx).await?;
     for v in &objects {
         sqlx::query("INSERT INTO staging VALUES(?)")
@@ -250,7 +271,7 @@ pub(super) async fn abort(State(app): State<App>, u: User, Path(batch): Path<Str
         .bind(&u.id)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DELETE FROM imports WHERE owner=? AND state='open' AND id=? RETURNING id")
+    sqlx::query("DELETE FROM imports WHERE owner=? AND fnos_task IS NULL AND state='open' AND id=? RETURNING id")
         .bind(&u.id)
         .bind(&batch)
         .fetch_one(&mut *tx)
@@ -282,15 +303,17 @@ pub(super) async fn incomplete(
     Query(page): Query<ImportPage>,
 ) -> Reply<Incomplete> {
     let mut tx = app.db.begin().await?;
-    let total = sqlx::query_scalar("SELECT count(*) FROM imports WHERE owner=? AND state='open'")
-        .bind(&u.id)
-        .fetch_one(&mut *tx)
-        .await?;
+    let total = sqlx::query_scalar(
+        "SELECT count(*) FROM imports WHERE owner=? AND fnos_task IS NULL AND state='open'",
+    )
+    .bind(&u.id)
+    .fetch_one(&mut *tx)
+    .await?;
     let rows=sqlx::query("SELECT i.id,i.processing,count(a.id) n,sum(a.original_size IS NULL) remaining,
         (SELECT count(DISTINCT s.recipient) FROM assets t JOIN shares s ON s.collection=substr(t.grouping,10)
          JOIN collections c ON c.id=s.collection AND c.owner=i.owner
          WHERE t.batch=i.id AND t.grouping GLOB 'existing:*') recipients
-        FROM (SELECT * FROM imports WHERE owner=? AND state='open' ORDER BY created DESC,id LIMIT 1 OFFSET ?) i
+        FROM (SELECT * FROM imports WHERE owner=? AND fnos_task IS NULL AND state='open' ORDER BY created DESC,id LIMIT 1 OFFSET ?) i
         JOIN assets a ON a.batch=i.id GROUP BY i.id ORDER BY i.created DESC,i.id")
         .bind(&u.id).bind(page.offset).fetch_all(&mut *tx).await?;
     let mut batches = Vec::new();

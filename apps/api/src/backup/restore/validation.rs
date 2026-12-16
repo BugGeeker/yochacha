@@ -83,7 +83,19 @@ async fn check_database(
         check_schema(db, SCHEMA).await?;
     }
     check_ownership(&mut *db.acquire().await?).await?;
-    sqlx::raw_sql("DELETE FROM zip_downloads; DELETE FROM staging; UPDATE imports SET expires=0 WHERE state='committed'; UPDATE jobs SET state='waiting' WHERE state IN ('pending','running');").execute(db).await?;
+    // A restored library may run on a different NAS with unrelated grants.
+    let mut tx = db.begin().await?;
+    sqlx::raw_sql("UPDATE users SET fnos_import=0,fnos_epoch=fnos_epoch+1; DELETE FROM zip_downloads; DELETE FROM staging; UPDATE imports SET expires=0 WHERE state='committed'; UPDATE jobs SET state='waiting' WHERE state IN ('pending','running');").execute(&mut *tx).await?;
+    let owners = sqlx::query_scalar::<_, String>(
+        "SELECT DISTINCT owner FROM fnos_tasks WHERE state NOT IN ('done','cancelled')",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    for owner in owners {
+        // Keep the staging journal for recover_staging on first launch.
+        crate::imports::fnos::cleanup(&mut tx, &owner, None).await?;
+    }
+    tx.commit().await?;
     Ok(())
 }
 
@@ -112,6 +124,11 @@ async fn check_ownership(db: &mut sqlx::SqliteConnection) -> Result<()> {
     let inconsistent: bool = sqlx::query_scalar(
         "SELECT EXISTS(
             SELECT 1 FROM assets a JOIN imports i ON i.id=a.batch WHERE i.owner<>a.owner
+        ) OR EXISTS(
+            SELECT 1 FROM imports i JOIN fnos_tasks t ON i.fnos_task=t.id WHERE i.owner<>t.owner
+        ) OR EXISTS(
+            SELECT 1 FROM fnos_items f JOIN assets a ON a.id=f.asset
+            JOIN imports i ON i.id=a.batch WHERE i.fnos_task IS NOT f.task
         ) OR EXISTS(
             SELECT 1 FROM collection_items i JOIN assets a ON a.id=i.asset
             JOIN collections c ON c.id=i.collection WHERE c.owner<>a.owner

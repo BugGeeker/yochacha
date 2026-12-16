@@ -6,7 +6,10 @@ export function readDrop(dt: DataTransfer) {
   return { entries, files: Array.from(dt.files) };
 }
 export type Source = { file: File; folder: string };
-export type Entry = Source & { format: string; kind: "image" | "video" };
+export type Entry = (
+  | Source
+  | { file: Pick<File, "name" | "size">; folder: string; scanIndex: number }
+) & { format: string; kind: "image" | "video" };
 export async function walk(
   entry: FileSystemEntry,
   path = "",

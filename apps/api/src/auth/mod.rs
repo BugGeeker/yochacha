@@ -1,4 +1,5 @@
 mod admin;
+pub(crate) use admin::member_tx;
 mod credentials;
 mod extract;
 mod keys;

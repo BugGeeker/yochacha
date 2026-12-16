@@ -3730,5 +3730,156 @@
     "{count} selected",
     "{count} 人を選択中",
     "{count}명 선택됨"
+  ],
+  "允许从 fnOS 导入": [
+    "允許從 fnOS 匯入",
+    "Allow imports from fnOS",
+    "fnOS からの取り込みを許可",
+    "fnOS에서 가져오기 허용"
+  ],
+  "正在扫描 fnOS 文件…": [
+    "正在掃描 fnOS 檔案…",
+    "Scanning fnOS files…",
+    "fnOS のファイルを検索中…",
+    "fnOS 파일 검색 중…"
+  ],
+  "从 fnOS 导入": [
+    "從 fnOS 匯入",
+    "Import from fnOS",
+    "fnOS から取り込む",
+    "fnOS에서 가져오기"
+  ],
+  "确认后将在后台复制，保留源文件。退出登录后仍会继续，可在「处理任务」查看进度。": [
+    "確認後會在背景複製，保留原檔。登出後仍會繼續，可在「處理任務」查看進度。",
+    "Files will be copied in the background. Originals stay in place. Copying continues after sign-out. Check progress in Tasks.",
+    "元ファイルを残してバックグラウンドでコピーします。ログアウト後も続行します。進捗は処理タスクで確認できます。",
+    "원본은 유지하고 백그라운드에서 복사합니다. 로그아웃 후에도 계속되며 처리 작업에서 진행 상황을 볼 수 있습니다."
+  ],
+  "未找到可导入的图片或视频": [
+    "找不到可匯入的圖片或影片",
+    "No supported images or videos found",
+    "取り込める画像や動画がありません",
+    "가져올 수 있는 이미지 또는 동영상이 없습니다"
+  ],
+  "正在复制": ["正在複製", "Copying", "コピー中", "복사 중"],
+  "部分文件未导入": [
+    "部分檔案未匯入",
+    "Files skipped",
+    "未取り込みのファイルあり",
+    "가져오지 못한 파일이 있습니다"
+  ],
+  "已提交": ["已提交", "Submitted", "送信済み", "제출됨"],
+  "已取消": ["已取消", "Cancelled", "キャンセル済み", "취소됨"],
+  "已复制待提交": [
+    "已複製待提交",
+    "Copied, awaiting submission",
+    "コピー済み・送信待ち",
+    "복사 완료, 제출 대기"
+  ],
+  "授权到期": [
+    "授權到期",
+    "Authorization expires",
+    "許可の有効期限",
+    "권한 만료"
+  ],
+  "失败明细": ["失敗明細", "Failed files", "失敗したファイル", "실패한 파일"],
+  "将清理未提交的副本，已入库的作品不受影响。": [
+    "將清除未提交的副本，已入庫的作品不受影響。",
+    "Unsubmitted copies will be removed. Imported items will be kept.",
+    "未送信のコピーを削除します。取り込み済みの作品は残ります。",
+    "제출하지 않은 사본을 정리합니다. 이미 가져온 항목은 유지됩니다."
+  ],
+  "重试将读取该路径下的当前文件，请先核对。": [
+    "重試時會讀取該路徑下的目前檔案，請先核對。",
+    "Check the current file at this path before retrying.",
+    "再試行の前に、このパスにある現在のファイルを確認してください。",
+    "재시도하기 전에 해당 경로의 현재 파일을 확인하세요."
+  ],
+  "已授权目录": [
+    "已授權目錄",
+    "Allowed folders",
+    "許可済みフォルダ",
+    "허용된 폴더"
+  ],
+  "此目录中没有可选项目": [
+    "此目錄中沒有可選項目",
+    "No selectable items in this folder",
+    "このフォルダには選択できる項目がありません",
+    "이 폴더에 선택할 항목이 없습니다"
+  ],
+  "暂无已授权目录": [
+    "尚無已授權目錄",
+    "No folders have been granted yet",
+    "許可済みのフォルダはありません",
+    "아직 허용된 폴더가 없습니다"
+  ],
+  "找不到目录？请在 fnOS 应用设置中为私匣添加允许访问的路径，再刷新。若仍未生效，请联系管理员重启应用。": [
+    "找不到目錄？請在 fnOS 應用程式設定中為私匣新增允許存取的路徑，然後重新整理。若仍未生效，請聯絡管理員重新啟動應用程式。",
+    "Missing a folder? Add its path to Yochacha’s allowed paths in fnOS app settings, then refresh. If needed, ask an administrator to restart the app.",
+    "フォルダが見つからない場合は fnOS のアプリ設定で私匣に許可するパスを追加し、更新してください。反映されなければ管理者にアプリの再起動を依頼してください。",
+    "폴더가 보이지 않나요? fnOS 앱 설정에서 앱에 허용할 경로를 추가하고 새로 고치세요. 필요하면 관리자에게 앱 재시작을 요청하세요."
+  ],
+  "点击目录名进入，勾选目录将包含子目录。": [
+    "點選目錄名稱進入，勾選目錄將包含子目錄。",
+    "Open a folder by name. Selecting it includes its subfolders.",
+    "フォルダ名を押すと開きます。チェックするとサブフォルダも含まれます。",
+    "폴더 이름을 누르면 열립니다. 폴더를 선택하면 하위 폴더도 포함됩니다."
+  ],
+  "确认选择": ["確認選擇", "Confirm selection", "選択を確定", "선택 확인"],
+  "无法读取 fnOS 授权目录，请刷新重试": [
+    "無法讀取 fnOS 授權目錄，請重新整理後再試",
+    "Could not load allowed fnOS folders. Refresh to retry.",
+    "fnOS の許可済みフォルダを読み込めません。更新してください。",
+    "fnOS 허용 폴더를 불러올 수 없습니다. 새로 고치세요."
+  ],
+  "请在 fnOS 应用设置中添加允许访问的路径": [
+    "請在 fnOS 應用程式設定中新增允許存取的路徑",
+    "Add an allowed path in fnOS app settings.",
+    "fnOS のアプリ設定でアクセスを許可するパスを追加してください。",
+    "fnOS 앱 설정에서 허용 경로를 추가하세요."
+  ],
+  "源文件已变更或不可读": [
+    "原始檔案已變更或無法讀取",
+    "Source file changed or cannot be read",
+    "元ファイルが変更されたか読み取れません",
+    "원본 파일이 변경되었거나 읽을 수 없습니다"
+  ],
+  "目标作品集不可用，请取消未提交的导入并重新选择": [
+    "目標作品集無法使用，請取消尚未提交的匯入並重新選擇",
+    "The destination album is unavailable. Cancel the unsubmitted import and select another album.",
+    "保存先の作品集を利用できません。未送信のインポートをキャンセルして選び直してください。",
+    "대상 작품집을 사용할 수 없습니다. 제출하지 않은 가져오기를 취소하고 다시 선택하세요."
+  ],
+  "已跳过 {count} 个无法读取的项目，请检查 fnOS 路径授权。": [
+    "已略過 {count} 個無法讀取的項目，請檢查 fnOS 路徑授權。",
+    "Skipped {count} unreadable items. Check folder access in fnOS.",
+    "読み取れない項目を {count} 件スキップしました。fnOS のフォルダー権限を確認してください。",
+    "읽을 수 없는 항목 {count}개를 건너뛰었습니다. fnOS 경로 권한을 확인하세요."
+  ],
+  "返回上一级": ["返回上一層", "Go up one level", "上の階層へ", "상위 폴더로"],
+  "允许从 fnOS 导入的成员可访问私匣当前及以后获授权的全部目录。": [
+    "允許從 fnOS 匯入的成員可存取私匣目前及日後獲授權的所有目錄。",
+    "Members with fnOS import access can browse all folders granted to Yochacha, including future ones.",
+    "fnOS からの取り込みを許可されたメンバーは、今後追加されるものを含むすべての許可済みフォルダーを閲覧できます。",
+    "fnOS 가져오기 권한이 있는 구성원은 앞으로 추가되는 폴더를 포함해 앱에 허용된 모든 폴더에 접근할 수 있습니다."
+  ],
+  "关闭 fnOS 导入权限": [
+    "關閉 fnOS 匯入權限",
+    "Revoke fnOS import access",
+    "fnOS からの取り込み権限を取り消す",
+    "fnOS 가져오기 권한 해제"
+  ],
+  "关闭后将终止并清理该成员未提交的 fnOS 导入。已提交的作品和源文件不受影响。": [
+    "關閉後將終止並清理該成員未提交的 fnOS 匯入。已提交的作品和來源檔案不受影響。",
+    "Unsubmitted fnOS imports for this member will be cancelled and removed. Submitted items and source files will be kept.",
+    "このメンバーの未送信の取り込みを中止し、コピーを削除します。送信済みの作品と元ファイルは残ります。",
+    "이 구성원의 미제출 fnOS 가져오기를 취소하고 정리합니다. 제출한 작품과 원본 파일은 유지됩니다."
+  ],
+  "确认关闭": ["確認關閉", "Revoke access", "取り消す", "권한 해제"],
+  "找不到目录？请在 fnOS 应用设置中添加允许访问的路径。": [
+    "找不到目錄？請在 fnOS 應用程式設定中新增允許存取的路徑。",
+    "Missing a folder? Add it to allowed paths in fnOS app settings.",
+    "フォルダーが見つからない場合は、fnOS のアプリ設定で許可するパスを追加してください。",
+    "폴더가 없나요? fnOS 앱 설정에서 허용할 경로를 추가하세요."
   ]
 }

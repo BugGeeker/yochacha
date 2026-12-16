@@ -229,6 +229,7 @@ pub(super) async fn logout(State(app): State<App>, h: HeaderMap) -> Result<Respo
 }
 
 pub async fn revoke(app: &App, uid: &str) {
+    app.fnos.stop(uid);
     app.login_limits.forget(uid);
     app.sessions.write().await.retain(|_, u| {
         if u.id == uid {
@@ -288,6 +289,7 @@ pub async fn reap(app: App) {
                 true
             }
         });
+        app.fnos.reap();
         app.login_limits.reap();
         app.login_pow.reap().await;
         jobs::expire(&app).await;

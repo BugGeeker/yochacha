@@ -17,6 +17,9 @@ struct Member {
     username: String,
     admin: bool,
     pending: bool,
+    #[serde(rename = "fnosImport", skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    fnos_import: Option<bool>,
 }
 
 #[utoipa::path(
@@ -48,10 +51,11 @@ pub(super) async fn create(State(app): State<App>, u: User, Json(req): Json<Cred
 )]
 pub(super) async fn list(State(app): State<App>, u: User) -> Result<Json<Users>> {
     u.admin()?;
-    let users =
-        sqlx::query("SELECT id,username,admin,first_login FROM users ORDER BY admin DESC,username")
-            .fetch_all(&app.db)
-            .await?;
+    let users = sqlx::query(
+        "SELECT id,username,admin,first_login,fnos_import FROM users ORDER BY admin DESC,username",
+    )
+    .fetch_all(&app.db)
+    .await?;
     Ok(Json(Users {
         items: users
             .iter()
@@ -59,6 +63,8 @@ pub(super) async fn list(State(app): State<App>, u: User) -> Result<Json<Users>>
                 id: r.get("id"),
                 username: r.get("username"),
                 admin: r.get("admin"),
+                fnos_import: crate::imports::fnos::enabled()
+                    .then(|| r.get::<bool, _>("admin") || r.get("fnos_import")),
                 pending: r.get("first_login"),
             })
             .collect(),
@@ -169,7 +175,11 @@ pub(super) struct MemberDelete {
 
 // Recheck the displayed identity under the write lock. A stale dialog must
 // never change a different account that has since claimed the same name.
-async fn member_tx(app: &App, id: &str, username: &str) -> Result<crate::state::Tx<'static>> {
+pub(crate) async fn member_tx(
+    app: &App,
+    id: &str,
+    username: &str,
+) -> Result<crate::state::Tx<'static>> {
     let mut tx = app.transaction().await?;
     let valid: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND username=? COLLATE BINARY AND admin=0)",

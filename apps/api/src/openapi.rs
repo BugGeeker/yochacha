@@ -49,13 +49,14 @@ pub(crate) fn document() -> Value {
             "studios" => "厂牌",
             "collections" | "shared" => "作品集与共享",
             "assets" | "media" => "媒体",
-            "imports" => "导入",
+            "fnos" | "imports" => "导入",
             "jobs" | "job-batches" | "events" => "处理任务",
             "admin"
                 if matches!(
                     path.as_str(),
                     "/api/admin/users"
                         | "/api/admin/users/{id}"
+                        | "/api/admin/users/{id}/fnos-import"
                         | "/api/admin/settings"
                         | "/api/admin/cdn"
                         | "/api/admin/cdn/probe"

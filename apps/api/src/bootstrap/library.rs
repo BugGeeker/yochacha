@@ -38,6 +38,9 @@ pub(crate) async fn open_library(
         .execute(&mut *tx)
         .await?;
     sqlx::query("INSERT OR IGNORE INTO preview_repairs(asset) SELECT m.asset FROM variants m WHERE m.purpose='main' AND NOT EXISTS (SELECT 1 FROM variants t WHERE t.asset=m.asset AND t.purpose='thumb')").execute(&mut *tx).await?;
+    sqlx::query("UPDATE fnos_tasks SET state='waiting' WHERE state='running'")
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     let resources = crate::jobs::Resources::detect();
     let (mode, n) = sqlx::query_as::<_, (crate::jobs::Performance, i64)>(
@@ -48,6 +51,7 @@ pub(crate) async fn open_library(
     .unwrap_or((crate::jobs::Performance::Auto, 2));
     resources.configure(mode, n);
     let app = App(Arc::new(Inner {
+        fnos: Default::default(),
         cdn: crate::media::cdn::Service::load(&data, secure),
         db,
         backup,
