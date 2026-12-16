@@ -1,0 +1,7 @@
+1c15f3b4ce790e30bc3c4d32d98efb068a4d48701820ea377d257ced083be024 poppler https://poppler.freedesktop.org/poppler-26.12.0.tar.xz
+b4c815e73fc805b805a8def81252486c9d785aa2248bba26f967000e64d14573 freetype https://deb.debian.org/debian/pool/main/f/freetype/freetype_2.15.0+dfsg.orig.tar.xz
+2540302a1844ad2b2b501977abecfa850f265f97b78f065a712ab4074a89f5b5 png https://deb.debian.org/debian/pool/main/libp/libpng1.6/libpng1.6_1.6.59.orig.tar.gz
+3a13a5ba767dc8264bc40b185e41368a80d5d5f945944d1dbaa4b2fb0099f4e5 jpeg https://deb.debian.org/debian/pool/main/libj/libjpeg-turbo/libjpeg-turbo_3.1.3.orig.tar.gz
+6f6cf917e9587bc2df83aee5b51aa22dd56111640b3bad290b93443b6a4682b7 openjpeg https://deb.debian.org/debian/pool/main/o/openjpeg2/openjpeg2_2.5.4.orig.tar.xz
+c835b640a40ce357e1b83666aabd95edffa24ddddd49b8daff63adb851cdab74 data https://deb.debian.org/debian/pool/main/p/poppler-data/poppler-data_0.4.12.orig.tar.gz
+e0d9b7f11885fdfdc4987f06b2aa0565ad2a4af52b22e5ebf79e1a98abd0ae2f fonts https://deb.debian.org/debian/pool/main/f/fonts-urw-base35/fonts-urw-base35_20200910.orig.tar.gz

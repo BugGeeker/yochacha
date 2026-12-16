@@ -32,7 +32,9 @@
 
 ## 部署和故障排查
 
-- Docker 镜像包含 Poppler。原生服务和 fnOS 的运行环境需在服务进程的 `PATH` 中提供 `pdfinfo` 和 `pdftoppm`。Debian 可安装 `poppler-utils poppler-data`，macOS 可安装 Homebrew 的 `poppler`。更改服务环境后重启，重试失败的处理任务。仅客户端浏览已完成处理的 PDF 无需安装插件。
+- Docker 镜像、Linux 和 macOS 原生包、飞牛 FPK 均包含 Poppler。原生包的 `start.sh` 会自动定位包内的 `pdfinfo`、`pdftoppm`、字符映射与基础字体。飞牛由应用中心启动。浏览器无需安装插件。
+- 从旧包升级请替换完整应用目录并保留数据目录。之前因缺少工具而失败的任务可在升级后重试。
+- 仅在直接运行自行编译的服务时，需自行提供这两个命令。Debian 可安装 `poppler-utils poppler-data`，macOS 可安装 Homebrew 的 `poppler`。
 - 上传上限为每份 512 MiB，页数上限为 50,000。服务器同时最多执行两份 PDF 的封面处理，每份超时 90 秒。需要打开口令的文件请先在本地准备有权阅读的免口令副本。系统不采集口令。损坏的文件需要更换原件。
 - 浏览器通过同源鉴权和 HTTP Range 获取原件。反向代理应透传 Range、Content-Range 和 Accept-Ranges，避免给 PDF 动态压缩或公共缓存。客户端按需绘制页面，关闭阅读器释放画布和 Worker。文件的内部索引布局可能导致跳页时读取大部分原件。
 - 从旧版本升级前先做完整备份。在隔离实例验证恢复后再切换。旧库中的图片、视频和作品集默认不设置类别。数据库迁移后，回退旧版本需使用升级前的备份。

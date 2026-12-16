@@ -9,7 +9,7 @@ import {
 } from "../support/api.mjs";
 import { pdf } from "../support/pdf.mjs";
 async function run(encrypted) {
-  const s = await server(0);
+  const s = await server(0, process.env.YO_TEST_START);
   try {
     const a = client(s.base),
       b = client(s.base);

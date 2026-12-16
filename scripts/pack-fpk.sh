@@ -28,14 +28,22 @@ for arch in amd64 arm64; do
   sed "s/VERSION/$version/g;s/PLATFORM/$platform/g" deploy/fpk/manifest > "$root/manifest"
   name="yochacha-$version-linux-$arch"
   tar -xzf "$out/$name.tar.gz" -C "$tmp"
-  for item in yochacha yo-origin start.sh bin web licenses LICENSE; do
+  for item in yochacha yo-origin start.sh bin share web licenses LICENSE; do
     cp -R "$tmp/$name/$item" "$root/app/"
   done
   test -s "$root/app/web/index.html"
-  for exe in yochacha yo-origin bin/ffmpeg bin/ffprobe; do
+  test -s "$root/app/share/poppler/cMap/Adobe-GB1/UniGB-UTF16-H"
+  test -s "$root/app/share/poppler/fonts/n019003l.pfb"
+  test -s "$root/app/licenses/media/pdf/pdf.lock"
+  for exe in yochacha yo-origin bin/ffmpeg bin/ffprobe bin/pdfinfo bin/pdftoppm; do
     file "$root/app/$exe" | grep -E 'ELF 64-bit' | grep -Eq "$(if [[ $arch == amd64 ]]; then echo 'x86[-_]64'; else echo 'aarch64|arm64'; fi)"
   done
-  chmod 755 "$root/app/"{start.sh,yochacha,yo-origin,bin/ffmpeg,bin/ffprobe} "$root"/cmd/*
-  (cd "$root" && COPYFILE_DISABLE=1 fnpack build "$@")
+  chmod 755 "$root/app/"{start.sh,yochacha,yo-origin,bin/ffmpeg,bin/ffprobe,bin/pdfinfo,bin/pdftoppm} "$root"/cmd/*
+  # Release signing may run with umask 077. The package user must be able
+  # to traverse the app directories and read the bundled resources.
+  chmod -R a+rX "$root"
+  # fnpack recreates directories under its own umask. Keep the caller's
+  # restrictive umask for key material and relax it only for public payloads.
+  (cd "$root" && umask 022 && COPYFILE_DISABLE=1 fnpack build "$@")
   mv "$root/yochacha.fpk" "$out/yochacha-$version-fnos-$arch.fpk"
 done

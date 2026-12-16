@@ -16,7 +16,7 @@
 | 飞牛 fnOS ≥ 1.2.1200 | [签名 FPK](#飞牛-fnos) | `/var/apps/yochacha/var/data` |
 | 本地开发或试用源码 | [从源码构建 Docker 镜像](#从源码构建-docker-镜像) | Compose 卷 `library` |
 
-导入 [PDF 藏品](pdf.md) 需要 Poppler。Docker 镜像已包含所需工具，原生包和 FPK 需确保服务进程能在 `PATH` 中找到 `pdfinfo` 和 `pdftoppm`。
+Docker 镜像、原生包和飞牛 FPK 均自带 [PDF 藏品](pdf.md) 处理工具。安装后即可导入和阅读，无需另装 Poppler。原生包请完整解压，保留同级的 `bin/` 和 `share/`，用 `./start.sh` 启动。
 
 发行包和镜像均自带 FFmpeg 与 FFprobe。Intel / AMD 64 位选 `amd64`，Apple 芯片或 64 位 ARM 选 `arm64`。原生包和 FPK 从 [GitHub Releases](https://github.com/kci-lnk/yochacha/releases) 下载，核对同一版本的 `SHA256SUMS`。
 

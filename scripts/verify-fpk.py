@@ -27,6 +27,7 @@ def read_archive(package):
                     and str(path) == entry.name and path not in seen, "Invalid path")
             seen.add(path)
             if entry.isdir():
+                require(entry.mode & 0o001, "Inaccessible package directory " + entry.name)
                 continue
             require(entry.isfile(), "Unexpected archive entry")
             files[entry.name] = archive.extractfile(entry).read()
@@ -95,7 +96,19 @@ def check_payload(files, version, platform):
                 "Unexpected Docker payload")
         require(app.getmember("web/index.html").size and app.getmember("start.sh").mode & 0o111,
                 "Missing web UI or launcher")
-        for name in ("yochacha", "yo-origin", "bin/ffmpeg", "bin/ffprobe"):
+        for entry in app:
+            if entry.isdir():
+                require(entry.mode & 0o001, "Inaccessible application directory " + entry.name)
+        for path in ("share/poppler/cMap/Adobe-GB1/UniGB-UTF16-H",
+                     "share/poppler/cMap/Adobe-Japan1/UniJIS-UTF16-H",
+                     "share/poppler/fonts/n019003l.pfb", "licenses/media/pdf/pdf.lock",
+                     "licenses/media/pdf/poppler-COPYING"):
+            entry = app.getmember(path)
+            require(entry.isfile() and entry.size > 0 and entry.mode & 0o004, "Missing or unreadable PDF resource " + path)
+        launcher = app.extractfile("start.sh").read()
+        require(b"YOCHACHA_PDF_DATA" in launcher and b"YOCHACHA_PDF_FONTS" in launcher,
+                "PDF resources are not configured by the launcher")
+        for name in ("yochacha", "yo-origin", "bin/ffmpeg", "bin/ffprobe", "bin/pdfinfo", "bin/pdftoppm"):
             entry = app.getmember(name)
             require(entry.isfile() and entry.mode & 0o111, "Invalid executable " + name)
             header = app.extractfile(entry).read(20)

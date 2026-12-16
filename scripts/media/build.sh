@@ -7,6 +7,7 @@ out=${2:-"$here/../../target/media/$platform"}
 mkdir -p "$cache" "$out"
 cache=$(cd "$cache" && pwd)
 out=$(cd "$out" && pwd)
+YO_MEDIA_SOURCES="$cache" bash "$here/pdf.sh" "$platform" "$out"
 jobs=${JOBS:-4}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

@@ -48,9 +48,9 @@ git diff -- Cargo.toml Cargo.lock packages/api-client
 
 下载草稿中的全部附件到独立目录，运行 `shasum -a 256 -c SHA256SUMS` 或 `sha256sum -c SHA256SUMS`。校验清单应覆盖 4 个原生包、1 个媒体源码包、2 个 FPK 和 `compose.release.yaml`。
 
-- [ ] **原生包**　在 Linux 和 macOS 的 amd64、arm64 上解压启动，验证包内媒体工具、加密导入、转码、播放、升级和空目录恢复。
+- [ ] **原生包**　在 Linux 和 macOS 的 amd64、arm64 上解压启动，验证包内媒体工具、PDF 页数与封面、加密导入、转码、播放、升级和空目录恢复。
 - [ ] **容器**　检查 GHCR 清单包含 `linux/amd64` 与 `linux/arm64`。在正式发布前用暂存镜像测试，发行模板默认指向 Docker Hub。验证健康检查、重建保留卷、恢复，以及 Windows Docker Desktop 的 Linux 容器模式。
-- [ ] **飞牛**　在两种架构实机上验证签名安装、启停、端口变更与占用冲突、桌面入口、升级及卸载保留数据。核对应用中心版本、进程用户和 `/api/health`，确认重新安装能读取原数据。
+- [ ] **飞牛**　在两种架构实机上验证签名安装、启停、端口变更与占用冲突、桌面入口、升级及卸载保留数据。验证从授权目录导入 PDF 后的封面、页数、打开和翻页。核对应用中心版本、进程用户和 `/api/health`，确认重新安装能读取原数据。
 - [ ] **功能与隐私**　核对五种语言、账号隔离、恢复密钥、共享和下载、弱网浏览、移动端进度条。检查源码、镜像和附件中没有私人媒体、测试数据或凭据。
 
 ## Docker Hub 同步与补发
@@ -70,7 +70,7 @@ git diff -- Cargo.toml Cargo.lock packages/api-client
 <details>
 <summary>在 Apple 芯片的 Mac 上构建四个平台和调试用 FPK</summary>
 
-需要 Xcode 命令行工具、CMake、Meson、Ninja、NASM、pkg-config、完整 FFmpeg、fnpack 和能执行两种 Linux 架构的 Docker Buildx。使用干净的 `dist/`，避免测试脚本同时匹配多个版本。
+需要支持 C++23 的 Xcode 命令行工具、CMake 3.31 或更高版本、Meson、Ninja、NASM、pkg-config、完整 FFmpeg、fnpack 和能执行两种 Linux 架构的 Docker Buildx。可将 `NATIVE_DIST` 和 `FPK_DIST` 设为同一个独立目录，以隔离本地候选包。
 
 ```sh
 pnpm --filter @yochacha/web build
@@ -90,12 +90,14 @@ for arch in amd64 arm64; do
 done
 version=$(awk -F'"' '/^version = /{print $2;exit}' Cargo.toml)
 scripts/pack-fpk.sh "$version" --nosign
+scripts/media/test-fpk.sh arm64
+scripts/media/test-fpk.sh amd64
 ```
 
-媒体组件来源和校验值见 `scripts/media/sources.lock`。可将同版本媒体源码包解压后的目录设为 `YO_MEDIA_SOURCES` 以复用源码。原生包包含 `licenses/media/`。
+媒体组件来源和校验值见 `scripts/media/sources.lock` 和 `scripts/media/pdf.lock`。`scripts/media/pdf.sh` 从校验过的源码构建静态链接 Poppler 的命令行工具，附带字符映射、14 款基础字体和许可文件。可将同版本媒体源码包解压后的目录设为 `YO_MEDIA_SOURCES` 以复用源码。原生包包含 `licenses/media/`。
 
-在对应平台运行 `scripts/media/test-native.sh 平台名`，验证启动脚本优先使用内置工具并测试加密转码。Linux 还会运行固定样本的图片内存测试，空闲时主进程 RSS 阈值为 128 MiB，实际部署需另外考虑并发和 FFmpeg 子进程。
+在对应平台运行 `scripts/media/test-native.sh 平台名`，测试会屏蔽系统同名命令，在含空格的路径启动安装包，验证普通库与加密库的 PDF 导入、封面、原文分段读取、阅读进度，以及加密转码。Linux 还会运行固定样本的图片内存测试，空闲时主进程 RSS 阈值为 128 MiB，实际部署需另外考虑并发和 FFmpeg 子进程。
 
-`scripts/pack-fpk.sh` 从 `dist/` 读取两个 Linux 原生包。`--nosign` 仅用于调试，正式制品走签名工作流。
+`scripts/pack-fpk.sh` 从 `dist/` 读取两个 Linux 原生包。`--nosign` 仅用于调试，正式制品走签名工作流。`scripts/media/test-fpk.sh` 用断网容器模拟飞牛目录授权，按应用用户启动包内服务，检查 PDF 导入、页数、缩略图和原文。发布工作流会在两个架构的 Linux 运行器上分别测试签名包，再创建发行草稿。应用中心的签名安装、升级和权限仍需实机验证。
 
 </details>

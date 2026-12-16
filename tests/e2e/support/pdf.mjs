@@ -62,6 +62,23 @@ export function pdf(pages = 6, padding = 0, compact = true, rotatePage = 0) {
         "endstream",
     );
   }
+  return encodePdf(objects, compact);
+}
+
+// Only text, with a standard font deliberately omitted from the PDF.
+export function textPdf() {
+  const commands = "BT /F1 20 Tf 12 30 Td (Library) Tj ET\n";
+  return encodePdf([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [4 0 R] /Count 1 >>",
+    "<< >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 80] " +
+      "/Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> /Contents 5 0 R >>",
+    "<< /Length " + commands.length + " >>\nstream\n" + commands + "endstream",
+  ]);
+}
+
+function encodePdf(objects, compact) {
   let file = "%PDF-1.4\n";
   // Keep the page tree together, separate from the much larger content streams.
   const entries = ["0000000000 65535 f "];

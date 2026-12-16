@@ -11,7 +11,7 @@ test("按作品预览 PDF，选择类别、采纳署名并跨设备阅读", asyn
   page,
   browser,
 }) => {
-  const s = await server(0);
+  const s = await server(0, process.env.YO_TEST_START);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   try {
@@ -179,7 +179,7 @@ test("按作品预览 PDF，选择类别、采纳署名并跨设备阅读", asyn
 });
 
 test("共享匹配需要确认，可以改成私有单件并按类别筛选", async ({ page }) => {
-  const s = await server(0);
+  const s = await server(0, process.env.YO_TEST_START);
   try {
     const a = client(s.base),
       b = client(s.base);
@@ -253,7 +253,7 @@ test("共享匹配需要确认，可以改成私有单件并按类别筛选", as
 });
 
 test("共享名单变化时只重新确认，不重复上传 PDF", async ({ page }) => {
-  const s = await server(0);
+  const s = await server(0, process.env.YO_TEST_START);
   try {
     const a = client(s.base),
       owner = { username: "owner", password: password() };

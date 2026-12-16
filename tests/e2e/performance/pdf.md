@@ -48,4 +48,10 @@ YO_PDF_LAYOUT=interleaved node tests/e2e/performance/pdf.mjs
 | `pnpm test:restore` | Linux 容器新卷恢复后校验原件、类别和第 4 页进度 |
 | `pnpm test:cdn` | 加速、鉴权与回源流程回归，PDF 原件直连、分段与账号隔离 |
 
-截图可通过将 `YO_PDF_SHOTS` 设为本机输出目录后运行性能脚本重新生成。手机截图来自 Chrome 窄视口。原生安装包和 fnOS 真机仍需验证服务路径中的 Poppler、字体和大文件内存占用。详见[部署说明](../../../deploy/pdf.md)。
+截图可通过将 `YO_PDF_SHOTS` 设为本机输出目录后运行性能脚本重新生成。手机截图来自 Chrome 窄视口。
+
+## 安装包验证
+
+- 在未安装系统 Poppler 的 Linux ARM64 和 AMD64 容器中，通过原生包启动脚本验证普通库与加密库。飞牛测试从 FPK 解包，以应用用户启动服务，模拟目录授权并核对导入页数、WebP 封面和原件字节。测试容器断网运行。
+- 在 Apple 芯片的 Mac 上解压启动原生包，验证包内工具、PDF 导入和浏览器阅读。Intel 版仅在本机交叉编译并检查架构、媒体工具签名和动态依赖。
+- 工具测试包含不嵌入 Helvetica 的纯文字页与东亚编码表检查。测试命令见[本地候选构建](../../../deploy/release.md#本地候选构建)。飞牛签名安装、真机大文件内存占用及 Intel Mac 上的阅读体验仍需实机验证。
