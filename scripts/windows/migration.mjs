@@ -124,9 +124,20 @@ async function restore(s, a, meta, path) {
   );
   for (let n = 0; n < 400; n++) {
     await sleep(100);
-    const state = await a("status");
-    if (!state.maintenance && !state.setup) break;
-    if (n === 399) throw Error("Restore timeout");
+    const state = await a("status", undefined, "GET", 200, token);
+    if (!state.maintenance) {
+      if (!state.setup) break;
+      // A failed restore reopens the empty library. Report the rollback immediately.
+      const task = await a(
+        "admin/restores/" + plan.id,
+        undefined,
+        "GET",
+        200,
+        token,
+      );
+      throw Error("Restore returned to setup: " + (task.error || task.phase));
+    }
+    if (n === 399) throw Error("Restore timeout in " + state.restore?.phase);
   }
   assert.equal((await a("status")).user, null);
   await a("sessions", meta.owner);

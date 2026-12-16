@@ -5,10 +5,6 @@ on:
     branches: [main]
   workflow_dispatch:
   workflow_call:
-    inputs:
-      migration:
-        type: boolean
-        default: false
 permissions:
   contents: read
 jobs:
@@ -35,13 +31,11 @@ jobs:
       - run: pnpm check
       - run: node tests/e2e/integration/static-cache.mjs
       - run: pnpm test:integration
-      - if: inputs.migration
-        run: node scripts/windows/migration.mjs create target/ycb-fixtures
-      - if: inputs.migration
-        uses: actions/upload-artifact@v4
+      - run: node scripts/windows/migration.mjs create "$RUNNER_TEMP/ycb-fixtures"
+      - uses: actions/upload-artifact@v4
         with:
           name: synthetic-ycb-input
-          path: target/ycb-fixtures/
+          path: ${{ runner.temp }}/ycb-fixtures/
           retention-days: 1
           if-no-files-found: error
       - run: pnpm test:e2e
@@ -82,4 +76,29 @@ jobs:
             dist/*-windows-amd64.exe
             dist/*-windows-amd64.exe.sha256
           compression-level: 0
+          if-no-files-found: error
+  windows-migration:
+    needs: [check, windows]
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22.22.3
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-amd64
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: synthetic-ycb-input
+          path: target/ycb-fixtures
+      - name: Verify migration with the installer built by CI
+        run: ./scripts/windows/verify-installer.ps1 -Migration target/ycb-fixtures
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-ycb-output
+          path: target/ycb-fixtures/
+          retention-days: 1
           if-no-files-found: error

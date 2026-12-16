@@ -1,0 +1,2 @@
+# SQLite stores the migration SQL verbatim for cross-platform backup validation.
+/apps/api/migrations/*.sql text eol=lf
