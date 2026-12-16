@@ -95,12 +95,12 @@ def media(dest):
 def tray(dest, lab):
     csc = Path(os.environ['WINDIR']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe' if WIN else 'mcs'
     options = ['-target:winexe', '-platform:x64', '-optimize', '-codepage:65001',
-               '-win32icon:apps/windows/Yochacha.ico', '-r:System.Drawing.dll',
+               '-win32icon:' + str(ROOT / 'apps/windows/Yochacha.ico'), '-r:System.Drawing.dll',
                '-r:System.Management.dll', '-r:System.Windows.Forms.dll', '-r:Microsoft.CSharp.dll',
                '-out:' + str(dest / 'YochachaTray.exe')]
     if lab:
         options.append('-define:TEST_BUILD')
-    sources = sorted(Path('apps/windows').glob('*.cs'))
+    sources = sorted((ROOT / 'apps/windows').glob('*.cs'))
     subprocess.run([csc, *options, *sources], check=True)
     if lab:
         # Keep the console test harness outside the installer payload.
@@ -108,7 +108,7 @@ def tray(dest, lab):
             checks = Path(temp).resolve() / 'TrayChecks.exe'
             references = [opt for opt in options if opt.startswith('-r:')]
             subprocess.run([csc, '-target:exe', '-platform:x64', '-codepage:65001', '-main:TrayChecks',
-                            '-out:' + str(checks), *references, *sources, 'scripts/windows/TrayChecks.cs'], check=True)
+                            '-out:' + str(checks), *references, *sources, ROOT / 'scripts/windows/TrayChecks.cs'], check=True)
             subprocess.run([checks] if WIN else ['mono', checks], check=True)
 
 
@@ -132,7 +132,7 @@ def setup(payload, out, version, lab, probe=False):
     if probe:
         defs.append('INSTALLER_PROBE')
     subprocess.run([NSIS, switch + 'V2', switch + 'INPUTCHARSET', 'UTF8', *[switch + 'D' + x for x in defs],
-                    'deploy/windows/setup.nsi'], check=True)
+                    ROOT / 'deploy/windows/setup.nsi'], check=True)
     print(digest(out), out.name)
 
 
