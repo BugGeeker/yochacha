@@ -13,7 +13,7 @@ export function useCollectionEditor(id: string) {
   const detail = shallowRef<Collection>();
   const draft = reactive<ReturnType<typeof fields>>({
     title: "",
-    creator: "",
+    creators: [],
     studio: "",
     issue: "",
     tags: [],
@@ -54,7 +54,7 @@ export function useCollectionEditor(id: string) {
     const initial = fields(d);
     return (
       draft.title !== initial.title ||
-      draft.creator !== initial.creator ||
+      JSON.stringify(draft.creators) !== JSON.stringify(initial.creators) ||
       draft.studio !== initial.studio ||
       draft.issue !== initial.issue ||
       draft.cover !== initial.cover
@@ -187,6 +187,7 @@ export function useCollectionEditor(id: string) {
             tags: changedTags.value,
           },
           studios.value,
+          creators.value,
         ),
       );
       saved = true;

@@ -4,6 +4,7 @@ import type { Entry } from "./sources";
 export type Destination = {
   mode: string;
   creator: string;
+  others?: string[];
   title: string;
   studio: string;
   issue: string;
@@ -140,6 +141,7 @@ export function toggleRecognition(
   const previous = folderDefaults(parsed, creator, studio, !enabled);
   const next = folderDefaults(parsed, creator, studio, enabled);
   for (const key of ["studio", "creator", "title", "issue"] as const) {
+    if (key === "creator" && row.group.others?.length) continue;
     if (row.group[key] === previous[key]) row.group[key] = next[key];
   }
 }
@@ -156,10 +158,13 @@ export function folderIssue(title: string) {
 }
 
 // Same identity as the commit transaction. Titles remain case sensitive.
+export function groupCredits(g: Destination) {
+  return [g.creator, ...(g.others ?? [])].map((n) => n.trim()).filter(Boolean);
+}
 export function groupKey(g: Destination) {
   return JSON.stringify([
     directoryKey(g.studio),
-    directoryKey(g.creator),
+    groupCredits(g).map(directoryKey),
     g.title.trim(),
     Number(g.issue),
   ]);

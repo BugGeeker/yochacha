@@ -207,16 +207,26 @@ watch(
         <RouterLink
           v-if="c.creatorId"
           class="truncate"
+          :title="c.author ?? undefined"
           :to="'/creators/' + c.creatorId"
           >{{ c.author }}</RouterLink
+        >
+        <span v-if="(c.creatorCount ?? 0) > 1" class="co-count"
+          >+{{ c.creatorCount! - 1 }}</span
         >
         <RouterLink
           v-if="c.studioId"
           class="truncate"
+          :title="c.studio ?? undefined"
           :to="{ path: '/creators', query: { studio: c.studioId } }"
           >{{ c.studio }}</RouterLink
         >
-        <span v-if="c.issue" class="issue">{{ issueLabel(c.issue) }}</span>
+        <span
+          v-if="c.issue"
+          class="issue truncate"
+          :title="issueLabel(c.issue)"
+          >{{ issueLabel(c.issue) }}</span
+        >
       </div>
     </article>
   </div>

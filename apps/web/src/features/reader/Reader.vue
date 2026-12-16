@@ -107,7 +107,7 @@ const { idle, remember } = useRetainedImages(
   </section>
   <div ref="tail" class="reading-end">
     <RouterLink
-      v-if="album?.creatorId"
+      v-if="album?.creatorId && (album.creators?.length ?? 0) < 2"
       :to="'/creators/' + album.creatorId"
       class="truncate"
       >{{

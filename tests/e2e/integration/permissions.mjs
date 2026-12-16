@@ -184,6 +184,24 @@ async function run(encrypted) {
       "POST",
       404,
     );
+    await a(
+      "imports",
+      {
+        ...input,
+        request: password(),
+        items: [
+          {
+            name: "a",
+            kind: "image",
+            group: "new:a",
+            creators: ["New", { id: creatorId }],
+          },
+        ],
+      },
+      "POST",
+      404,
+    );
+    assert.deepEqual((await a("creators")).items, []);
     assert.deepEqual((await a("gallery?studioId=" + studioId)).items, []);
     assert.deepEqual((await a("creators?studioId=" + studioId)).items, []);
     const main = (await b(ap + "/playback")).id;

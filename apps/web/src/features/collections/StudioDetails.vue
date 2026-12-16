@@ -9,6 +9,7 @@ const props = defineProps<{
   issue: string;
   collection?: string;
   disabled?: boolean;
+  inline?: boolean;
 }>();
 const name = defineModel<string>({ required: true });
 const expanded = ref(!!name.value);
@@ -48,14 +49,17 @@ watch(
 );
 </script>
 <template>
-  <details
+  <component
+    :is="inline ? 'div' : 'details'"
     class="studio-details"
     :open="expanded"
     @toggle="expanded = ($event.target as HTMLDetailsElement).open"
   >
-    <summary>{{ $t("更多资料") }} · {{ name || $t("厂牌") }}</summary>
+    <summary v-if="!inline">
+      {{ $t("更多资料") }} · {{ name || $t("厂牌") }}
+    </summary>
     <CreatorField
-      v-if="expanded"
+      v-if="inline || expanded"
       studio
       v-model="name"
       :options="studios"
@@ -64,7 +68,7 @@ watch(
     <small v-if="duplicate">{{
       $t("该厂牌已有相同期号的作品集，仍可保存。")
     }}</small>
-  </details>
+  </component>
 </template>
 <style scoped>
 .studio-details {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import CreditsField from "../creators/CreditsField.vue";
 import StudioDetails from "./StudioDetails.vue";
-import { studioInput } from "../../shared/studio";
+import { creditResolver, studioInput } from "../../shared/studio";
 import type { Studio } from "@yochacha/api-client";
 import Sharing from "./Sharing.vue";
 import { editItem, newCollection } from "./metadata";
@@ -10,7 +11,7 @@ import { ref, onMounted } from "vue";
 import { useAction } from "../../shared/useAction";
 import { type Card, type Creator, type Summary } from "@yochacha/api-client";
 import { collectionLabel } from "../../shared/format";
-import { Button, Modal, CreatorField, TextField, TagField } from "@yochacha/ui";
+import { Button, Modal, TextField, TagField } from "@yochacha/ui";
 import { checkedTags } from "./checkedTags";
 const props = defineProps<{
   card?: Card;
@@ -25,7 +26,8 @@ const c = props.card,
 const { run, busy, error } = useAction();
 const studio = ref(props.studio ?? "");
 const title = ref(c?.title ?? ""),
-  author = ref(c?.author ?? (c ? "" : (props.creator ?? ""))),
+  author = ref(c?.author ?? ""),
+  names = ref(props.creator ? [props.creator] : []),
   issue = ref(c?.issue ? String(c.issue) : ""),
   creators = ref<Creator[]>([]),
   tags = ref(c?.tags.slice() ?? []),
@@ -47,7 +49,7 @@ function save() {
     else
       await newCollection(
         title.value,
-        author.value.trim(),
+        creditResolver(creators.value)(names.value),
         Number(issue.value),
         labels,
         studioInput(studio.value, props.studios),
@@ -69,8 +71,12 @@ function save() {
       <Sharing v-if="share && c" :c="c" />
       <form v-else class="stack" @submit.prevent="save">
         <TextField :label="$t('名称')" v-model="title" required />
-        <div v-if="album" class="inline credit-fields">
-          <CreatorField v-model="author" :options="creators" />
+        <div
+          v-if="album"
+          class="inline credit-fields"
+          :class="{ multi: names.length > 1 }"
+        >
+          <CreditsField v-model="names" :options="creators" />
           <TextField
             :label="$t('期号（可选）')"
             type="number"
@@ -112,3 +118,13 @@ function save() {
     </div>
   </Modal>
 </template>
+<style scoped>
+.credit-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px;
+  gap: 12px;
+}
+.credit-fields.multi {
+  grid-template-columns: minmax(0, 1fr);
+}
+</style>

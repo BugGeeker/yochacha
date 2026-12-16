@@ -1,5 +1,6 @@
 use super::settings::Processing;
 use crate::auth::User;
+use crate::collections::credits::CreditInput;
 use crate::gallery;
 use crate::http::error::{Reply, Success, bad, ok};
 use crate::objects::discard;
@@ -47,6 +48,7 @@ pub(super) struct Item {
     group: String,
     #[serde(default)]
     creator: String,
+    creators: Option<Vec<CreditInput>>,
     #[serde(rename = "studioId")]
     studio_id: Option<String>,
     studio: Option<String>,
@@ -119,6 +121,7 @@ pub(super) async fn begin(State(app): State<App>, u: User, Json(req): Json<Begin
         .await?;
     let mut items = Vec::new();
     let mut studios = std::collections::HashMap::new();
+    let mut people = std::collections::HashMap::new();
     for (i, item) in req.items.iter().enumerate() {
         let a = id();
         let name = gallery::title(&item.name)?;
@@ -138,12 +141,33 @@ pub(super) async fn begin(State(app): State<App>, u: User, Json(req): Json<Begin
                 .ok_or_else(|| bad("请求参数无效"))?;
             gallery::title(name)?;
         }
-        if !item.creator.trim().is_empty() {
-            gallery::title(&item.creator)?;
-            if !item.group.starts_with("new:") {
-                return Err(bad("只有新建作品集能指定创作者"));
+        let legacy;
+        let requested = match &item.creators {
+            Some(_) if !item.creator.trim().is_empty() => return Err(bad("请求参数无效")),
+            Some(inputs) => inputs.as_slice(),
+            None => {
+                legacy = crate::collections::credits::names(&item.creator);
+                &legacy
             }
+        };
+        if !requested.is_empty() && !item.group.starts_with("new:") {
+            return Err(bad("只有新建作品集能指定创作者"));
         }
+        let mut inputs = Vec::with_capacity(requested.len());
+        let mut unique = std::collections::HashSet::new();
+        for input in requested {
+            let key = input.key();
+            if let std::collections::hash_map::Entry::Vacant(e) = people.entry(key.clone()) {
+                e.insert(input.pin(&mut tx, &u.id).await?);
+            }
+            let pinned = &people[&key];
+            if !unique.insert(pinned.key()) {
+                return Err(bad("创作者不能重复"));
+            }
+            inputs.push(pinned.clone());
+        }
+        let credits =
+            (!inputs.is_empty()).then(|| serde_json::to_string(&inputs).expect("credit list"));
         let studio_name = item.studio.as_deref().map(str::trim);
         let input = (item.studio_id.as_deref(), studio_name);
         if (input != (None, None) || item.issue != 0) && !item.group.starts_with("new:") {
@@ -176,7 +200,7 @@ pub(super) async fn begin(State(app): State<App>, u: User, Json(req): Json<Begin
         };
         sqlx::query(
             "INSERT INTO assets(id,owner,batch,name,title,kind,grouping,position,wrapped,created,
-             pending_creator,pending_studio_id,pending_studio,pending_issue)
+             pending_creators,pending_studio_id,pending_studio,pending_issue)
              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         )
         .bind(&a)
@@ -189,7 +213,7 @@ pub(super) async fn begin(State(app): State<App>, u: User, Json(req): Json<Begin
         .bind(i as i64)
         .bind(key)
         .bind(now())
-        .bind(item.creator.trim())
+        .bind(credits)
         .bind(studio_id)
         .bind(studio_name.filter(|_| studio_id.is_none()))
         .bind(item.issue)

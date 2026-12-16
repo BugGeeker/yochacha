@@ -1,5 +1,6 @@
 use crate::state::App;
 use utoipa_axum::{router::OpenApiRouter, routes};
+pub(crate) mod credits;
 mod dissolve;
 mod membership;
 mod metadata;

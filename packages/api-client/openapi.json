@@ -242,9 +242,25 @@
               "null"
             ]
           },
+          "creatorCount": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "creatorId": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "creators": {
+            "items": {
+              "$ref": "#/components/schemas/Credit"
+            },
+            "type": [
+              "array",
               "null"
             ]
           },
@@ -523,6 +539,12 @@
               "null"
             ]
           },
+          "creators": {
+            "items": {
+              "$ref": "#/components/schemas/Credit"
+            },
+            "type": "array"
+          },
           "effectiveCover": {
             "type": [
               "string",
@@ -580,6 +602,7 @@
           "revision",
           "orderMode",
           "cover",
+          "creators",
           "author",
           "tags",
           "items"
@@ -730,6 +753,15 @@
               "null"
             ]
           },
+          "creators": {
+            "items": {
+              "$ref": "#/components/schemas/CreditInput"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "issue": {
             "format": "int32",
             "minimum": 0,
@@ -828,6 +860,49 @@
           "password"
         ],
         "type": "object"
+      },
+      "Credit": {
+        "properties": {
+          "avatar": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Photo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "CreditInput": {
+        "oneOf": [
+          {
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          {
+            "type": "string"
+          }
+        ]
       },
       "Distribution": {
         "properties": {
@@ -1026,6 +1101,15 @@
               "null"
             ]
           },
+          "creators": {
+            "items": {
+              "$ref": "#/components/schemas/CreditInput"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "issue": {
             "format": "int32",
             "minimum": 0,
@@ -1182,6 +1266,15 @@
         "properties": {
           "creator": {
             "type": "string"
+          },
+          "creators": {
+            "items": {
+              "$ref": "#/components/schemas/CreditInput"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "group": {
             "type": "string"
@@ -2563,6 +2656,15 @@
           "author": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "creatorNames": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
               "null"
             ]
           },

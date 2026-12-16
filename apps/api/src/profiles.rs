@@ -18,10 +18,10 @@ use utoipa::ToSchema;
 pub const BODY_LIMIT: usize = 28 << 20; // Two 10 MiB files as base64 plus metadata.
 #[derive(Serialize, ToSchema)]
 pub struct Photo {
-    id: String,
-    x: i64,
-    y: i64,
-    zoom: i64,
+    pub(crate) id: String,
+    pub(crate) x: i64,
+    pub(crate) y: i64,
+    pub(crate) zoom: i64,
 }
 #[derive(Serialize, ToSchema)]
 pub struct Profile {
@@ -70,9 +70,12 @@ impl Directory {
     }
     pub async fn list(self, app: &App, u: &User, studio: Option<&str>) -> Result<Vec<SqliteRow>> {
         let column = self.column();
-        let other = match self {
-            Self::Creator => "studio",
-            Self::Studio => "creator",
+        let totals = match self {
+            Self::Creator => "cc.creator entity,count(*) n,count(DISTINCT c.studio) related
+                 FROM collections c JOIN collection_creators cc ON cc.collection=c.id WHERE c.owner=?1",
+            Self::Studio => "c.studio entity,count(DISTINCT c.id) n,count(DISTINCT cc.creator) related
+                 FROM collections c LEFT JOIN collection_creators cc ON cc.collection=c.id
+                 WHERE c.owner=?1 AND c.studio IS NOT NULL",
         };
         // Aggregate before joining the pictures. Never materialize blobs in directory queries.
         let scope = if studio.is_some() {
@@ -86,14 +89,14 @@ impl Directory {
             "LEFT JOIN"
         };
         let sql = format!(
-          "SELECT p.id,p.name,p.revision,coalesce(t.n,0) n,coalesce(t.related,0) related,
+            "SELECT p.id,p.name,p.revision,coalesce(t.n,0) n,coalesce(t.related,0) related,
              a.id aid,a.x ax,a.y ay,a.zoom az,b.id bid,b.x bx,b.y by,b.zoom bz
            FROM {column}s p
-           {join} (SELECT {column} entity,count(*) n,count(DISTINCT {other}) related
-                   FROM collections WHERE owner=?1 AND {column} IS NOT NULL {scope} GROUP BY {column}) t ON t.entity=p.id
+           {join} (SELECT {totals} {scope} GROUP BY entity) t ON t.entity=p.id
            LEFT JOIN directory_images a ON a.{column}=p.id AND a.slot='avatar'
            LEFT JOIN directory_images b ON b.{column}=p.id AND b.slot='background'
-           WHERE p.owner=?1 ORDER BY p.name");
+           WHERE p.owner=?1 ORDER BY p.name"
+        );
         let mut q = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(&u.id);
         if let Some(s) = studio {
             q = q.bind(s)
@@ -105,11 +108,17 @@ impl Directory {
 
     pub async fn remove(self, app: &App, u: &User, id: &str, req: Removal) -> Result<()> {
         let column = self.column();
-        let (reason, pending) = match self {
-            Self::Creator => ("只能移除自己的空目录", ""),
+        let (reason, unused) = match self {
+            Self::Creator => (
+                "只能移除自己的空目录",
+                "NOT EXISTS(SELECT 1 FROM collection_creators WHERE creator=?2)
+                 AND NOT EXISTS(SELECT 1 FROM assets a, json_tree(a.pending_creators) j
+                     WHERE a.owner=?1 AND a.pending_creators IS NOT NULL AND j.key='id' AND j.value=?2)",
+            ),
             Self::Studio => (
                 "只能移除自己未使用的厂牌",
-                "AND NOT EXISTS(SELECT 1 FROM assets WHERE pending_studio_id=?2)",
+                "NOT EXISTS(SELECT 1 FROM collections WHERE owner=?1 AND studio=?2)
+                 AND NOT EXISTS(SELECT 1 FROM assets WHERE pending_studio_id=?2)",
             ),
         };
         // A legacy client can only confirm deletion of an entry without artwork.
@@ -133,7 +142,7 @@ impl Directory {
         }
         let sql = format!(
             "DELETE FROM {column}s WHERE owner=?1 AND id=?2
-             AND NOT EXISTS(SELECT 1 FROM collections WHERE owner=?1 AND {column}=?2) {pending}"
+             AND {unused}"
         );
         let deleted = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(&u.id)

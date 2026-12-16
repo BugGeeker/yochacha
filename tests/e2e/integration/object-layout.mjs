@@ -140,11 +140,19 @@ try {
     // Recreate the v13 fixture before exercising the subsequent migrations.
     const db = new DatabaseSync(library);
     try {
-      db.exec(`DROP TABLE directory_images;
-        DROP INDEX studio_creators;
+      db.exec(`DROP TABLE collection_creators;
+        DROP INDEX pending_credit_refs;
+        ALTER TABLE assets DROP COLUMN pending_creators;
+        DROP TABLE directory_images;
+        DROP INDEX studio_issues;
+        ALTER TABLE collections DROP COLUMN order_mode;
+        ALTER TABLE collections DROP COLUMN issue;
+        ALTER TABLE collections ADD COLUMN creator TEXT REFERENCES creators;
+        ALTER TABLE collections ADD COLUMN issue INTEGER NOT NULL DEFAULT 0 CHECK(issue>=0);
+        CREATE INDEX creator_issues ON collections(owner,creator,issue DESC,created DESC,id DESC);
+        ALTER TABLE collections ADD COLUMN order_mode TEXT NOT NULL DEFAULT 'global' CHECK(order_mode IN ('global','manual','original'));
         ALTER TABLE creators DROP COLUMN revision;
         ALTER TABLE studios DROP COLUMN revision;
-        DROP INDEX studio_issues;
         DROP INDEX pending_studio_ref;
         ALTER TABLE collections DROP COLUMN studio;
         ALTER TABLE assets DROP COLUMN pending_studio_id;
@@ -166,7 +174,7 @@ try {
   await wait(() => state()?.cursor);
   assert(!existsSync(stale) && existsSync(foreign));
   await s.stop();
-  assert.equal(query(library, "PRAGMA user_version")[0].user_version, 16);
+  assert.equal(query(library, "PRAGMA user_version")[0].user_version, 17);
   if (v13) {
     const result = spawnSync(v13, [], {
       encoding: "utf8",
@@ -225,7 +233,7 @@ try {
     server: true,
     source: v13 ? previous : snapshot,
   });
-  assert.equal(plan.manifest.schema, v13 ? 13 : 16);
+  assert.equal(plan.manifest.schema, v13 ? 13 : 17);
   await a("admin/restores/" + plan.id + "/start", {
     ...proof,
     confirm: true,

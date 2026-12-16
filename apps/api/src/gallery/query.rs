@@ -37,9 +37,12 @@ const ASSETS: &str = "
       AND t.name IN (SELECT value FROM json_each(?3)))))";
 
 const COLLECTIONS: &str = "
- FROM collections c LEFT JOIN studios s ON s.id=c.studio AND s.owner=c.owner LEFT JOIN creators p ON p.id=c.creator AND p.owner=c.owner
+ FROM collections c LEFT JOIN studios s ON s.id=c.studio AND s.owner=c.owner LEFT JOIN collection_creators first ON first.collection=c.id AND first.position=0
+ LEFT JOIN creators p ON p.id=first.creator AND p.owner=c.owner
  WHERE c.owner=?1
- AND (?2='' OR instr(lower(c.title),lower(?2))>0 OR instr(lower(p.name),lower(?2))>0 OR instr(lower(s.name),lower(?2))>0)
+ AND (?2='' OR instr(lower(c.title),lower(?2))>0 OR EXISTS (
+     SELECT 1 FROM collection_creators cc JOIN creators author ON author.id=cc.creator AND author.owner=c.owner
+     WHERE cc.collection=c.id AND instr(lower(author.name),lower(?2))>0) OR instr(lower(s.name),lower(?2))>0)
  AND (?3 IS NULL OR EXISTS (
     SELECT 1 FROM tags t WHERE t.owner=?1 AND t.target=c.id AND t.kind='collection'
       AND t.name IN (SELECT value FROM json_each(?3))))";
@@ -54,7 +57,7 @@ fn cards_sql(assets: bool, q: &Filter, scoped: bool) -> String {
         let creator = if q.creator_id.is_empty() {
             ""
         } else {
-            " AND c.creator=?6"
+            " AND c.id IN (SELECT collection FROM collection_creators WHERE creator=?6)"
         };
         let studio = if q.unassigned_studio {
             " AND c.studio IS NULL"
@@ -68,7 +71,7 @@ fn cards_sql(assets: bool, q: &Filter, scoped: bool) -> String {
         } else {
             ""
         };
-        format!("SELECT c.id,c.title,'collection' kind,p.name author,c.created,c.creator,c.issue,c.issue sort_issue,c.studio,s.name studio_name
+        format!("SELECT c.id,c.title,'collection' kind,p.name author,c.created,p.id AS creator,c.issue,c.issue sort_issue,c.studio,s.name studio_name
             {COLLECTIONS}{creator}{studio}{issue}
             AND (c.issue,c.created,c.id)<(?7,?4,?5)
             ORDER BY c.issue DESC,c.created DESC,c.id DESC")
@@ -76,7 +79,7 @@ fn cards_sql(assets: bool, q: &Filter, scoped: bool) -> String {
         format!(
             "{ASSETS} AND NOT EXISTS(SELECT 1 FROM collection_items WHERE asset=a.id)
             UNION ALL
-            SELECT c.id,c.title,'collection',p.name,c.created,c.creator,c.issue,0,c.studio,s.name
+            SELECT c.id,c.title,'collection',p.name,c.created,p.id AS creator,c.issue,0,c.studio,s.name
             {COLLECTIONS} AND (c.created,c.id)<(?4,?5)
             ORDER BY created DESC,id DESC"
         )
@@ -87,7 +90,8 @@ fn cards_sql(assets: bool, q: &Filter, scoped: bool) -> String {
         (SELECT effective FROM collection_cards WHERE id=page.id) ELSE id END cover
       FROM page
     )
-    SELECT d.*,CASE WHEN d.kind!='collection' THEN m.name END filename,m.width,m.height,m.duration,
+    SELECT d.*,CASE WHEN d.kind='collection' THEN (SELECT count(*) FROM collection_creators WHERE collection=d.id) END creator_count,
+      CASE WHEN d.kind!='collection' THEN m.name END filename,m.width,m.height,m.duration,
       CASE WHEN d.kind='collection' THEN (
         SELECT count(*) FROM collection_items ci JOIN assets ready ON ready.id=ci.asset AND ready.visible=1
         WHERE ci.collection=d.id) ELSE 1 END n,
@@ -198,7 +202,7 @@ async fn read_page(db: &sqlx::SqlitePool, owner: &str, q: &Filter) -> Result<Pag
     {
         Some(
             sqlx::query_scalar::<_, i64>(
-                "SELECT count(*) FROM collections WHERE owner=? AND studio IS ? AND creator=?",
+                "SELECT count(*) FROM collections c JOIN collection_creators cc ON cc.collection=c.id WHERE c.owner=? AND c.studio IS ? AND cc.creator=?",
             )
             .bind(owner)
             .bind((!q.unassigned_studio).then_some(&q.studio_id))
@@ -224,21 +228,34 @@ async fn read_page(db: &sqlx::SqlitePool, owner: &str, q: &Filter) -> Result<Pag
     responses((status = 200, body = Collections))
 )]
 pub(super) async fn list(State(app): State<App>, u: User) -> Result<Json<Collections>> {
-    let rows=sqlx::query("SELECT c.id,c.title,(SELECT name FROM creators WHERE id=c.creator AND owner=c.owner) author,c.issue,c.studio,(SELECT name FROM studios WHERE id=c.studio AND owner=c.owner) studio_name, (SELECT count(*) FROM shares WHERE collection=c.id) recipients FROM collections c WHERE owner=? ORDER BY created DESC").bind(&u.id).fetch_all(&app.db).await?;
-    Ok(Json(Collections {
-        items: rows
-            .iter()
-            .map(|r| Summary {
-                id: r.get("id"),
-                title: r.get("title"),
-                author: r.get("author"),
-                issue: r.get("issue"),
-                studio_id: r.get("studio"),
-                studio: r.get("studio_name"),
-                recipients: r.get("recipients"),
-            })
-            .collect(),
-    }))
+    let rows = sqlx::query(
+        "SELECT c.id,c.title,c.issue,c.studio,s.name studio_name,
+         (SELECT json_group_array(p.name ORDER BY cc.position) FROM collection_creators cc
+          JOIN creators p ON p.id=cc.creator AND p.owner=c.owner WHERE cc.collection=c.id) names,
+         (SELECT count(*) FROM shares WHERE collection=c.id) recipients
+         FROM collections c LEFT JOIN studios s ON s.id=c.studio AND s.owner=c.owner
+         WHERE c.owner=? ORDER BY c.created DESC",
+    )
+    .bind(&u.id)
+    .fetch_all(&app.db)
+    .await?;
+    let mut items = Vec::with_capacity(rows.len());
+    for r in rows {
+        let names: Vec<String> =
+            serde_json::from_str(r.get("names")).map_err(|e| sqlx::Error::Decode(Box::new(e)))?;
+        items.push(Summary {
+            id: r.get("id"),
+            title: r.get("title"),
+            author: names.first().cloned(),
+            creator_names: (names.len() > 1).then_some(names),
+            issue: r.get("issue"),
+            studio_id: r.get("studio"),
+            studio: r.get("studio_name"),
+            recipients: r.get("recipients"),
+        });
+    }
+    u.check()?;
+    Ok(Json(Collections { items }))
 }
 
 #[derive(serde::Serialize, utoipa::ToSchema)]
@@ -261,6 +278,8 @@ pub(super) struct Summary {
     title: String,
     #[schema(required)]
     author: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    creator_names: Option<Vec<String>>,
     issue: i64,
     recipients: i64,
 }
@@ -283,8 +302,9 @@ async fn cursor_pages_preserve_ties_filters_and_collection_tags() {
         WITH RECURSIVE seq(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM seq WHERE i<100)
         INSERT INTO assets(id,owner,batch,name,title,kind,grouping,position,created,visible)
         SELECT printf('a%03d',i),'u','b','file','photo','image','',i,42,1 FROM seq;
-        INSERT INTO collections(id,owner,title,created,creator,issue)
-        SELECT printf('c%03d',position),'u','album',42,'p',position%2 FROM assets WHERE position<60;
+        INSERT INTO collections(id,owner,title,created,issue)
+        SELECT printf('c%03d',position),'u','album',42,position%2 FROM assets WHERE position<60;
+        INSERT INTO collection_creators SELECT id,0,'p' FROM collections;
         INSERT INTO collection_items(collection,asset,position)
         SELECT printf('c%03d',position),id,0 FROM assets WHERE position<60;
         INSERT INTO tags VALUES('u','c000','collection','Travel'),('u','a100','asset','Travel');

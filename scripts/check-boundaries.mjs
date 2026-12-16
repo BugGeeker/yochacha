@@ -18,6 +18,8 @@ const adapters = {
 };
 const publicFeatures = new Set([
   "backup/BackupPanel.vue",
+  "creators/CreditsField.vue",
+  "creators/ProfileAvatar.vue",
   "media/coverPosition.ts",
   "media/distribution.ts",
   "media/variants.ts",

@@ -1184,7 +1184,10 @@ export interface components {
                 number,
                 number
             ] | null;
+            /** Format: int64 */
+            creatorCount?: number | null;
             creatorId?: string | null;
+            creators?: components["schemas"]["Credit"][] | null;
             /** Format: double */
             duration: number | null;
             filename?: string | null;
@@ -1243,6 +1246,7 @@ export interface components {
                 number
             ] | null;
             creatorId?: string | null;
+            creators: components["schemas"]["Credit"][];
             effectiveCover?: string | null;
             id: string;
             /** Format: int64 */
@@ -1291,6 +1295,7 @@ export interface components {
         };
         Create: {
             creator?: string | null;
+            creators?: components["schemas"]["CreditInput"][] | null;
             /** Format: int32 */
             issue?: number | null;
             studio?: string | null;
@@ -1315,6 +1320,14 @@ export interface components {
             password: string;
             username: string;
         };
+        Credit: {
+            avatar?: components["schemas"]["Photo"] | null;
+            id: string;
+            name: string;
+        };
+        CreditInput: {
+            id: string;
+        } | string;
         Distribution: {
             /** Format: int64 */
             blocks: number;
@@ -1368,6 +1381,7 @@ export interface components {
             /** @description 省略保留封面，null 恢复自动选择。 */
             cover?: string | null;
             creator?: string | null;
+            creators?: components["schemas"]["CreditInput"][] | null;
             /** Format: int32 */
             issue?: number | null;
             /** Format: int64 */
@@ -1408,6 +1422,7 @@ export interface components {
         };
         Item: {
             creator?: string;
+            creators?: components["schemas"]["CreditInput"][] | null;
             group?: string;
             /** Format: int32 */
             issue?: number;
@@ -1756,6 +1771,7 @@ export interface components {
         };
         Summary: {
             author: string | null;
+            creatorNames?: string[] | null;
             id: string;
             /** Format: int64 */
             issue: number;

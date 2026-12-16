@@ -53,7 +53,7 @@
 }
 #content.edit-layout {
   display: grid;
-  grid-template-columns: clamp(274px, 23vw, 328px) minmax(0, 1fr);
+  grid-template-columns: clamp(296px, 23vw, 328px) minmax(0, 1fr);
   max-width: 1800px;
   margin-inline: auto;
   gap: var(--pad);
@@ -84,6 +84,14 @@
   font-weight: 550;
   padding: 0 0 20px;
 }
+@media (min-width: 1200px) {
+  #content.edit-layout:has(.credit-fields.multi) {
+    grid-template-columns: 380px minmax(0, 1fr);
+  }
+}
+.credit-fields.multi {
+  grid-column: 1/-1;
+}
 .credit-fields {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 102px;
@@ -112,12 +120,22 @@
 }
 .tools {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   padding: 22px 0 14px;
   top: var(--bar);
   z-index: 3;
 }
+.tools > .row > .inline,
+.tools :deep(.yo-select-trigger) {
+  min-width: 0;
+}
+.tools :deep(.yo-select-trigger span) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .tools h2 {
+  flex: none;
   font-size: 19px;
   display: flex;
   align-items: center;

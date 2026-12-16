@@ -225,6 +225,119 @@ try {
     new Set([...first.items, ...next.items].map((c) => c.id)).size,
     52,
   );
+  const co = await a("collections", {
+    title: "山海之间",
+    creators: [{ id: updated.id }, "Co A", "Co B"],
+    studio: "Shared Label",
+    issue: 28,
+  });
+  const coPath = "collections/" + co.id;
+  const original = await a(coPath);
+  const [firstCredit, second, third] = original.creators;
+  assert.deepEqual(
+    original.creators.map((c) => c.name),
+    [creator, "Co A", "Co B"],
+  );
+  assert.deepEqual(firstCredit.avatar, updated.profile.avatar);
+  assert.deepEqual(
+    (await a(coPath + "/items")).album.creators,
+    original.creators,
+  );
+  const summary = (await a("collections")).items.find((c) => c.id === co.id);
+  assert.equal(summary.author, creator);
+  assert.deepEqual(summary.creatorNames, [creator, "Co A", "Co B"]);
+  const coScope = "studioId=" + original.studioId;
+  for (const c of original.creators) {
+    const scoped = await list(coScope + "&creatorId=" + c.id);
+    assert.equal(scoped.length, 1);
+    assert.equal(scoped[0].id, co.id);
+    assert.equal(scoped[0].creatorCount, 3);
+    await a("creators/" + c.id, undefined, "DELETE", 409);
+  }
+  assert.equal((await list("query=co%20b"))[0].id, co.id);
+  assert.equal(
+    (await list("query=co%20")).filter((i) => i.id === co.id).length,
+    1,
+  );
+  const label = (await a("studios")).items.find(
+    (s) => s.id === original.studioId,
+  );
+  assert.equal(label.count, 1);
+  assert.equal(label.profile.related, 3);
+  assert.equal((await a("creators?" + coScope)).items.length, 3);
+  const patch = (body, code = 200) =>
+    a(
+      coPath,
+      { title: "山海之间", revision: original.revision, ...body },
+      "PATCH",
+      code,
+    );
+  await patch({ creators: ["new", "NEW"] }, 400);
+  await patch({ creators: ["Co A", { id: second.id }] }, 400);
+  await patch({ creators: [""] }, 400);
+  await patch({ creator, creators: ["Co B"] }, 400);
+  assert(!(await a("creators")).items.some((p) => p.name === "new"));
+  await patch({ creator: "Co B" }, 409);
+  await patch({ creator });
+  assert.deepEqual((await a(coPath)).creators, original.creators);
+  await patch({ creators: [] }, 409);
+  const revision = original.revision + 1;
+  await patch({ revision, creators: [{ id: third.id }, { id: second.id }] });
+  const reordered = await a(coPath);
+  assert.deepEqual(reordered.creators, [third, second]);
+  assert.equal(reordered.creatorId, third.id);
+  assert.equal((await list(coScope + "&creatorId=" + updated.id)).length, 0);
+  await patch({ revision: revision + 1, creators: [] });
+  assert.deepEqual((await a(coPath)).creators, []);
+  assert.equal((await list(coScope)).length, 1);
+  const together = {
+    kind: "image",
+    group: "new:Duo",
+    studio: "Duo Studio",
+    creators: ["Co A", "Co B"],
+  };
+  await a(
+    "imports",
+    {
+      processing: {},
+      request: password(),
+      items: [
+        { ...together, name: "dup.png", creators: [{ id: second.id }, "co A"] },
+      ],
+    },
+    "POST",
+    400,
+  );
+  const duo = await a("imports", {
+    processing: {},
+    request: password(),
+    items: [
+      { ...together, name: "1.png", creators: [{ id: second.id }, "Co B"] },
+      { ...together, name: "2.png", creators: ["co a", "CO B"] },
+      { ...together, name: "3.png", creators: ["Co A"] },
+    ],
+  });
+  await a("creators/" + second.id, undefined, "DELETE", 409);
+  await a("creators/" + second.id, { name: "Renamed coauthor" }, "PATCH");
+  for (const item of duo.items)
+    await a("imports/" + duo.id + "/items/" + item, image, "PUT");
+  await a("imports/" + duo.id + "/commit", {});
+  await publishedBatch(a, duo);
+  const imported = await list("creatorId=" + second.id);
+  assert.deepEqual(imported.map((c) => c.count).sort(), [1, 2]);
+  const joint = await a(
+    "collections/" + imported.find((c) => c.count === 2).id,
+  );
+  assert.deepEqual(
+    joint.creators.map((c) => c.id),
+    [second.id, third.id],
+  );
+  await a(
+    "collections/" + joint.id + "?deleteExclusiveAtRevision=" + joint.revision,
+    undefined,
+    "DELETE",
+  );
+  assert.equal((await list("creatorId=" + third.id)).length, 0);
   console.log(
     "PASS studio grouping, scoped queries, pagination, revision and ownership",
   );

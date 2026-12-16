@@ -111,11 +111,8 @@ async fn remove(
     ok()
 }
 
-// 在作品集的写事务内解析名称。空名称表示解除归属。
-pub async fn resolve(tx: &mut Tx<'_>, owner: &str, name: &str) -> Result<Option<String>> {
-    if name.trim().is_empty() {
-        return Ok(None);
-    }
+// 在作品集的写事务内解析名称。空署名由调用方传入空数组。
+pub async fn resolve(tx: &mut Tx<'_>, owner: &str, name: &str) -> Result<String> {
     let name = gallery::title(name)?;
     let pid = sqlx::query_scalar(
         "INSERT INTO creators(id,owner,name) VALUES(?,?,?)
@@ -126,5 +123,5 @@ pub async fn resolve(tx: &mut Tx<'_>, owner: &str, name: &str) -> Result<Option<
     .bind(name)
     .fetch_one(&mut **tx)
     .await?;
-    Ok(Some(pid))
+    Ok(pid)
 }

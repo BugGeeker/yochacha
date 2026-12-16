@@ -1,9 +1,10 @@
+use super::credits::{self, CreditInput};
 use super::{membership::queue_cover, tags::write_tags};
 use crate::auth::User;
 use crate::gallery::title;
 use crate::http::error::{Reply, Result, Success, conflict, missing, ok};
 use crate::state::{App, Tx, id, now};
-use crate::{creators, studios};
+use crate::studios;
 use axum::Json;
 use axum::extract::{Path, State};
 use serde::Deserialize;
@@ -28,6 +29,7 @@ pub(super) struct Edit {
     #[schema(value_type=Option<String>)]
     studio: Option<Option<String>>,
     creator: Option<String>,
+    creators: Option<Vec<CreditInput>>,
     issue: Option<u32>,
 }
 
@@ -45,6 +47,7 @@ pub(super) struct Create {
     studio: Option<String>,
     title: String,
     creator: Option<String>,
+    creators: Option<Vec<CreditInput>>,
     issue: Option<u32>,
     #[serde(default)]
     tags: Vec<String>,
@@ -65,11 +68,16 @@ pub(super) async fn create(
     let mut tx = app.transaction().await?;
     let studio =
         studios::resolve(&mut tx, &u.id, e.studio_id.as_deref(), e.studio.as_deref()).await?;
+    let inputs = match (e.creator, e.creators) {
+        (Some(_), Some(_)) => return Err(crate::http::error::bad("请求参数无效")),
+        (_, Some(list)) => list,
+        (name, None) => credits::names(name.as_deref().unwrap_or_default()),
+    };
     let cid = new_collection(
         &mut tx,
         &u.id,
         &e.title,
-        e.creator.as_deref().unwrap_or_default(),
+        &inputs,
         e.issue.unwrap_or_default(),
         studio.as_deref(),
     )
@@ -86,24 +94,21 @@ pub async fn new_collection(
     tx: &mut Tx<'_>,
     owner: &str,
     name: &str,
-    creator: &str,
+    creators: &[CreditInput],
     issue: u32,
     studio: Option<&str>,
 ) -> Result<String> {
     let cid = id();
-    let pid = creators::resolve(tx, owner, creator).await?;
-    sqlx::query(
-        "INSERT INTO collections(id,owner,title,created,creator,issue,studio) VALUES(?,?,?,?,?,?,?)",
-    )
-    .bind(&cid)
-    .bind(owner)
-    .bind(title(name)?)
-    .bind(now())
-    .bind(pid)
-    .bind(issue)
-    .bind(studio)
-    .execute(&mut **tx)
-    .await?;
+    sqlx::query("INSERT INTO collections(id,owner,title,created,issue,studio) VALUES(?,?,?,?,?,?)")
+        .bind(&cid)
+        .bind(owner)
+        .bind(title(name)?)
+        .bind(now())
+        .bind(issue)
+        .bind(studio)
+        .execute(&mut **tx)
+        .await?;
+    credits::replace(tx, owner, &cid, creators).await?;
     Ok(cid)
 }
 
@@ -131,7 +136,7 @@ pub(super) async fn edit(
     if e.revision != revision {
         return Err(conflict("作品集已变更，请刷新后再保存"));
     }
-    let pid = creators::resolve(&mut tx, &u.id, e.creator.as_deref().unwrap_or_default()).await?;
+    credits::edit(&mut tx, &u.id, &cid, e.creator, e.creators).await?;
     if e.studio_id.is_some() && e.studio.is_some() {
         return Err(crate::http::error::bad("请求参数无效"));
     }
@@ -145,8 +150,8 @@ pub(super) async fn edit(
     .await?;
     let cover = e.cover.unwrap_or_else(|| old.clone());
     let n=sqlx::query("UPDATE collections SET title=?1,cover=?2,revision=revision+1,
-        creator=CASE WHEN ?5 THEN ?6 ELSE creator END,issue=coalesce(?7,issue),
-        studio=CASE WHEN ?8 THEN ?9 ELSE studio END WHERE id=?3 AND owner=?4 AND (?2 IS NULL OR EXISTS(SELECT 1 FROM collection_items i JOIN assets a ON a.id=i.asset WHERE i.collection=?3 AND i.asset=?2 AND a.visible=1))").bind(title(&e.title)?).bind(&cover).bind(&cid).bind(&u.id).bind(e.creator.is_some()).bind(pid).bind(e.issue).bind(change_studio).bind(studio).execute(&mut *tx).await?;
+        issue=coalesce(?5,issue),
+        studio=CASE WHEN ?6 THEN ?7 ELSE studio END WHERE id=?3 AND owner=?4 AND (?2 IS NULL OR EXISTS(SELECT 1 FROM collection_items i JOIN assets a ON a.id=i.asset WHERE i.collection=?3 AND i.asset=?2 AND a.visible=1))").bind(title(&e.title)?).bind(&cover).bind(&cid).bind(&u.id).bind(e.issue).bind(change_studio).bind(studio).execute(&mut *tx).await?;
     if n.rows_affected() == 0 {
         return Err(missing());
     }

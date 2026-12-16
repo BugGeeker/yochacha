@@ -1,6 +1,6 @@
 import { locale } from "../../locale";
-import { studioInput } from "../../shared/studio";
-import { groupFiles, toggleRecognition } from "./folders";
+import { creditResolver, studioInput } from "../../shared/studio";
+import { groupFiles, groupCredits, toggleRecognition } from "./folders";
 import { inspectFiles, formatCounts } from "./formats";
 import {
   ApiError,
@@ -138,6 +138,7 @@ export function useImport(creator = "", collection = "", studio = "") {
     await run(async () => {
       if (entries.value.length > 5000)
         throw Error("每批最多导入 5000 项，请分批选择");
+      const credits = creditResolver(creators.value);
       const destinations = new Map(
         folders.value.map(({ group: g }) => {
           const issue = Number(g.issue);
@@ -154,6 +155,7 @@ export function useImport(creator = "", collection = "", studio = "") {
             g,
             g.mode === "new"
               ? {
+                  creators: credits(groupCredits(g)),
                   ...(g.studio.trim()
                     ? studioInput(g.studio, studios.value)
                     : {}),
@@ -178,7 +180,6 @@ export function useImport(creator = "", collection = "", studio = "") {
           name: file.name,
           ...destinations.get(g),
           kind,
-          creator: g.mode === "new" ? g.creator.trim() : "",
           group: g.mode === "new" ? "new:" + g.title.trim() : g.mode,
         };
       });

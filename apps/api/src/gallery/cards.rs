@@ -45,6 +45,10 @@ pub(super) struct Card {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) creator_id: Option<Option<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) creator_count: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) creators: Option<Vec<crate::collections::credits::Credit>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) studio_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) studio: Option<String>,
@@ -83,6 +87,7 @@ pub(crate) struct Collection {
     #[schema(min_items = 2, max_items = 2)]
     pub(super) cover_focus: Option<[f64; 2]>,
     pub(super) creator_id: Option<String>,
+    pub(super) creators: Vec<crate::collections::credits::Credit>,
     pub(super) studio_id: Option<String>,
     pub(super) studio: Option<String>,
     #[schema(required)]
@@ -117,6 +122,12 @@ pub(super) fn item(r: &SqliteRow, grant: Option<&str>) -> Card {
         },
         studio_id: collection.then(|| r.get("studio")).flatten(),
         studio: collection.then(|| r.get("studio_name")).flatten(),
+        creators: None,
+        creator_count: if collection {
+            r.try_get("creator_count").ok()
+        } else {
+            None
+        },
         creator_id: collection.then(|| r.get("creator")),
         issue: collection.then(|| r.get("issue")),
     }

@@ -1,7 +1,9 @@
 use crate::backup::restore::Manifest;
 use crate::backup::{Control, archive, invalid};
+use crate::collections::credits::CreditInput;
 use crate::db::migrations::{SCHEMA, migrate, migrate_to};
 use crate::http::error::{Result, bad};
+use futures_util::TryStreamExt;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::{Row, SqlitePool};
 use yo_crypto as crypto;
@@ -80,14 +82,33 @@ async fn check_database(
         tx.commit().await?;
         check_schema(db, SCHEMA).await?;
     }
-    check_ownership(db).await?;
+    check_ownership(&mut *db.acquire().await?).await?;
     sqlx::raw_sql("DELETE FROM zip_downloads; DELETE FROM staging; UPDATE imports SET expires=0 WHERE state='committed'; UPDATE jobs SET state='waiting' WHERE state IN ('pending','running');").execute(db).await?;
     Ok(())
 }
 
 // Foreign keys ensure both records exist. Import and gallery queries also rely
 // on their owners matching. Only explicit shares may cross account boundaries.
-async fn check_ownership<'a>(db: impl sqlx::SqliteExecutor<'a>) -> Result<()> {
+async fn check_ownership(db: &mut sqlx::SqliteConnection) -> Result<()> {
+    // Check the same representation the import will read before activating a restored library.
+    // Files in a folder usually share the whole list.
+    let mut pending = sqlx::query_scalar::<_, String>(
+        "SELECT DISTINCT pending_creators FROM assets WHERE pending_creators IS NOT NULL",
+    )
+    .fetch(&mut *db);
+    while let Some(json) = pending.try_next().await? {
+        let credits: Vec<CreditInput> = serde_json::from_str(&json).map_err(|_| invalid())?;
+        let mut seen = std::collections::HashSet::new();
+        if credits.is_empty()
+            || credits.iter().any(|credit| {
+                !seen.insert(credit.key())
+                    || matches!(credit, CreditInput::Name(n) if crate::gallery::title(n).is_err())
+            })
+        {
+            return Err(invalid());
+        }
+    }
+    drop(pending);
     let inconsistent: bool = sqlx::query_scalar(
         "SELECT EXISTS(
             SELECT 1 FROM assets a JOIN imports i ON i.id=a.batch WHERE i.owner<>a.owner
@@ -98,11 +119,20 @@ async fn check_ownership<'a>(db: impl sqlx::SqliteExecutor<'a>) -> Result<()> {
         ) OR EXISTS(
             SELECT 1 FROM collections c JOIN assets a ON a.id=c.cover WHERE c.owner<>a.owner
         ) OR EXISTS(
-            SELECT 1 FROM collections c JOIN creators p ON p.id=c.creator WHERE c.owner<>p.owner
+            SELECT 1 FROM collections c JOIN collection_creators cc ON cc.collection=c.id
+            JOIN creators p ON p.id=cc.creator WHERE c.owner<>p.owner
+        ) OR EXISTS(
+            SELECT 1 FROM collection_creators GROUP BY collection HAVING max(position)<>count(*)-1
         ) OR EXISTS(
             SELECT 1 FROM collections c JOIN studios s ON s.id=c.studio WHERE c.owner<>s.owner
         ) OR EXISTS(
             SELECT 1 FROM assets a JOIN studios s ON s.id=a.pending_studio_id WHERE a.owner<>s.owner
+        ) OR EXISTS(
+            SELECT 1 FROM assets a WHERE a.pending_creators IS NOT NULL AND (
+                a.visible<>0 OR a.pending_creator<>'' OR substr(a.grouping,1,4)<>'new:' OR
+                EXISTS (SELECT 1 FROM json_tree(a.pending_creators) j
+                    WHERE j.key='id' AND NOT EXISTS(
+                        SELECT 1 FROM creators p WHERE p.id=j.value AND p.owner=a.owner)))
         ) OR EXISTS(
             SELECT 1 FROM directory_images i LEFT JOIN creators p ON p.id=i.creator LEFT JOIN studios s ON s.id=i.studio
             WHERE (p.id IS NULL) = (s.id IS NULL)
@@ -133,7 +163,8 @@ async fn restore_allows_shares_but_rejects_cross_account_ownership() {
          INSERT INTO assets(id,owner,batch,name,title,kind,grouping,position,created)
             VALUES('pic','a','batch','x','x','image','',0,0);
          INSERT INTO studios(id,owner,name) VALUES('label','a','x'),('other','b','y');
-         INSERT INTO creators(id,owner,name) VALUES('author','b','x');
+         INSERT INTO creators(id,owner,name) VALUES('author','b','x'),('local','a','y');
+         UPDATE assets SET grouping='new:test',pending_creators='[{\"id\":\"local\"},\"Other\"]';
          INSERT INTO collections(id,owner,title,created) VALUES('album','b','x',0);
          INSERT INTO shares(id,collection,recipient) VALUES('grant','album','a');",
     )
@@ -141,18 +172,27 @@ async fn restore_allows_shares_but_rejects_cross_account_ownership() {
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    check_ownership(&pool).await.unwrap();
+    check_ownership(&mut pool.acquire().await.unwrap())
+        .await
+        .unwrap();
     for statement in [
+        "INSERT INTO collection_creators VALUES('album',1,'author')",
         "UPDATE collections SET studio='label'",
         "UPDATE assets SET pending_studio_id='other'",
+        r#"UPDATE assets SET pending_creators='[{"id":"author"}]'"#,
+        "UPDATE assets SET pending_creators='[null]'",
+        "UPDATE assets SET pending_creators='not json'",
+        r#"UPDATE assets SET pending_creators='["a","A"]'"#,
+        r#"UPDATE assets SET pending_creators='[" "]'"#,
+        "UPDATE assets SET pending_creator='legacy'",
         "UPDATE imports SET owner='b'",
         "INSERT INTO collection_items(collection,asset,position) VALUES('album','pic',0)",
         "UPDATE collections SET cover='pic'",
-        "UPDATE creators SET owner='a'; UPDATE collections SET creator='author'",
+        "UPDATE creators SET owner='a'; INSERT INTO collection_creators VALUES('album',0,'author')",
     ] {
         let mut tx = pool.begin().await.unwrap();
         sqlx::raw_sql(statement).execute(&mut *tx).await.unwrap();
-        let err = check_ownership(&mut *tx).await.unwrap_err();
+        let err = check_ownership(&mut tx).await.unwrap_err();
         assert_eq!(err.0, invalid().0, "{statement}");
         tx.rollback().await.unwrap();
     }

@@ -110,10 +110,19 @@ for (const encrypted of [false, true]) {
     const manual = {
       title: album.title,
       studio: "Studio A",
+      creators: ["First", "Second", "Third"],
       cover: asset,
       revision: before.revision + 1,
     };
     await guest(cpath, manual, "PATCH", 404);
+    const foreign = await guest("creators", { name: "Private" });
+    await a(
+      cpath,
+      { ...manual, creators: ["Rollback", { id: foreign.id }] },
+      "PATCH",
+      404,
+    );
+    assert.equal((await a("creators")).items.length, 0);
     await a(cpath, manual, "PATCH");
     const label = (await a("studios")).items[0];
     await a(
@@ -269,7 +278,7 @@ for (const encrypted of [false, true]) {
       token,
     );
     const plan = await b(preview, source, "POST", 200, token);
-    assert.equal(plan.manifest.schema, 16);
+    assert.equal(plan.manifest.schema, 17);
     assert.equal(plan.manifest.assets, 2);
     await b(
       "admin/restores/" + plan.id + "/start",
@@ -326,6 +335,15 @@ for (const encrypted of [false, true]) {
       await receiver(path, undefined, "GET", 404);
     }
     const restoredAlbum = await b(cpath);
+    assert.deepEqual(restoredAlbum.creators, snapshot.creators);
+    assert.deepEqual(
+      restoredAlbum.creators.map((c) => c.name),
+      manual.creators,
+    );
+    for (const k of ["creators", "creatorId", "creatorCount"]) {
+      assert(!(k in shared));
+      assert(!(k in card));
+    }
     assert.equal(restoredAlbum.orderMode, "manual");
     assert.equal(restoredAlbum.studioId, snapshot.studioId);
     assert.equal(restoredAlbum.studio, "Studio A");

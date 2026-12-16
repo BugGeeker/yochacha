@@ -3,7 +3,8 @@ import { computed, ref, nextTick, watch } from "vue";
 import { Button, CreatorField, ChevronRight, X } from "@yochacha/ui";
 import type { Creator, Summary, Studio } from "@yochacha/api-client";
 import { directoryKey } from "../../shared/studio";
-import { groupKey } from "./folders";
+import CreditsField from "../creators/CreditsField.vue";
+import { groupKey, groupCredits } from "./folders";
 import { collectionLabel, issueLabel } from "../../shared/format";
 import { translate as t } from "../../locale";
 import type { FolderRow, Destination } from "./folders";
@@ -32,7 +33,8 @@ const existing = computed(() => {
   const keys = new Set<string>();
   for (const a of props.albums) {
     const label = directoryKey(a.studio ?? "");
-    keys.add(JSON.stringify([label, directoryKey(a.author ?? ""), a.title]));
+    const names = a.creatorNames ?? (a.author ? [a.author] : []);
+    keys.add(JSON.stringify([label, names.map(directoryKey), a.title]));
     if (label && a.issue) keys.add(JSON.stringify([label, a.issue]));
   }
   return keys;
@@ -41,7 +43,11 @@ function duplicate(g: Destination) {
   const label = directoryKey(g.studio);
   return (
     existing.value.has(
-      JSON.stringify([label, directoryKey(g.creator), g.title.trim()]),
+      JSON.stringify([
+        label,
+        groupCredits(g).map(directoryKey),
+        g.title.trim(),
+      ]),
     ) ||
     !!(
       label &&
@@ -65,7 +71,7 @@ function destination(g: Destination) {
   if (g.mode === "new")
     return [
       g.studio,
-      g.creator,
+      groupCredits(g).join("、"),
       g.issue ? issueLabel(g.issue) : "",
       g.title || t("请填写作品集名称"),
     ]
@@ -151,7 +157,12 @@ async function move(step: number) {
           class="source"
           >{{ name }}</small
         >
-        <div class="inline">
+        <div
+          class="inline"
+          :class="{
+            collaboration: group.mode === 'new' && group.others?.length,
+          }"
+        >
           <select v-model="group.mode" :aria-label="$t('分组方式')">
             <option value="">{{ $t("不分组") }}</option>
             <option value="new">{{ $t("新建作品集") }}</option>
@@ -164,10 +175,16 @@ async function move(step: number) {
               }}
             </option>
           </select>
-          <CreatorField
+          <CreditsField
             v-if="group.mode === 'new'"
             compact
-            v-model="group.creator"
+            :model-value="[group.creator, ...(group.others ?? [])]"
+            @update:model-value="
+              (names) => {
+                group.creator = names[0] ?? '';
+                group.others = names.slice(1);
+              }
+            "
             :options="creators"
           />
           <input
@@ -237,6 +254,13 @@ async function move(step: number) {
 }
 .notice {
   color: var(--accent);
+}
+article .inline.collaboration {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.collaboration .credits-field {
+  grid-row: 2;
 }
 .folder-preview .inline > input:not([type="checkbox"]) {
   min-width: 0;

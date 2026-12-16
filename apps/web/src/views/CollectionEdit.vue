@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { issueLabel } from "../shared/format";
 import { translate } from "../locale";
+import CreditsField from "../features/creators/CreditsField.vue";
 import StudioDetails from "../features/collections/StudioDetails.vue";
 import CollectionDownload from "../features/collections/CollectionDownload.vue";
 import { usePendingCovers } from "../composables/usePendingCovers";
@@ -17,7 +18,6 @@ import {
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import {
   Button,
-  CreatorField,
   TextField,
   TagField,
   SelectField,
@@ -131,7 +131,9 @@ const cause = computed(() =>
 const summary = computed(() =>
   [
     draft.title,
-    draft.creator,
+    draft.creators.length > 1
+      ? translate("{count} 位创作者", { count: draft.creators.length })
+      : draft.creators[0],
     draft.studio,
     draft.issue ? issueLabel(draft.issue) : "",
     translate("{count} 项", { count: items.value.length }),
@@ -368,10 +370,22 @@ watch(panel, async (next) => {
               required
               autocomplete="off"
             />
-            <div class="credit-fields">
-              <CreatorField
-                v-model="draft.creator"
+            <div
+              class="credit-fields"
+              :class="{ multi: draft.creators.length > 1 }"
+            >
+              <CreditsField
+                v-model="draft.creators"
                 :options="creators"
+                :disabled="locked"
+              />
+              <StudioDetails
+                v-if="draft.creators.length > 1"
+                inline
+                v-model="draft.studio"
+                :collection="id"
+                :issue="draft.issue"
+                :studios="studios"
                 :disabled="locked"
               />
               <TextField
@@ -385,6 +399,7 @@ watch(panel, async (next) => {
               />
             </div>
             <StudioDetails
+              v-if="draft.creators.length < 2"
               v-model="draft.studio"
               :collection="id"
               :issue="draft.issue"

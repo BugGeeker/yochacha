@@ -12,6 +12,7 @@ it("移出手选封面之后冲突，保留已确认版本和剩余草稿", asyn
     title: "原名",
     orderMode: "global",
     author: null,
+    creators: [],
     items: [],
     tags: [],
   };

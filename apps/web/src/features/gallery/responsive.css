@@ -144,7 +144,17 @@
   line-height: 20px;
   height: 20px;
 }
+.credit:has(.co-count) {
+  gap: 4px;
+}
+.credit:has(.co-count) a:first-child {
+  min-width: 3em;
+}
 .credit .issue {
+  max-width: 44%;
+}
+.credit .issue,
+.credit .co-count {
   flex: none;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;

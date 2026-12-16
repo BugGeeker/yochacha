@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { position, type Picture } from "./photos";
+import type { Photo } from "@yochacha/api-client";
+import { picture, position, type Picture } from "./photos";
 const props = defineProps<{
   name: string;
   studio?: boolean;
   photo?: Picture;
+  avatar?: Photo | null;
 }>();
+const photo = computed(() => props.photo ?? picture(props.avatar));
 const failed = ref("");
 const letter = computed(() => Array.from(props.name.trim())[0] || "·");
 const colors = [

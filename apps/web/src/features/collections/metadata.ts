@@ -7,12 +7,12 @@ import {
 } from "@yochacha/api-client";
 export async function newCollection(
   title: string,
-  creator: string,
+  creators: import("@yochacha/api-client").CreditInput[],
   issue: number,
   tags: string[],
   studio: { studioId?: string | null; studio?: string },
 ) {
-  await createCollection({ body: { title, creator, issue, tags, ...studio } });
+  await createCollection({ body: { title, creators, issue, tags, ...studio } });
 }
 export async function editItem(
   id: string,

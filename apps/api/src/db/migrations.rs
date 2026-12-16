@@ -2,7 +2,7 @@ use crate::state::Tx;
 #[cfg(test)]
 use sqlx::{Row, SqlitePool};
 
-pub(crate) const SCHEMA: i64 = 16;
+pub(crate) const SCHEMA: i64 = 17;
 pub(crate) async fn migrate(
     tx: &mut Tx<'_>,
 ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -33,6 +33,7 @@ pub(crate) async fn migrate_to(
         include_str!("../../migrations/014_object_layout.sql"),
         include_str!("../../migrations/015_studios.sql"),
         include_str!("../../migrations/016_directory_images.sql"),
+        include_str!("../../migrations/017_collection_creators.sql"),
     ];
     if !(0..=SCHEMA).contains(&target) || !(0..=target).contains(&version) {
         return Err("数据库版本较新".into());
@@ -60,7 +61,7 @@ async fn upgrade_v1_keeps_existing_membership() {
     ").execute(&mut *tx).await.unwrap();
     migrate(&mut tx).await.unwrap();
     migrate(&mut tx).await.unwrap();
-    let r=sqlx::query("SELECT a.author,c.title,c.issue,c.creator FROM collections c JOIN collection_items i ON c.id=i.collection JOIN assets a ON a.id=i.asset AND a.id=c.cover").fetch_one(&mut *tx).await.unwrap();
+    let r=sqlx::query("SELECT a.author,c.title,c.issue,(SELECT creator FROM collection_creators WHERE collection=c.id) creator FROM collections c JOIN collection_items i ON c.id=i.collection JOIN assets a ON a.id=i.asset AND a.id=c.cover").fetch_one(&mut *tx).await.unwrap();
     assert_eq!(r.get::<&str, _>("author"), "署名");
     assert_eq!(r.get::<&str, _>("title"), "首期");
     assert_eq!(r.get::<i64, _>("issue"), 0);
@@ -337,7 +338,7 @@ async fn upgrade_v14_keeps_unassigned_collections_and_pending_imports() {
     migrate(&mut tx).await.unwrap();
     let preserved: bool = sqlx::query_scalar(
         "SELECT NOT EXISTS(SELECT 1 FROM studios)
-         AND EXISTS(SELECT 1 FROM collections WHERE id='c' AND creator='p' AND issue=12 AND studio IS NULL)
+         AND EXISTS(SELECT 1 FROM collections c JOIN collection_creators cc ON c.id=cc.collection WHERE id='c' AND cc.creator='p' AND cc.position=0 AND issue=12 AND studio IS NULL)
          AND EXISTS(SELECT 1 FROM assets WHERE id='a' AND grouping='new:花园' AND pending_creator='林岚'
              AND pending_studio IS NULL AND pending_studio_id IS NULL AND pending_issue=0)",
     )
@@ -359,8 +360,44 @@ async fn upgrade_v15_keeps_existing_credits_without_creating_pictures() {
         .execute(&mut *tx).await.unwrap();
     migrate(&mut tx).await.unwrap();
     let valid:bool=sqlx::query_scalar("SELECT NOT EXISTS(SELECT 1 FROM directory_images)
-        AND EXISTS(SELECT 1 FROM collections c JOIN creators p ON c.creator=p.id JOIN studios s ON c.studio=s.id
+        AND EXISTS(SELECT 1 FROM collections c JOIN collection_creators cc ON cc.collection=c.id AND cc.position=0 JOIN creators p ON cc.creator=p.id JOIN studios s ON c.studio=s.id
         WHERE c.id='c' AND c.issue=12 AND p.revision=0 AND s.revision=0)")
         .fetch_one(&mut *tx).await.unwrap();
     assert!(valid);
+}
+
+#[tokio::test]
+async fn upgrade_v16_links_original_profile_once_and_leaves_uncredited_albums_empty() {
+    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    migrate_to(&mut tx, 16).await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO users(id,username,hash,admin,first_login) VALUES('u','owner','',1,0);
+         INSERT INTO creators(id,owner,name,revision) VALUES('p','u','Author',3);
+         INSERT INTO directory_images(id,creator,slot,x,y,zoom,image) VALUES('a','p','avatar',40,55,125,x'01');
+         INSERT INTO collections(id,owner,title,creator,created) VALUES
+           ('c','u','First','p',0),('d','u','Second','p',0),('e','u','Third',NULL,0);",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    migrate(&mut tx).await.unwrap();
+    migrate(&mut tx).await.unwrap();
+    let ids = sqlx::query_scalar::<_, String>(
+        "SELECT cc.collection FROM collection_creators cc
+         JOIN creators p ON p.id=cc.creator JOIN directory_images a ON a.creator=p.id
+         WHERE cc.position=0 AND p.id='p' AND p.revision=3 AND a.id='a' AND a.zoom=125
+         ORDER BY cc.collection",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(ids, ["c", "d"]);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM collection_creators")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap(),
+        2
+    );
 }

@@ -4,7 +4,7 @@ export function fields(d: Collection) {
   return {
     title: d.title,
     studio: d.studio ?? "",
-    creator: d.author ?? "",
+    creators: d.creators.map((p) => p.name),
     issue: d.issue ? String(d.issue) : "",
     tags: d.tags.slice(),
     pendingTag: "",
@@ -17,7 +17,10 @@ export function conflicts(a: Collection, b: Collection) {
   return (
     a.revision !== b.revision ||
     a.studio !== b.studio ||
-    (a.author ?? "") !== (b.author ?? "") ||
+    a.creators.length !== b.creators.length ||
+    a.creators.some(
+      (p, i) => p.id !== b.creators[i]?.id || p.name !== b.creators[i]?.name,
+    ) ||
     a.tags.join("，") !== b.tags.join("，")
   );
 }
@@ -26,7 +29,10 @@ export function validate(draft: ReturnType<typeof fields>) {
     v.trim().length > 0 &&
     new TextEncoder().encode(v.trim()).length <= 500 &&
     !/\p{Cc}/u.test(v.trim());
-  if (!ok(draft.title) || (draft.creator.trim() && !ok(draft.creator)))
+  if (
+    !ok(draft.title) ||
+    draft.creators.some((name) => name.trim() && !ok(name))
+  )
     throw Error("请检查名称或创作者，内容不能为空或过长");
   if (draft.studio.trim() && !ok(draft.studio)) throw Error("名称无效");
   const n = Number(draft.issue);
