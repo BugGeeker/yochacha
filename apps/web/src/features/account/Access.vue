@@ -20,6 +20,7 @@ import {
 import { withSessionCookie } from "../../shared/sessionCookie";
 import { lastChoice, saveChoice } from "./remember";
 import { useLoginPow } from "./useLoginPow";
+import LoginArt from "./LoginArt.vue";
 import PasswordHint from "./PasswordHint.vue";
 import {
   Mark,
@@ -386,7 +387,8 @@ function submit(event: SubmitEvent) {
       <SetupRestoreDialog v-if="restoring" v-model:open="restoring" />
     </section>
     <aside class="art" aria-hidden="true">
-      <svg viewBox="-430 -430 860 860">
+      <LoginArt v-if="mode === 'login'" />
+      <svg v-else viewBox="-430 -430 860 860">
         <defs>
           <linearGradient id="iris" x2="0.72" y2="1">
             <stop stop-color="#f1efff" />

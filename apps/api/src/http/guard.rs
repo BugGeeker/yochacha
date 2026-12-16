@@ -12,7 +12,7 @@ fn fingerprinted(path: &str) -> bool {
     let bytes = stem.as_bytes();
     matches!(
         ext,
-        "js" | "css" | "woff2" | "woff" | "svg" | "png" | "jpg" | "webp" | "avif" | "wasm"
+        "js" | "css" | "woff2" | "woff" | "svg" | "png" | "jpg" | "webp" | "avif" | "mp4" | "wasm"
     ) && !stem.contains('/')
         && bytes.len() > 9
         && bytes[bytes.len() - 9] == b'-'
@@ -122,6 +122,7 @@ async fn respond(
                 | "image/jpeg"
                 | "image/webp"
                 | "image/avif"
+                | "video/mp4"
                 | "application/wasm"
         )
     {

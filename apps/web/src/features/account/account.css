@@ -53,7 +53,7 @@
   border-radius: 19px;
   border: 1px solid #ffffff0b;
 }
-.art:after {
+.art::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -68,6 +68,62 @@
   transform: translate(-50%, -50%);
   width: min(107%, 91vh);
   filter: drop-shadow(0 0 5px #9188ff4d);
+}
+.login-album {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      ellipse at 50% 50%,
+      #685890 0%,
+      #282451 43%,
+      transparent 69%
+    ),
+    radial-gradient(1.5px 1.5px at 17px 32px, #d4c2f9 30%, transparent) 0 0/93px
+      139px,
+    radial-gradient(1.5px 1.5px at 35px 12px, #ffeee588, transparent) 0 0/63px
+      79px,
+    radial-gradient(1px 1px at 20px 22px, #e2d7ff88, transparent) 0 0/31px 57px,
+    linear-gradient(#11102b, #262455 60%, #171736);
+}
+.login-album + footer {
+  opacity: 0.82;
+}
+.album-frame,
+.album-frame img,
+.album-frame video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.album-frame video:not(.playing) {
+  opacity: 0;
+}
+@container (aspect-ratio < 86/100) {
+  .album-frame {
+    top: 50%;
+    height: 114cqw;
+    transform: translateY(-50%);
+    mask-image: linear-gradient(transparent, #000 9%, #000 90%, transparent);
+  }
+}
+@container (aspect-ratio > 121/100) {
+  .album-frame {
+    left: 50%;
+    width: 121cqh;
+    transform: translateX(-50%);
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 8%,
+      #000 92%,
+      transparent
+    );
+  }
 }
 .art footer .brand {
   font-size: 14px;
