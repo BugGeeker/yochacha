@@ -136,7 +136,6 @@ const summary = computed(() =>
       : draft.creators[0],
     draft.studio,
     draft.issue ? issueLabel(draft.issue) : "",
-    translate("{count} 项", { count: items.value.length }),
   ]
     .filter(Boolean)
     .join(" · "),
@@ -356,10 +355,11 @@ watch(panel, async (next) => {
             :src="listImageUrl(currentCover)"
             alt=""
           />
-          <span>{{ $t("作品集资料") }}</span><small class="truncate">{{
-            summary
-          }}</small
-          ><ChevronRight />
+          <span>
+            {{ $t("作品集资料") }}
+            <small v-if="!expanded" class="truncate">{{ summary }}</small>
+          </span>
+          <ChevronRight />
         </button>
         <div class="fold" :class="{ collapsed: !expanded }">
           <fieldset class="fields" :disabled="locked">

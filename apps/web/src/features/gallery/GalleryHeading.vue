@@ -2,7 +2,7 @@
 import { computed, ref, watch } from "vue";
 import ProfileAvatar from "../creators/ProfileAvatar.vue";
 import { issueLabel } from "../../shared/format";
-import { Layers, LayoutGrid, UserRound } from "@yochacha/ui";
+import { ChevronRight, Layers, LayoutGrid, UserRound } from "@yochacha/ui";
 import { type Card } from "@yochacha/api-client";
 const props = defineProps<{ album?: Card; reading: boolean }>();
 const credits = computed(() => props.album?.creators ?? []);
@@ -49,10 +49,11 @@ const emit = defineEmits<{ switch: [] }>();
             v-if="credits.length > 3"
             type="button"
             :aria-expanded="expanded"
-            :aria-label="$t('创作者列表')"
+            :aria-label="expanded ? $t('收起署名') : $t('创作者列表')"
             @click="expanded = !expanded"
           >
-            {{ expanded ? $t("收起署名") : "+" + (credits.length - 3) }}
+            <span v-if="expanded"><ChevronRight aria-hidden="true" /></span>
+            <span v-else>+{{ credits.length - 3 }}</span>
           </button>
         </div>
       </div>
@@ -117,34 +118,66 @@ const emit = defineEmits<{ switch: [] }>();
 }
 @container (max-width:680px) {
   .coauthors {
-    gap: 4px 10px;
+    position: relative;
+    gap: 0 12px;
     --portrait: 28px;
-    margin-top: 8px;
+    margin-top: 6px;
+  }
+  .coauthors:has(button) {
+    padding-right: 48px;
   }
   .coauthors a {
     min-height: 44px;
     font-size: 13px;
     gap: 5px;
-    max-width: calc((100% - 42px) / 3);
+    max-width: calc((100% - 24px) / 3);
+  }
+  .coauthors:not(:has(a:nth-child(3))) a {
+    max-width: calc((100% - 12px) / 2);
   }
   .coauthors:not(.expanded) a:nth-child(n + 4) {
     display: none;
   }
-  .coauthors:not(.expanded):has(button) a {
-    max-width: calc((100% - 76px) / 3);
-  }
-  .coauthors button {
-    display: block;
-    font-size: 13px;
-    min-height: 44px;
-    min-width: 44px;
-  }
   .coauthors.expanded a {
     max-width: 100%;
+  }
+  .coauthors button {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .coauthors button span {
+    display: grid;
+    place-items: center;
+    min-width: 30px;
+    height: 30px;
+    padding-inline: 5px;
+    border-radius: 18px;
+    background: #25262f;
+  }
+  .coauthors button:is(:hover, :focus-visible) span {
+    background: #303138;
+  }
+  .coauthors button svg {
+    transform: rotate(-90deg);
+    width: 16px;
+    height: 16px;
   }
   .heading-bar:has(.coauthors) {
     align-items: stretch;
     gap: 10px;
+  }
+}
+@container (max-width:420px) {
+  .coauthors:has(button) a {
+    min-width: calc((100% - 24px) / 3);
   }
 }
 .gallery-heading.reading {
@@ -307,9 +340,30 @@ const emit = defineEmits<{ switch: [] }>();
   .actions-group::before {
     display: none;
   }
+  /* Match the compact directory controls while keeping a 44px hit area. */
+  .view-switch button {
+    min-height: 44px;
+    margin-block: -8px;
+  }
   .actions-group :deep(.btn) {
+    position: relative;
+    isolation: isolate;
     min-width: 44px;
     padding-inline: 10px;
+    background: transparent;
+    border: 0;
+  }
+  .actions-group :deep(.btn)::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 4px 0;
+    border-radius: 8px;
+    background: #242529;
+    box-shadow: inset 0 0 0 1px #ffffff12;
+  }
+  .actions-group :deep(.btn:not(:disabled):hover)::before {
+    background: #303138;
   }
   .actions-group {
     gap: 6px;

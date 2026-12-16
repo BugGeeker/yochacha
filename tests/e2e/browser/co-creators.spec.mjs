@@ -56,17 +56,38 @@ test("多人共创的选择、顺序、撤销、筛选与移除只影响同一�
     const saved = async () =>
       (await a(path.slice(1))).creators.map((c) => c.name);
     expect(await saved()).toEqual(["林岚", "梨霜儿", "南栀", "苏禾"]);
-    await page.goto(s.base + path + "?view=grid");
+    await tile.getByRole("link", { name: "4 位创作者" }).click();
+    await expect(page).toHaveURL(s.base + path);
     await expect(visible).toHaveCount(4);
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(visible).toHaveCount(3);
-    await button("创作者列表").click();
+    const controls = page.locator(".gallery-heading .view-controls button");
+    expect(
+      await controls.evaluateAll((buttons) =>
+        buttons.every((btn) => btn.getBoundingClientRect().height >= 44),
+      ),
+    ).toBe(true);
+    const toggle = button("创作者列表");
+    const before = await toggle.boundingBox();
+    await toggle.click();
     await expect(visible).toHaveCount(4);
+    const collapse = button("收起署名");
+    await expect(collapse).toHaveAttribute("aria-expanded", "true");
+    const after = await collapse.boundingBox();
+    expect(after.y).toBeCloseTo(before.y, 0);
+    expect(after.x).toBeCloseTo(before.x, 0);
+    expect(after.height).toBeGreaterThanOrEqual(44);
+    await collapse.click();
+    await expect(visible).toHaveCount(3);
+    await toggle.click();
     await visible.last().click();
     await expect(tile).toHaveCount(1);
     await expect(page.locator(".profile-heading")).toContainText("苏禾");
     await page.goto(s.base + path + "/edit");
+    const summary = page.locator(".section-toggle small");
+    await expect(summary).toContainText("4 位创作者");
     await page.locator(".section-toggle").click();
+    await expect(summary).toBeHidden();
     await button("添加创作者").click();
     await button("林岚").click();
     await picker.getByRole("button", { name: "取消" }).click();
@@ -141,6 +162,19 @@ test("多人共创的选择、顺序、撤销、筛选与移除只影响同一�
           row.querySelector("a").clientWidth >= 36,
       ),
     ).toBe(true);
+    const author = credit.locator(".by-creator");
+    const publication = credit.locator(".publication");
+    await expect(credit).toHaveClass(/split/);
+    const top = await author.boundingBox();
+    expect((await publication.boundingBox()).y).toBeGreaterThanOrEqual(
+      top.y + top.height,
+    );
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(credit).not.toHaveClass(/split/);
+    expect((await publication.boundingBox()).y).toBeCloseTo(
+      (await author.boundingBox()).y,
+      0,
+    );
     expect(errors).toEqual([]);
   } finally {
     await s.close();

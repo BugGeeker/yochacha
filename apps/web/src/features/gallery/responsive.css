@@ -133,31 +133,89 @@
     max-width: 240px;
   }
 }
+/* Wall.vue budgets a 34px title and one or two 24px metadata rows. */
+.tile:has(.credit) .row {
+  height: 34px;
+}
+.tile .row a {
+  font-size: 14px;
+  font-weight: 500;
+  color: #ececf1;
+}
 .credit,
 .progress,
 .reading-end {
   color: var(--muted);
 }
+.credit,
+.credit .by-creator,
+.credit .publication {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 7px;
+}
 .credit {
-  align-items: baseline;
   font-size: 12px;
-  line-height: 20px;
-  height: 20px;
+  line-height: 24px;
+  font-variant-numeric: tabular-nums;
 }
-.credit:has(.co-count) {
-  gap: 4px;
+.credit .by-creator {
+  color: #c3c4cd;
+  gap: 3px;
 }
-.credit:has(.co-count) a:first-child {
-  min-width: 3em;
-}
-.credit .issue {
-  max-width: 44%;
-}
-.credit .issue,
 .credit .co-count {
   flex: none;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  height: 24px;
+}
+.credit .co-count span {
+  padding-inline: 5px;
+  border-radius: 5px;
+  background: #a4a6ff14;
+  color: #c1c2f5;
+  font-size: 11px;
+  line-height: 17px;
+  font-weight: 500;
+}
+.credit .co-count:is(:hover, :focus-visible) span {
+  color: #fff;
+  background: #414267;
+}
+.credit:not(.split) .by-creator + .publication::before,
+.credit.split .publication .issue:not(:first-child)::before {
+  content: "";
+  display: inline-block;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #696a76;
+  flex: none;
+}
+.credit.split .publication .issue:not(:first-child)::before {
+  margin-right: 7px;
+  vertical-align: 3px;
+}
+.credit .issue {
+  flex: none;
+  max-width: 100%;
+}
+.credit .issue:not(:first-child) {
+  max-width: 72%;
+}
+.credit .publication {
+  flex: 1;
+}
+.credit:not(.split) .by-creator:has(+ .publication) {
+  max-width: 50%;
+}
+.credit.split {
+  display: block;
+}
+.credit:not(.split) .by-creator + .publication .issue:only-child {
+  max-width: calc(100% - 10px);
 }
 .tile a:hover,
 .reading-end button:hover {

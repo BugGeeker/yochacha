@@ -63,12 +63,17 @@ const layout = computed(() => {
             Math.max(0.55, c.width && c.height ? c.height / c.width : 0.8),
           ),
       );
-    levels[col] = y + h + gap + (c.creatorId || c.studio || c.issue ? 65 : 41);
+    // Reserve the second line in the masonry layout before any tiles mount.
+    const split = w < 212 && !!c.creatorId && !!c.studioId;
+    const lines = split ? 2 : c.creatorId || c.studioId || c.issue ? 1 : 0;
+    const caption = lines ? 37 + lines * 24 : 41;
+    levels[col] = y + h + gap + caption;
     return {
       i,
       c,
       y,
       h,
+      split,
       aspect: w / h,
       // Resolve only mounted tiles. Keep the prop stable while scrolling.
       group: computed(() =>
@@ -132,7 +137,7 @@ watch(
 <template>
   <div class="wall" ref="area" :style="{ height: layout.end + 'px' }">
     <article
-      v-for="{ c, i, style, h, aspect, group } in visible"
+      v-for="{ c, i, style, h, aspect, group, split } in visible"
       :key="c.id"
       :style="style"
       :id="collection ? 'read-' + c.id : undefined"
@@ -203,30 +208,41 @@ watch(
           @select="emit('edit', c, $event === 'share')"
         />
       </div>
-      <div class="credit inline" v-if="c.creatorId || c.studio || c.issue">
-        <RouterLink
-          v-if="c.creatorId"
-          class="truncate"
-          :title="c.author ?? undefined"
-          :to="'/creators/' + c.creatorId"
-          >{{ c.author }}</RouterLink
-        >
-        <span v-if="(c.creatorCount ?? 0) > 1" class="co-count"
-          >+{{ c.creatorCount! - 1 }}</span
-        >
-        <RouterLink
-          v-if="c.studioId"
-          class="truncate"
-          :title="c.studio ?? undefined"
-          :to="{ path: '/creators', query: { studio: c.studioId } }"
-          >{{ c.studio }}</RouterLink
-        >
-        <span
-          v-if="c.issue"
-          class="issue truncate"
-          :title="issueLabel(c.issue)"
-          >{{ issueLabel(c.issue) }}</span
-        >
+      <div
+        v-if="c.creatorId || c.studioId || c.issue"
+        class="credit"
+        :class="{ split }"
+      >
+        <div v-if="c.creatorId" class="by-creator">
+          <RouterLink
+            class="truncate"
+            :title="c.author ?? undefined"
+            :to="'/creators/' + c.creatorId"
+            >{{ c.author }}</RouterLink
+          >
+          <RouterLink
+            v-if="c.creatorCount && c.creatorCount > 1"
+            class="co-count"
+            :to="'/collections/' + c.id"
+            :aria-label="$t('{count} 位创作者', { count: c.creatorCount })"
+            ><span>+{{ c.creatorCount - 1 }}</span></RouterLink
+          >
+        </div>
+        <div v-if="c.studioId || c.issue" class="publication">
+          <RouterLink
+            v-if="c.studioId"
+            class="truncate"
+            :title="c.studio ?? undefined"
+            :to="{ path: '/creators', query: { studio: c.studioId } }"
+            >{{ c.studio }}</RouterLink
+          >
+          <span
+            v-if="c.issue"
+            class="issue truncate"
+            :title="issueLabel(c.issue)"
+            >{{ issueLabel(c.issue) }}</span
+          >
+        </div>
       </div>
     </article>
   </div>
