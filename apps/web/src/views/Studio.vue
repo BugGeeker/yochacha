@@ -9,6 +9,8 @@ import { usePanels } from "../features/gallery/usePanels";
 import { links } from "../features/gallery/navigation";
 import Navigation from "../features/gallery/Navigation.vue";
 import Toolbar from "../features/gallery/Toolbar.vue";
+import ReadingWidthPicker from "../features/gallery/ReadingWidthPicker.vue";
+import { useReadingWidth } from "../features/gallery/readingWidth";
 import Filters from "../features/gallery/Filters.vue";
 import ProfileHeading from "../features/creators/ProfileHeading.vue";
 import { useDirectoryLayout } from "../features/creators/useDirectoryLayout";
@@ -63,6 +65,8 @@ const emit = defineEmits<{
   changed: [];
   refresh: [];
 }>();
+const { width, desktop, selectWidth } = useReadingWidth(props.user.id);
+const reader = ref<InstanceType<typeof Reader>>();
 const {
   mode,
   hasShared,
@@ -81,6 +85,7 @@ const {
   visitCreator,
   matches,
   reading,
+  preserveReadingPosition,
   switchView,
   cid,
   pid,
@@ -105,6 +110,7 @@ const {
   navigate,
   close,
 } = useGallery(props.user.id, preloadAlbum);
+watch(width, preserveReadingPosition);
 function preloadAlbum(cards: Card[], anchor?: string) {
   const pool = pictures.value;
   // The wall owns both native lazy loads and grouped weak-link requests.
@@ -124,15 +130,16 @@ function preloadAlbum(cards: Card[], anchor?: string) {
   const limited =
     connection?.saveData || connection?.effectiveType?.includes("2g");
   const size = limited ? 1 : reading.value ? 3 : 6;
+  const pixels = reader.value?.pixels;
   const keys = cards.slice(start, start + size).flatMap((c) => {
     const id = listImageId(c, !reading.value);
     if (c.grant) return [];
     if (!id && reading.value && c.kind === "image") {
-      // Start the version lookup while the reader is mounting. The image
+      // Start the version lookup before the first visibility update. The image
       // component shares this lookup and controls large original transfers.
       void pool.variants.load(c, new AbortController().signal).catch(() => {});
     }
-    return id ? [listImageUrl(c, !reading.value)] : [];
+    return id ? [listImageUrl(c, !reading.value, pixels)] : [];
   });
   pool.preload(keys);
 }
@@ -317,8 +324,22 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
         @toggle="toggle"
         @mask="emit('mask')"
         @upload="panel = 'import'"
-      />
-      <div class="space">
+      >
+        <template #reading-tools>
+          <ReadingWidthPicker
+            v-if="desktop && reading"
+            :key="route.path"
+            :model-value="width"
+            @update:model-value="selectWidth"
+          />
+        </template>
+      </Toolbar>
+      <div
+        class="space"
+        :style="{
+          '--reading-width': desktop && reading ? width + 'px' : undefined,
+        }"
+      >
         <GalleryHeading
           v-if="album || mode === 'assets'"
           :album="album"
@@ -525,6 +546,7 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
         />
         <Reader
           v-else-if="reading && displayed.length"
+          ref="reader"
           :items="displayed"
           :more="!!cursor && !loading && viewing == null"
           :previous="!!previous && !loading && viewing == null"

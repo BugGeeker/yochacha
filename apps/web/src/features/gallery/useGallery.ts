@@ -89,6 +89,13 @@ export function useGallery(
   const windowed = collectionWindow();
   const start = ref(0),
     previous = ref<string | null>(null);
+  function preserveReadingPosition() {
+    if (!reading.value || position.moving.value || !displayed.value.length)
+      return;
+    const ticket = seq;
+    const saved = position.snapshot(start.value > 0);
+    void position.restore(saved, () => ticket === seq);
+  }
   function clearAlbum() {
     windowed.clear();
     previous.value = null;
@@ -196,8 +203,6 @@ export function useGallery(
           if (current && !result.items.some((c) => c.id === current)) return;
         }
         result.apply();
-        if (!direction && !grant && (!saved?.y || target))
-          preload(result.items, target);
         if (result.album) album.value = result.album;
         start.value = result.start;
         displayed.value = result.items;
@@ -219,6 +224,10 @@ export function useGallery(
             };
           if (first || (!saved && !direction)) window.scrollTo(0, 0);
           await position.restore(saved, () => ticket === seq);
+          // The mounted reader now knows the available width, including the
+          // sidebar and gutters, before the first intersection callbacks.
+          if (ticket === seq && !direction && !grant && (!saved?.y || target))
+            preload(result.items, target);
         }
       } else {
         const studioId =
@@ -451,6 +460,7 @@ export function useGallery(
     navigate,
     close,
     reading,
+    preserveReadingPosition,
     switchView,
     cid,
     pid,

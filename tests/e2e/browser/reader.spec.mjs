@@ -77,6 +77,20 @@ test("混排作品，滚动释放视频源后点击续播", async ({ page }) => 
       .toBeGreaterThan(0.5);
     await expect(play).toHaveAttribute("data-state", "paused");
     await expect(play).toHaveText("");
+    const pausedVideo = await v.elementHandle();
+    const widthPicker = page.getByRole("button", { name: "阅读宽度" });
+    await widthPicker.click();
+    for (const [name, width] of [
+      ["窄幅", 640],
+      ["默认", 920],
+    ]) {
+      await page.getByRole("button", { name, exact: true }).click();
+      await expect(v).toHaveJSProperty("clientWidth", width);
+      expect(await pausedVideo.evaluate((el) => el.isConnected)).toBe(true);
+      await expect(v).toHaveJSProperty("paused", true);
+      expect(await v.evaluate((el) => el.currentTime)).toBeCloseTo(0.75, 1);
+    }
+    await widthPicker.click();
     await articles.last().scrollIntoViewIfNeeded();
     await expect(v).not.toHaveAttribute("src", /.+/);
     await expect(v).toHaveJSProperty("paused", true);

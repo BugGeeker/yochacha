@@ -25,7 +25,14 @@ it("列表只读缓存，阅读页使用主文件", () => {
 
 it("阅读按实际像素选图，保留授权，缩略图和高分屏用原版本", () => {
   const photo = { ...card, mainImage: "main" };
-  expect(readingPixels(1440, 1)).toBe(920);
+  expect(readingPixels(1200, 1)).toBe(1200);
+  expect(readingPixels(960.25, 1)).toBe(961);
+  expect(listImageUrl(photo, false, readingPixels(1200, 1))).toBe(
+    "/api/assets/asset/variants/main",
+  );
+  expect(listImageUrl(photo, false, readingPixels(920, 1))).toBe(
+    "/api/assets/asset/variants/main?reading=960",
+  );
   expect(listImageUrl(photo, false, readingPixels(480, 2))).toBe(
     "/api/assets/asset/variants/main?reading=960",
   );

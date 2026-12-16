@@ -181,7 +181,7 @@ const emit = defineEmits<{ switch: [] }>();
   }
 }
 .gallery-heading.reading {
-  max-width: 920px;
+  max-width: var(--reading-width, none);
 }
 .heading-bar,
 .view-controls,

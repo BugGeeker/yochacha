@@ -28,9 +28,11 @@ const { near, visible, recentVideos, root, tail, times, sizes } = useViewport(
   () => emit("previous"),
   (i, f) => emit("progress", i, f),
 );
-const pixels = ref(readingPixels());
+const pixels = ref(0);
+defineExpose({ pixels });
 function measure() {
-  pixels.value = readingPixels(root.value?.clientWidth || window.innerWidth);
+  if (root.value)
+    pixels.value = readingPixels(root.value.getBoundingClientRect().width);
 }
 const resize = new ResizeObserver(measure);
 onMounted(() => {

@@ -62,13 +62,32 @@ const poster = computed(() =>
 // Only a slow, visible photo needs a second request. A thumbnail must never
 // count as a decoded reading image for offscreen retention or measurement.
 const photo = ref<"loading" | "preview" | "ready">("loading");
-watch(src, () => {
-  photo.value = "loading";
+// Keep the decoded node during a resolution change of the same main image.
+const decoded = ref("");
+const sources = computed(() =>
+  decoded.value && decoded.value !== src.value
+    ? [decoded.value, src.value]
+    : [src.value],
+);
+watch([src, readingId], ([url, id], [, previousId]) => {
+  if (!id || id !== previousId) decoded.value = "";
+  photo.value = url && url === decoded.value ? "ready" : "loading";
 });
+function ready(url: string) {
+  if (url !== src.value) return;
+  decoded.value = url;
+  photo.value = "ready";
+}
 watch(
   [src, () => props.visible, photo],
   ([url, visible, state], _, cleanup) => {
-    if (!url || !visible || state !== "loading" || props.card.kind !== "image")
+    if (
+      !url ||
+      !visible ||
+      decoded.value ||
+      state !== "loading" ||
+      props.card.kind !== "image"
+    )
       return;
     const timer = window.setTimeout(() => (photo.value = "preview"), 400);
     cleanup(() => clearTimeout(timer));
@@ -309,8 +328,9 @@ onBeforeUnmount(releaseVideo);
       />
     </template>
     <ReadingImage
-      :key="src"
-      :src="src"
+      v-for="source in sources"
+      :key="source"
+      :src="source"
       :tone="visible ? skinTone : 'off'"
       :original-format="main?.mime ?? card.filename ?? card.title"
       :direct="streamMain(main)"
@@ -318,8 +338,8 @@ onBeforeUnmount(releaseVideo);
       :alt="card.title"
       wait-for-decode
       @load="loaded"
-      @decoded="photo = 'ready'"
-      @error="fallback"
+      @decoded="ready(source)"
+      @error="source === src && fallback()"
     />
   </button>
   <button

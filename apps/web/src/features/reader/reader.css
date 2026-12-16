@@ -1,5 +1,5 @@
 .reader {
-  max-width: 920px;
+  max-width: var(--reading-width, none);
   margin: 0 auto;
 }
 .reader article {

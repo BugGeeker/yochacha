@@ -178,7 +178,8 @@ test.describe("高像素密度屏幕", () => {
         data: await loginBody(s.base, login),
       });
       await page.goto(s.base + "/collections/" + album.id);
-      const img = page.locator(".read-image img");
+      // During a resolution change the decoded image stays until its replacement is ready.
+      const img = page.locator('.read-image[aria-busy="false"] img');
       await expect(img).toHaveJSProperty("naturalWidth", 960);
       await page.setViewportSize({ width: 1280, height: 800 });
       await expect(img).toHaveJSProperty("naturalWidth", 1600);

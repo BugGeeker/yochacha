@@ -101,6 +101,7 @@ defineExpose({
       }}</span>
     </div>
     <div class="inline">
+      <slot name="reading-tools" />
       <button
         class="icon"
         :title="$t('快速隐藏 (Shift + Esc)')"
