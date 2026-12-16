@@ -4,6 +4,7 @@ import { asset, collection, seedPages } from "../support/collection-pages.mjs";
 
 test("大型作品集双向翻页、窗口淘汰、预览与阅读锚点", async ({ page }) => {
   const s = await server(0);
+  const events = Promise.withResolvers();
   try {
     const { login, api } = await seedPages(s);
     const path = "/collections/" + collection;
@@ -47,10 +48,17 @@ test("大型作品集双向翻页、窗口淘汰、预览与阅读锚点", async
     await expect(progress).toHaveText("289 / 1200");
     await center(row(410));
     await expect.poll(() => new URL(page.url()).hash).toBe("#at-" + asset(410));
+    // The initial jobs event can trigger an independent refresh after the
+    // anchor loads. Measure navigation alone, then resume live updates.
+    await page.route("**/api/events", async (route) => {
+      await events.promise;
+      await route.continue();
+    });
     requests.length = 0;
     await page.reload();
     await expect(progress).toHaveText("411 / 1200");
     expect(requests.map((p) => p.get("around"))).toEqual([asset(410)]);
+    events.resolve();
     await page.goto(s.base + path + "?media=" + asset(902));
     await expect(page.locator(".viewer small")).toHaveText("903 / 1200");
     await page.getByRole("button", { name: "关闭预览" }).click();
@@ -84,6 +92,7 @@ test("大型作品集双向翻页、窗口淘汰、预览与阅读锚点", async
     await expect(page.locator(".sort-item")).toHaveCount(1200);
     expect(full.length).toBeGreaterThan(0);
   } finally {
+    events.resolve();
     await s.close();
   }
 });
