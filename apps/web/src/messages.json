@@ -509,6 +509,20 @@
   "只读访问": ["唯讀存取", "Read-only access", "読み取り専用", "읽기 전용"],
   "与我共享": ["與我分享", "Shared with me", "共有された作品", "공유받은 항목"],
   "选择文件": ["選擇檔案", "Choose files", "ファイルを選択", "파일 선택"],
+  "图片处理": ["圖片處理", "Image processing", "画像処理", "이미지 처리"],
+  "视频处理": ["影片處理", "Video processing", "動画処理", "동영상 처리"],
+  "{count} 张图片": [
+    "{count} 張圖片",
+    "Images × {count}",
+    "画像 {count} 枚",
+    "이미지 {count}장"
+  ],
+  "{count} 个视频": [
+    "{count} 部影片",
+    "Videos × {count}",
+    "動画 {count} 本",
+    "동영상 {count}개"
+  ],
   "分组方式": ["分組方式", "Grouping", "グループ化", "그룹 방식"],
   "取消导入": [
     "取消匯入",
@@ -3755,7 +3769,7 @@
     "fnOS から取り込む",
     "fnOS에서 가져오기"
   ],
-  "确认后将在后台复制，保留源文件。退出登录后仍会继续，可在「处理任务」查看进度。": [
+  "后台复制并保留源文件，退出登录后仍会继续。可在「处理任务」查看进度。": [
     "確認後會在背景複製，保留原檔。登出後仍會繼續，可在「處理任務」查看進度。",
     "Files will be copied in the background. Originals stay in place. Copying continues after sign-out. Check progress in Tasks.",
     "元ファイルを残してバックグラウンドでコピーします。ログアウト後も続行します。進捗は処理タスクで確認できます。",

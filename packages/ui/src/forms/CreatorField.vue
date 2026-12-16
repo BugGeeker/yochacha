@@ -16,6 +16,7 @@ type Creator = { name: string; count: number };
 const props = defineProps<{
   options: readonly Creator[];
   compact?: boolean;
+  menuBoundary?: HTMLElement;
   studio?: boolean;
   disabled?: boolean;
 }>();
@@ -102,13 +103,7 @@ function select(value: unknown) {
           :aria-label="
             compact ? (studio ? $t('厂牌') : $t('创作者')) : undefined
           "
-          :placeholder="
-            studio
-              ? $t('厂牌（可选）')
-              : compact
-                ? $t('创作者（可选）')
-                : $t('选择或输入姓名')
-          "
+          :placeholder="studio ? $t('厂牌（可选）') : $t('选择或输入姓名')"
           :focus-on-open="false"
           autocomplete="off"
           autocapitalize="off"
@@ -127,7 +122,8 @@ function select(value: unknown) {
         update-position-strategy="always"
         align="start"
         :side-offset="6"
-        :collision-padding="10"
+        :collision-boundary="menuBoundary"
+        :collision-padding="menuBoundary ? 4 : 10"
         hide-when-detached
         class="creator-menu"
         :aria-label="studio ? $t('厂牌列表') : $t('创作者列表')"
@@ -234,6 +230,9 @@ function select(value: unknown) {
   box-shadow: 0 10px 32px #0007;
   transform-origin: var(--reka-combobox-content-transform-origin);
   animation: yo-open-menu 160ms var(--motion-out);
+}
+.creator-field.compact .creator-menu {
+  width: max(290px, var(--reka-combobox-trigger-width));
 }
 .creator-list {
   overscroll-behavior: contain;

@@ -1,7 +1,14 @@
 <script setup lang="ts">
+import StudioOptions from "./StudioOptions.vue";
 import CategoryField from "../../shared/CategoryField.vue";
 import { computed, ref, nextTick, watch } from "vue";
-import { Button, CreatorField, ChevronRight, X } from "@yochacha/ui";
+import {
+  Button,
+  CreatorField,
+  ChevronRight,
+  Folder,
+  Trash2,
+} from "@yochacha/ui";
 import type { Creator, Summary, Studio } from "@yochacha/api-client";
 import { directoryKey } from "../../shared/studio";
 import CreditsField from "../creators/CreditsField.vue";
@@ -11,6 +18,7 @@ import { translate as t } from "../../locale";
 import type { FolderRow, Destination } from "./folders";
 const props = defineProps<{
   folders: FolderRow[];
+  menuBoundary?: HTMLElement;
   albums: Summary[];
   creators: Creator[];
   busy: boolean;
@@ -96,29 +104,24 @@ async function move(step: number) {
 </script>
 <template>
   <section ref="top" class="folder-preview">
-    <template v-if="groups.size">
-      <button
-        class="studio-options inline"
-        :aria-expanded="showStudios"
-        @click="showStudios = !showStudios"
-      >
-        <ChevronRight />{{ $t("厂牌与期号")
-        }}<small v-if="recognize">{{ $t("按目录识别") }}</small>
-      </button>
-      <template v-if="showStudios">
-        <label class="inline"
-          ><input type="checkbox" v-model="recognize" />{{
-            $t("按目录识别厂牌 / 创作者 / 作品集和期号")
-          }}</label
-        >
-        <div class="inline">
-          <CreatorField compact studio v-model="batchName" :options="studios" />
-          <Button @click="$emit('assign', batchName)">{{
-            $t("应用到所有新作品集")
-          }}</Button>
-        </div>
-      </template>
-    </template>
+    <StudioOptions
+      v-if="groups.size && folders.length > 1"
+      v-model:expanded="showStudios"
+      v-model:recognize="recognize"
+    >
+      <div class="form-grid batch">
+        <CreatorField
+          :menu-boundary="menuBoundary"
+          compact
+          studio
+          v-model="batchName"
+          :options="studios"
+        />
+        <Button @click="$emit('assign', batchName)">{{
+          $t("应用到所有新作品集")
+        }}</Button>
+      </div>
+    </StudioOptions>
     <article v-for="{ id, name, images, videos, group } in visible" :key="id">
       <div class="row">
         <button
@@ -139,78 +142,101 @@ async function move(step: number) {
             ></span
           >
         </button>
-        <b v-else
-          >{{ name || group.mode ? destination(group) : $t("独立文件") }} ·
-          {{ $t("{count} 项", { count: images + videos }) }}</b
-        >
+        <div class="inline folder-name" v-else>
+          <Folder aria-hidden="true" />
+          <b>{{ name || $t("独立文件") }}</b>
+          <small>{{ $t("{count} 项", { count: images + videos }) }}</small>
+        </div>
         <button
-          class="icon"
+          class="inline remove"
           :disabled="busy"
           :aria-label="$t('从列表移除')"
           @click="$emit('remove', id)"
         >
-          <X />
+          <Trash2 aria-hidden="true" />{{ $t("移除") }}
         </button>
       </div>
       <template v-if="!compact || expanded === id">
-        <small
-          v-if="name && (showStudios || (groups.get(groupKey(group)) ?? 0) > 1)"
-          class="source"
-          >{{ name }}</small
-        >
-        <div
-          class="inline"
-          :class="{
-            collaboration: group.mode === 'new' && group.others?.length,
-          }"
-        >
-          <select v-model="group.mode" :aria-label="$t('分组方式')">
-            <option value="">{{ $t("不分组") }}</option>
-            <option value="new">{{ $t("新建作品集") }}</option>
-            <option v-for="a in albums" :key="a.id" :value="'existing:' + a.id">
-              {{ collectionLabel(a)
-              }}{{
-                a.recipients
-                  ? $t(" · 已共享给 {count} 人", { count: a.recipients })
-                  : ""
-              }}
-            </option>
-          </select>
-          <CreditsField
-            v-if="group.mode === 'new'"
-            compact
-            :model-value="[group.creator, ...(group.others ?? [])]"
-            @update:model-value="
-              (names) => {
-                group.creator = names[0] ?? '';
-                group.others = names.slice(1);
-              }
-            "
-            :options="creators"
-          />
-          <input
-            v-if="group.mode === 'new'"
-            :aria-label="$t('作品集名称')"
-            v-model="group.title"
-            :placeholder="$t('作品集名称')"
-          />
+        <small v-if="compact && name" class="source">{{ name }}</small>
+        <div class="form-grid">
+          <label class="entry">
+            {{ $t("分组方式") }}
+            <select v-model="group.mode" :aria-label="$t('分组方式')">
+              <option value="">{{ $t("不分组") }}</option>
+              <option value="new">{{ $t("新建作品集") }}</option>
+              <option
+                v-for="a in albums"
+                :key="a.id"
+                :value="'existing:' + a.id"
+              >
+                {{ collectionLabel(a)
+                }}{{
+                  a.recipients
+                    ? $t(" · 已共享给 {count} 人", { count: a.recipients })
+                    : ""
+                }}
+              </option>
+            </select>
+          </label>
+          <template v-if="group.mode === 'new'">
+            <label class="entry">
+              {{ $t("作品集名称") }}
+              <input
+                :aria-label="$t('作品集名称')"
+                v-model="group.title"
+                :placeholder="$t('作品集名称')"
+              />
+            </label>
+            <div class="entry" :class="{ full: group.others?.length }">
+              <span v-if="!group.others?.length">{{ $t("创作者") }}</span>
+              <CreditsField
+                :menu-boundary="menuBoundary"
+                compact
+                :model-value="[group.creator, ...(group.others ?? [])]"
+                @update:model-value="
+                  (names) => {
+                    group.creator = names[0] ?? '';
+                    group.others = names.slice(1);
+                  }
+                "
+                :options="creators"
+              />
+            </div>
+            <div class="entry">
+              <span>{{ $t("藏品类别") }}</span>
+              <CategoryField v-model="group.category" />
+            </div>
+          </template>
         </div>
-        <CategoryField v-if="group.mode === 'new'" v-model="group.category" />
-        <div class="inline" v-if="showStudios && group.mode === 'new'">
-          <CreatorField
-            compact
-            studio
-            :options="studios"
-            v-model="group.studio"
+        <template v-if="group.mode === 'new'">
+          <StudioOptions
+            v-if="folders.length === 1"
+            v-model:expanded="showStudios"
+            v-model:recognize="recognize"
           />
-          <input
-            type="text"
-            inputmode="numeric"
-            :aria-label="$t('期号')"
-            :placeholder="$t('期号（可选）')"
-            v-model.trim="group.issue"
-          />
-        </div>
+          <div class="form-grid" v-if="showStudios">
+            <div class="entry">
+              <span>{{ $t("厂牌") }}</span>
+              <CreatorField
+                :menu-boundary="menuBoundary"
+                compact
+                studio
+                :options="studios"
+                v-model="group.studio"
+              />
+            </div>
+            <label class="entry"
+              >{{ $t("期号") }}
+              <input
+                type="text"
+                inputmode="numeric"
+                :aria-label="$t('期号')"
+                :placeholder="$t('期号（可选）')"
+                v-model.trim="group.issue"
+              />
+            </label>
+          </div>
+        </template>
       </template>
       <template v-if="group.mode === 'new'">
         <small v-if="(groups.get(groupKey(group)) ?? 0) > 1" class="notice">{{
@@ -242,32 +268,68 @@ async function move(step: number) {
   </section>
 </template>
 <style scoped>
-.studio-options {
+.notice {
+  color: var(--accent);
+}
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 20px;
+  align-items: start;
+}
+.entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  font-size: 13px;
+  color: #c8c9d1;
+}
+.entry:only-child,
+.entry.full,
+.entry:has(.category-field input) {
+  grid-column: 1 / -1;
+}
+.entry > *:not(span) {
+  color: var(--fg);
+}
+.entry :deep(input),
+.entry :deep(select),
+.entry :deep(.category-field button),
+.batch :deep(.btn) {
+  min-height: var(--form-control-height);
+}
+.entry :deep(.category-field button) {
+  min-width: var(--form-control-height);
+  background: #242529;
+}
+.entry :deep(.category-field button:hover) {
+  background: #303138;
+}
+.folder-name {
+  font-size: 16px;
+}
+.folder-name svg {
+  color: var(--accent);
+  width: 19px;
+  height: 19px;
+}
+.folder-name small,
+.remove {
+  flex: none;
+}
+.remove {
+  gap: 5px;
   color: var(--muted);
   font-size: 13px;
   min-height: 36px;
 }
-.studio-options[aria-expanded="true"] svg {
-  transform: rotate(90deg);
+.remove:hover {
+  color: #ffaca9;
 }
-.source,
-.notice {
-  overflow-wrap: anywhere;
+.remove svg {
+  width: 15px;
+  height: 15px;
 }
-.notice {
-  color: var(--accent);
-}
-article .inline.collaboration {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-}
-.collaboration .credits-field {
-  grid-row: 2;
-}
-.folder-preview .inline > input:not([type="checkbox"]) {
-  min-width: 0;
-}
-
 .folder-preview,
 article {
   display: grid;
@@ -285,7 +347,8 @@ article {
   flex: none;
 }
 article {
-  padding: 8px 0;
+  padding-top: 14px;
+  gap: 12px;
   border-top: 1px solid var(--line);
 }
 .expand {
@@ -311,20 +374,23 @@ article b {
 .expand:hover b {
   color: var(--accent);
 }
-.icon {
-  flex: none;
-  min-width: 44px;
-  min-height: 44px;
-}
-select {
-  max-width: 100%;
-}
 .pager {
   padding: 4px 0;
 }
-@media (max-width: 870px) {
-  .inline {
-    flex-wrap: wrap;
+@media (max-width: 640px) {
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .entry {
+    gap: 5px;
+  }
+  article {
+    padding-top: 6px;
+    gap: 8px;
+  }
+  .remove {
+    min-height: 44px;
   }
 }
 </style>

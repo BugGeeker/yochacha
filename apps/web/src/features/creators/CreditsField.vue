@@ -20,6 +20,7 @@ const props = defineProps<{
   options: Creator[];
   disabled?: boolean;
   compact?: boolean;
+  menuBoundary?: HTMLElement;
 }>();
 const model = defineModel<string[]>({ required: true });
 const single = computed({
@@ -80,6 +81,7 @@ function done() {
         :options="options"
         :disabled="disabled"
         :compact="compact"
+        :menu-boundary="menuBoundary"
       />
       <button
         type="button"
@@ -89,7 +91,7 @@ function done() {
         :disabled="disabled"
         @click="open"
       >
-        <Users />
+        <Users /><span v-if="compact">{{ $t("多人共创") }}</span>
       </button>
     </template>
     <template v-else>
@@ -241,7 +243,38 @@ function done() {
   min-width: 0;
 }
 .credits-field.compact {
-  flex: 1 1 154px;
+  container-type: inline-size;
+  gap: 8px;
+}
+.compact .multi-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: auto;
+  min-width: var(--form-control-height);
+  padding: 0 12px;
+  border: 1px solid #393a43;
+  background: #242529;
+  color: #d2d3de;
+  font-size: 13px;
+}
+.compact .multi-trigger:hover {
+  background: #303138;
+}
+.compact .multi-trigger span {
+  display: none;
+}
+@container (min-width: 295px) {
+  .multi-trigger:lang(zh) span,
+  .multi-trigger:lang(ko) span {
+    display: inline;
+  }
+}
+@container (min-width: 400px) {
+  .compact .multi-trigger span {
+    display: inline;
+  }
 }
 .multi-trigger,
 .credit-tag button {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { SlidersHorizontal } from "@yochacha/ui";
 import type { ImageSettings, VideoSettings } from "@yochacha/api-client";
 import { imageFormats, videoFormats, qualities } from "../../shared/processing";
 import { translate as t } from "../../locale";
@@ -36,7 +37,7 @@ const unchanged = computed(
 <template>
   <section v-if="images" class="options" :aria-label="$t('图片')">
     <h3>
-      {{ $t("图片") }} <small>· {{ imageTypes }}</small>
+      <span>{{ $t("图片处理") }}</span><small>{{ imageTypes }}</small>
     </h3>
     <div class="formats">
       <button
@@ -48,19 +49,6 @@ const unchanged = computed(
         {{ $t(label) }}
       </button>
     </div>
-    <small
-      v-if="
-        image.format !== 'original' &&
-        imageTypes.includes(imageFormats[image.format])
-      "
-      >{{
-        $t(
-          image.quality == null
-            ? "同格式且宽度符合要求的图片将直接保留，不重复压缩。"
-            : "已指定画质，同格式的图片也会重新编码。",
-        )
-      }}</small
-    >
     <details>
       <summary>
         <span>{{
@@ -70,7 +58,7 @@ const unchanged = computed(
                 image.maxWidth ? image.maxWidth + " px" : $t("不限宽度"),
                 image.quality ? $t("画质") + " " + image.quality : $t("自动"),
               ].join(" · ")
-        }}</span><b>{{ $t("调整") }}</b>
+        }}</span><b><SlidersHorizontal aria-hidden="true" />{{ $t("调整") }}</b>
       </summary>
       <div class="fields">
         <div class="width">
@@ -126,10 +114,23 @@ const unchanged = computed(
         $t("只缩小，不放大。原图调整后保持原格式，PNG 仅调整无损压缩。")
       }}</small>
     </details>
+    <small
+      v-if="
+        image.format !== 'original' &&
+        imageTypes.includes(imageFormats[image.format])
+      "
+      >{{
+        $t(
+          image.quality == null
+            ? "同格式且宽度符合要求的图片将直接保留，不重复压缩。"
+            : "已指定画质，同格式的图片也会重新编码。",
+        )
+      }}</small
+    >
   </section>
   <section v-if="videos" class="options" :aria-label="$t('视频')">
     <h3>
-      {{ $t("视频") }} <small>· {{ videoTypes }}</small>
+      <span>{{ $t("视频处理") }}</span><small>{{ videoTypes }}</small>
     </h3>
     <div class="formats">
       <button
@@ -146,7 +147,7 @@ const unchanged = computed(
         <span
           >{{ video.resolution ? video.resolution + "p" : $t("原分辨率") }} ·
           {{ video.quality ? t(qualities[video.quality]) : $t("自动") }}</span
-        ><b>{{ $t("调整") }}</b>
+        ><b><SlidersHorizontal aria-hidden="true" />{{ $t("调整") }}</b>
       </summary>
       <div class="fields">
         <label
@@ -182,26 +183,31 @@ const unchanged = computed(
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
-  padding: 14px 16px 10px;
-  border: 1px solid #ffffff16;
-  border-radius: 14px;
-  background: #ffffff03;
+}
+h3 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+h3 span {
+  flex: none;
 }
 h3 small {
   font-weight: 400;
   font-variant-numeric: tabular-nums;
-  margin-left: 4px;
+  text-align: right;
 }
 .formats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding: 3px;
+  padding: 4px;
   gap: 3px;
   background: var(--bg);
   border-radius: 11px;
 }
 .formats button {
-  min-height: 44px;
+  min-height: 36px;
   border-radius: 8px;
   color: var(--muted);
   font-size: 14px;
@@ -223,7 +229,7 @@ summary {
   gap: 6px;
   cursor: pointer;
   min-height: 44px;
-  margin: -6px 0;
+  justify-content: flex-end;
   font-size: 13px;
   color: var(--muted);
   list-style: none;
@@ -232,22 +238,32 @@ summary::-webkit-details-marker {
   display: none;
 }
 summary b {
-  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin-left: 12px;
   color: var(--accent);
   font-weight: 500;
 }
-summary::after {
-  content: "";
-  width: 6px;
-  height: 6px;
-  margin: -3px 4px 0;
-  border-right: 1.5px solid var(--accent);
-  border-bottom: 1.5px solid var(--accent);
-  transform: rotate(45deg);
+summary:hover b,
+details[open] summary b {
+  color: var(--fg);
 }
-details[open] summary::after {
-  transform: rotate(225deg);
-  margin-top: 3px;
+@media (min-width: 641px) {
+  /* Keep the format switch beside the summary while expanded fields span the row. */
+  .formats,
+  details {
+    grid-area: 2 / 1;
+    align-self: start;
+  }
+  .formats {
+    width: 52%;
+    z-index: 1;
+  }
+  summary {
+    margin-left: calc(52% + 12px);
+  }
 }
 .fields {
   display: grid;
@@ -291,9 +307,15 @@ output {
   font-variant-numeric: tabular-nums;
   min-width: 3ch;
 }
-@media (max-width: 540px) {
-  .options {
-    padding: 12px 10px 8px;
+@media (pointer: coarse) {
+  .formats button {
+    min-height: 44px;
+  }
+}
+@media (max-width: 640px) {
+  summary {
+    justify-content: space-between;
+    margin: -10px 0 -6px;
   }
   .fields select,
   .fields input {
