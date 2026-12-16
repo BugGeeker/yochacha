@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import type { Creator } from "@yochacha/api-client";
-import { Button, PencilLine } from "@yochacha/ui";
+import { PencilLine } from "@yochacha/ui";
 import ProfileAvatar from "./ProfileAvatar.vue";
 import { picture, position } from "./photos";
 const props = defineProps<{ entry: Creator; studio: boolean }>();
@@ -43,12 +43,15 @@ const background = computed(() => picture(props.entry.profile.background));
         ></small
       >
     </div>
-    <Button
+    <button
+      type="button"
       class="profile-edit"
+      :title="studio ? $t('编辑厂牌') : $t('编辑创作者')"
       :aria-label="studio ? $t('编辑厂牌') : $t('编辑')"
       @click="$emit('edit')"
-      ><PencilLine />{{ $t("编辑") }}</Button
     >
+      <span><PencilLine /></span>
+    </button>
   </div>
 </template>
 <style scoped>
@@ -122,26 +125,40 @@ small {
     0 3px 10px #0004;
 }
 .profile-edit {
-  margin-left: auto;
+  display: grid;
+  place-items: center;
   flex: none;
-  min-height: 36px;
-  gap: 6px;
+  margin-left: auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: #c3c4ce;
+}
+.profile-edit span {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #ffffff0c;
+}
+.profile-edit svg {
+  width: 15px;
+  height: 15px;
 }
 .banner .profile-edit {
   position: absolute;
-  top: 18px;
-  right: 20px;
-  background: #14151aaa;
-  backdrop-filter: blur(14px);
+  top: 10px;
+  right: 12px;
   color: white;
-  border: 1px solid #ffffff27;
 }
-@media (max-width: 870px), (pointer: coarse) {
-  .profile-edit {
-    min-height: 44px;
-    font-size: 14px;
-    padding-inline: 12px;
-  }
+.banner .profile-edit span {
+  background: #10111480;
+  backdrop-filter: blur(10px);
+}
+.profile-edit:is(:hover, :focus-visible) span {
+  background: #303138;
+  color: white;
 }
 @media (max-width: 640px) {
   .profile-heading {
@@ -155,7 +172,7 @@ small {
   .banner {
     --portrait: 64px;
     min-height: 165px;
-    padding: 62px 18px 18px;
+    padding: 52px 18px 18px;
     border-radius: 13px;
   }
   .banner h1 {
@@ -168,9 +185,13 @@ small {
     font-size: 12px;
     display: block;
   }
+  .profile-edit span {
+    width: 30px;
+    height: 30px;
+  }
   .banner .profile-edit {
-    top: 9px;
-    right: 10px;
+    top: 4px;
+    right: 5px;
   }
 }
 </style>

@@ -283,6 +283,12 @@ test("头像和背景图仅在保存后生效，裁剪、目录布局与跨厂�
           nodes.map((n) => n.getBoundingClientRect().toJSON()),
         );
       expect(controls).toHaveLength(5);
+      const edit = page.locator(".profile-edit");
+      const glyph = await edit.locator("span").boundingBox();
+      expect(glyph.width).toBeLessThanOrEqual(width <= 640 ? 30 : 32);
+      expect(glyph.width).toBe(glyph.height);
+      expect(controls[0].width).toBe(44);
+      expect(controls[0].height).toBe(44);
       const minimum = width <= 768 ? 44 : 34;
       expect(
         controls.every((r) => r.width >= minimum && r.height >= minimum),

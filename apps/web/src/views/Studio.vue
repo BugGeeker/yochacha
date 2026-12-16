@@ -406,7 +406,7 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
         >
           <div
             v-if="directory && !studio && (studios.length || byStudio)"
-            class="switch inline"
+            class="segments inline"
           >
             <button :aria-pressed="!byStudio" @click="navigate('creators')">
               {{ $t("创作者") }}
@@ -422,7 +422,7 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
             <RouterLink class="desktop" to="/creators?by=studio">{{
               $t("全部厂牌")
             }}</RouterLink>
-            <div class="switch inline">
+            <div class="segments inline">
               <button
                 :aria-pressed="directory"
                 @click="
@@ -463,7 +463,7 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
               <X
             /></Button>
           </div>
-          <div v-if="directory" class="switch inline layout">
+          <div v-if="directory" class="segments inline layout">
             <button
               :aria-label="$t('紧凑列表')"
               :title="$t('紧凑列表')"
@@ -673,10 +673,10 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
 
 <style scoped>
 .directory-heading {
-  margin-bottom: 20px;
+  margin-bottom: 16px;
 }
 .studio-bar {
-  margin: 0 0 20px;
+  margin: 0 0 16px;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -692,14 +692,23 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
 .studio-bar a:hover {
   color: var(--accent);
 }
-.studio-bar .switch button {
-  min-height: 34px;
-  padding: 0 14px;
-  font-size: 14px;
+.segments {
+  position: relative;
+  isolation: isolate;
+  gap: 0;
+  padding: 0 3px;
+}
+.segments button {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
   font-weight: 500;
+  color: var(--muted);
+  border-radius: 7px;
   white-space: nowrap;
 }
-.studio-bar .switch button:hover {
+.segments button:is(:hover, [aria-pressed="true"]) {
   color: var(--fg);
 }
 .layout,
@@ -707,15 +716,14 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
   margin-left: auto;
   flex: none;
 }
-.studio-bar .layout button {
+.layout button {
   padding: 0;
   display: grid;
   place-items: center;
-  width: 40px;
 }
-.layout button :deep(svg) {
-  width: 17px;
-  height: 17px;
+.layout svg {
+  width: 16px;
+  height: 16px;
 }
 .profile-results {
   flex: 1 1 140px;
@@ -733,49 +741,93 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
   margin-left: 8px;
   font-variant-numeric: tabular-nums;
 }
+/* Keep the painted surface compact even when the touch target is taller. */
+.segments button,
+.studio-bar .btn,
+.directory-heading .btn {
+  position: relative;
+  isolation: isolate;
+}
 .studio-bar .btn,
 .directory-heading .btn {
   min-height: 36px;
-  gap: 6px;
+  gap: 5px;
+  padding-inline: 10px;
+  font-size: 13px;
+  background: transparent;
+  border: 0;
+}
+.segments::before,
+.segments button::before,
+.studio-bar .btn::before,
+.directory-heading .btn::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  margin-block: auto;
+  height: 32px;
+  border-radius: 8px;
+}
+.segments::before {
+  height: 36px;
+  background: #191a1e;
+  box-shadow: inset 0 0 0 1px var(--line);
+  border-radius: 10px;
+}
+.segments button::before {
+  height: 30px;
+  border-radius: 7px;
+}
+.segments button[aria-pressed="true"]::before {
+  background: #303137;
+}
+.directory-heading .btn::before,
+.profile-tools .btn:not(.ghost)::before {
+  background: #242529;
+  box-shadow: inset 0 0 0 1px #ffffff12;
 }
 .studio-bar .scope {
   min-width: 0;
   max-width: 340px;
   flex-shrink: 1;
-  padding: 0 10px;
-  gap: 5px;
-  background: #27283c;
+  padding-inline: 9px;
   color: #cdceff;
-  border: 1px solid #4b4c6c;
+  gap: 4px;
 }
-.scope :deep(svg) {
+.studio-bar .scope::before {
+  height: 28px;
+  background: #27283c;
+}
+.studio-bar .btn:not(:disabled):hover::before,
+.directory-heading .btn:not(:disabled):hover::before {
+  background: #303138;
+}
+.studio-bar .btn :deep(svg),
+.directory-heading .btn :deep(svg) {
   width: 15px;
   height: 15px;
+}
+.studio-bar .scope :deep(svg) {
+  width: 13px;
+  height: 13px;
 }
 @media (max-width: 870px), (pointer: coarse) {
   .studio-bar .btn,
   .directory-heading .btn,
-  .studio-bar .switch button,
+  .segments button,
   .studio-bar a {
     min-width: 44px;
     min-height: 44px;
-    font-size: 14px;
-  }
-  .studio-bar .switch {
-    padding: 2px;
-  }
-  .layout button :deep(svg) {
-    width: 18px;
-    height: 18px;
   }
 }
 @media (max-width: 640px) {
   .studio-bar,
   .directory-heading {
     gap: 8px;
-    margin-bottom: 16px;
+    margin-bottom: 10px;
   }
-  .studio-bar .switch:not(.layout) button {
+  .studio-bar .segments:not(.layout) button {
     padding: 0 10px;
   }
   .studio-bar h2 {
@@ -796,7 +848,7 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
   }
 }
 @media (max-width: 359px) {
-  .studio-bar .switch:not(.layout) button {
+  .studio-bar .segments:not(.layout) button {
     padding-inline: 7px;
     font-size: 13px;
   }

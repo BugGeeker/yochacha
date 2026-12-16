@@ -207,7 +207,7 @@ function remove() {
               :studio="studio"
               :photo="images.avatar"
             />
-            <Button @click="choose('avatar')"
+            <Button variant="ghost" @click="choose('avatar')"
               ><Camera />{{
                 images.avatar ? $t("更换头像") : $t("上传头像")
               }}</Button
@@ -240,7 +240,7 @@ function remove() {
             />
           </div>
           <div class="inline controls">
-            <Button @click="choose('background')"
+            <Button variant="ghost" @click="choose('background')"
               ><Image />{{
                 images.background ? $t("更换背景") : $t("上传背景")
               }}</Button
@@ -323,6 +323,13 @@ function remove() {
 .profile-editor .controls .btn {
   padding-inline: 12px;
 }
+.profile-editor .controls .btn:first-of-type {
+  color: var(--fg);
+}
+.profile-editor .controls svg {
+  width: 15px;
+  height: 15px;
+}
 .profile-editor .controls .clear-photo {
   padding: 0;
   margin-left: auto;
@@ -370,8 +377,8 @@ function remove() {
     min-height: 44px;
     margin-right: -8px;
   }
-  .profile-editor .btn {
-    font-size: 14px;
+  .profile-editor .controls .btn {
+    font-size: 13px;
   }
 }
 @media (max-width: 640px) {
