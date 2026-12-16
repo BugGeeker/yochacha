@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import {
+  importFile,
   loginBody,
   server,
   client,
@@ -87,10 +88,20 @@ test("按作品预览 PDF，选择类别、采纳署名并跨设备阅读", asyn
         .locator(".pdf-bar")
         .evaluate((el) => el.getBoundingClientRect().height),
     ).toBeLessThan(90);
-    await reader.getByLabel("阅读模式").selectOption("double");
+    const settings = reader.getByRole("button", { name: "阅读设置" });
+    const switchRtl = reader.getByRole("switch", { name: "从右向左" });
+    await settings.click();
+    await reader.getByRole("button", { name: "双页" }).click();
+    await expect(
+      reader.getByRole("switch", { name: "封面独立" }),
+    ).toHaveAttribute("aria-checked", "true");
+    await settings.click();
     await reader.getByLabel("下一页", { exact: true }).click();
     await expect(reader.locator("canvas")).toHaveCount(2);
-    await reader.getByText("从左向右").click();
+    await settings.click();
+    await switchRtl.click();
+    await page.keyboard.press("Escape");
+    await expect(settings).toHaveAttribute("aria-expanded", "false");
     await page.keyboard.press("ArrowLeft");
     await expect(reader.getByLabel("跳转到页")).toHaveValue("4");
     await expect(reader.locator("canvas")).toHaveCount(1);
@@ -102,7 +113,11 @@ test("按作品预览 PDF，选择类别、采纳署名并跨设备阅读", asyn
     await expect(reader.getByLabel("跳转到页")).toHaveValue("5");
     await page.keyboard.press("ArrowRight");
     await expect(reader.getByLabel("跳转到页")).toHaveValue("4");
-    await reader.getByLabel("阅读模式").selectOption("scroll");
+    await settings.click();
+    await reader.getByRole("button", { name: "连续滚动" }).click();
+    await expect(switchRtl).toHaveCount(0);
+    await reader.locator(".pdf-stage").click();
+    await expect(settings).toHaveAttribute("aria-expanded", "false");
     await expect(reader.locator(".roll")).toHaveCount(1);
     await expect
       .poll(
@@ -117,8 +132,15 @@ test("按作品预览 PDF，选择类别、采纳署名并跨设备阅读", asyn
     try {
       await enter(second, url);
       await expect(second.getByLabel("跳转到页")).toHaveValue("4");
-      await expect(second.getByLabel("阅读模式")).toHaveValue("single");
-      await expect(second.getByText("从右向左")).toBeVisible();
+      await expect(
+        second.getByRole("combobox", { name: "阅读模式" }),
+      ).toHaveValue("single");
+      const options = second.getByRole("button", { name: "阅读设置" });
+      await options.click();
+      await expect(
+        second.getByRole("switch", { name: "从右向左" }),
+      ).toHaveAttribute("aria-checked", "true");
+      await options.click();
       // Drop the tab while a PUT is still in flight. The browser cannot wait
       // for the failed fetch handler during navigation.
       const pending = "**/reading-position";
@@ -304,6 +326,138 @@ test("共享名单变化时只重新确认，不重复上传 PDF", async ({ page
       .poll(async () => (await a("collections/" + c.id)).items.length)
       .toBe(1);
     expect(uploads).toBe(1);
+  } finally {
+    await s.close();
+  }
+});
+
+test("阅读栏在窄屏和横屏对齐，换文件沿用模式，重新打开以文件偏好为准", async ({
+  page,
+}) => {
+  const s = await server(0, process.env.YO_TEST_START);
+  try {
+    const a = client(s.base);
+    const login = { username: "owner", password: password() };
+    await a("setup", { ...login, locale: "zh-CN", encrypted: false });
+    await a("sessions", login);
+    const first = "Coastal Field Notes 02 - Archipelago at Dusk.pdf";
+    const second = "Mountains.pdf";
+    const third = "New book.pdf";
+    for (const name of [first, second, third])
+      await importFile(a, pdf(name === third ? 12000 : 12), name, "", "pdf");
+    await page.request.post(s.base + "/api/sessions", {
+      headers: { "x-yochacha": "1" },
+      data: await loginBody(s.base, login),
+    });
+    const r = page.locator(".pdf-reader");
+    const open = async (name) => {
+      await page.goto(s.base + "/media?view=grid");
+      await page.getByRole("button", { name, exact: true }).click();
+      await expect(r.locator(".capsule")).toBeVisible();
+    };
+    const settings = r.getByRole("button", { name: "阅读设置" });
+    const mode = r.getByRole("combobox", { name: "阅读模式" });
+    const zoom = r.getByRole("combobox", { name: "缩放" });
+    const checkBar = async (width, height) => {
+      await page.setViewportSize({ width, height });
+      const metrics = await r.evaluate((root) => {
+        const rect = (selector) =>
+          root.querySelector(selector).getBoundingClientRect();
+        const bar = rect(".capsule");
+        const centers = [
+          ".pdf-bar > span",
+          ".pdf-bar svg",
+          ".pdf-bar button:last-child svg",
+        ].map((selector) => {
+          const b = rect(selector);
+          return b.y + b.height / 2;
+        });
+        return {
+          error: Math.max(...centers) - Math.min(...centers),
+          spill: Math.max(
+            ...[".capsule", ".navigation"].map((selector) => {
+              const el = root.querySelector(selector);
+              return el.scrollWidth - el.clientWidth;
+            }),
+          ),
+          visible:
+            bar.x >= 0 && bar.right <= innerWidth && bar.bottom <= innerHeight,
+          height: bar.height,
+        };
+      });
+      expect(metrics.error).toBeLessThanOrEqual(1);
+      expect(metrics.spill).toBeLessThanOrEqual(1);
+      expect(metrics.visible).toBe(true);
+      expect(metrics.height).toBeLessThanOrEqual(60);
+    };
+    await open(first);
+    await checkBar(1200, 800);
+    await mode.selectOption("double");
+    await zoom.selectOption("1.25");
+    await settings.click();
+    const cover = r.getByRole("switch", { name: "封面独立" });
+    await cover.click();
+    await expect(r.locator(".paired")).toHaveCount(1);
+    await r.getByLabel("关闭预览").click();
+    await open(second);
+    await expect(mode).toHaveValue("double");
+    await expect(zoom).toHaveValue("1");
+    await checkBar(320, 640);
+    await expect(mode).toBeHidden();
+    await settings.click();
+    await expect(cover).toHaveAttribute("aria-checked", "true");
+    await checkBar(740, 320);
+    expect(
+      await r
+        .locator(".settings")
+        .evaluate((el) => el.scrollHeight <= el.clientHeight + 1),
+    ).toBe(true);
+    await checkBar(390, 844);
+    await r.getByRole("button", { name: "连续滚动" }).click();
+    await page.reload();
+    await expect(r.locator(".roll")).toBeVisible();
+    await r.getByRole("button", { name: "缩略图" }).click();
+    await r.locator(".mini button").nth(2).click();
+    await expect(r.getByLabel("跳转到页")).toHaveValue("3");
+    await r.locator(".pdf-stage").click();
+    await expect(r.locator(".mini")).toHaveCount(0);
+    await r.locator(".pdf-stage").click();
+    await expect(settings).toBeHidden();
+    await r.locator(".pdf-stage").click();
+    await expect(settings).toBeVisible();
+    await open(first);
+    await checkBar(1024, 768);
+    await expect(mode).toHaveValue("double");
+    await expect(zoom).toHaveValue("1.25");
+    await expect(r.locator(".paired")).toBeVisible();
+    await open(third);
+    await expect(mode).toHaveValue("scroll");
+    // At 300% this document exceeds browser limits on CSS element heights.
+    await zoom.selectOption("3");
+    const jump = r.getByLabel("跳转到页");
+    const onPage = async (n) => {
+      const canvas = r.locator(`canvas[aria-label="${n}"]`);
+      await expect(canvas).toHaveCSS("opacity", "1");
+      await expect(canvas).toBeInViewport();
+      await expect(jump).toHaveValue(String(n));
+    };
+    await jump.fill("12000");
+    await jump.press("Enter");
+    await onPage(12000);
+    await page.keyboard.press("ArrowLeft");
+    await onPage(11999);
+    await page.keyboard.press("Home");
+    await onPage(1);
+    await zoom.selectOption("1");
+    await mode.selectOption("single");
+    await page.reload();
+    await expect(mode).toHaveValue("single");
+    await checkBar(320, 640);
+    await jump.fill("12000");
+    await jump.press("Enter");
+    await onPage(12000);
+    await checkBar(320, 640);
+    await checkBar(361, 780);
   } finally {
     await s.close();
   }

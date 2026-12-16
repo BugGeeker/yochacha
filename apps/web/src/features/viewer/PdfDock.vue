@@ -1,0 +1,236 @@
+<script setup lang="ts">
+import { computed, ref, watch } from "vue";
+import {
+  BookOpen,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  LayoutGrid,
+  RectangleVertical,
+  Rows3,
+  SlidersHorizontal,
+} from "@yochacha/ui";
+import type { PDFDocumentProxy } from "pdfjs-dist";
+import { zoomSteps, type PdfMode } from "./pdfLayout";
+import PdfPage from "./PdfPage.vue";
+
+const props = defineProps<{
+  doc: PDFDocumentProxy;
+  page: number;
+  atStart: boolean;
+  atEnd: boolean;
+  warning: string;
+}>();
+const emit = defineEmits<{
+  jump: [page: number];
+  turn: [step: number];
+  focusReader: [];
+}>();
+const panel = defineModel<"settings" | "thumbs" | null>("panel", {
+  required: true,
+});
+const mode = defineModel<PdfMode>("mode", { required: true });
+const rtl = defineModel<boolean>("rtl", { required: true });
+const cover = defineModel<boolean>("cover", { required: true });
+const zoom = defineModel<number>("zoom", { required: true });
+
+const layouts = {
+  single: { icon: RectangleVertical, title: "单页" },
+  double: { icon: BookOpen, title: "双页" },
+  scroll: { icon: Rows3, title: "连续" },
+} as const;
+const total = computed(() => props.doc.numPages);
+const reverse = computed(() => mode.value !== "scroll" && rtl.value);
+const thumbs = computed(() =>
+  Array.from(
+    { length: Math.min(7, total.value) },
+    (_, i) => Math.max(1, Math.min(props.page - 3, total.value - 6)) + i,
+  ),
+);
+const strip = ref<HTMLElement>();
+watch(
+  [strip, () => props.page],
+  () => {
+    strip.value
+      ?.querySelector('[aria-pressed="true"]')
+      ?.scrollIntoView({ block: "nearest", inline: "center" });
+  },
+  { flush: "post" },
+);
+
+function commitPage(e: Event) {
+  const input = e.target as HTMLInputElement;
+  const target = Math.min(
+    total.value,
+    Math.max(1, Math.round(input.valueAsNumber)),
+  );
+  if (Number.isFinite(target)) emit("jump", target);
+  input.value = String(Number.isFinite(target) ? target : props.page);
+}
+</script>
+
+<template>
+  <div class="dock" :class="{ solo: total === 1, long: total >= 1000 }">
+    <div class="capsule pdf-glass">
+      <template v-if="total > 1">
+        <button
+          class="icon-button"
+          :aria-label="$t('缩略图')"
+          :title="$t('缩略图')"
+          :aria-pressed="panel === 'thumbs'"
+          @click="panel = panel === 'thumbs' ? null : 'thumbs'"
+        >
+          <LayoutGrid />
+        </button>
+        <span class="divider wide" />
+        <div class="navigation" :class="{ reverse }">
+          <button
+            class="icon-button"
+            :aria-label="$t('上一页')"
+            :disabled="atStart"
+            @click="emit('turn', -1)"
+          >
+            <ChevronLeft />
+          </button>
+          <input
+            class="progress"
+            type="range"
+            :min="1"
+            :max="total"
+            :dir="reverse ? 'rtl' : 'ltr'"
+            :style="{ '--progress': ((page - 1) / (total - 1)) * 100 + '%' }"
+            :value="page"
+            :aria-label="$t('页码')"
+            @input="
+              emit('jump', Number(($event.target as HTMLInputElement).value))
+            "
+          />
+          <label class="page-count">
+            <input
+              class="page-number"
+              type="number"
+              inputmode="numeric"
+              enterkeyhint="go"
+              :aria-label="$t('跳转到页')"
+              :min="1"
+              :max="total"
+              :value="page"
+              :style="{
+                width: Math.max(2, String(total).length) + 0.15 + 'ch',
+              }"
+              @focus="($event.target as HTMLInputElement).select()"
+              @change="commitPage"
+              @keydown.enter.prevent="emit('focusReader')"
+            />
+            <span>/</span>{{ total }}
+          </label>
+          <button
+            class="icon-button"
+            :aria-label="$t('下一页')"
+            :disabled="atEnd"
+            @click="emit('turn', 1)"
+          >
+            <ChevronRight />
+          </button>
+        </div>
+        <span class="divider wide" />
+        <label class="picker wide">
+          <component :is="layouts[mode].icon" />
+          {{ $t(layouts[mode].title) }}<ChevronDown />
+          <select
+            v-model="mode"
+            :aria-label="$t('阅读模式')"
+            @pointerdown="panel = null"
+          >
+            <option v-for="(layout, id) in layouts" :key="id" :value="id">
+              {{ $t(id === "scroll" ? "连续滚动" : layout.title) }}
+            </option>
+          </select>
+        </label>
+      </template>
+      <label class="picker" :class="{ wide: total > 1 }">
+        {{ zoom * 100 }}%<ChevronDown />
+        <select
+          v-model.number="zoom"
+          :aria-label="$t('缩放')"
+          @pointerdown="panel = null"
+        >
+          <option v-for="n in zoomSteps" :key="n" :value="n">
+            {{ n * 100 }}%
+          </option>
+        </select>
+      </label>
+      <template v-if="total > 1">
+        <span class="divider" />
+        <button
+          class="icon-button"
+          :aria-label="$t('阅读设置')"
+          :title="$t('阅读设置')"
+          :aria-expanded="panel === 'settings'"
+          @click="panel = panel === 'settings' ? null : 'settings'"
+        >
+          <SlidersHorizontal />
+        </button>
+      </template>
+    </div>
+    <div class="overlays">
+      <small v-if="warning" role="status" class="pdf-glass">{{
+        $t(warning)
+      }}</small>
+      <div v-if="panel === 'thumbs'" ref="strip" class="mini pdf-glass">
+        <button
+          v-for="n in thumbs"
+          :key="n"
+          :aria-pressed="page === n"
+          @click="emit('jump', n)"
+        >
+          <PdfPage :doc="doc" :page="n" :width="56" :height="70" small />{{ n }}
+        </button>
+      </div>
+      <section
+        v-if="panel === 'settings'"
+        class="settings pdf-glass"
+        :aria-label="$t('阅读设置')"
+      >
+        <div class="modes" role="group" :aria-label="$t('阅读模式')">
+          <button
+            v-for="(layout, id) in layouts"
+            :key="id"
+            :aria-pressed="mode === id"
+            :aria-label="$t(id === 'scroll' ? '连续滚动' : layout.title)"
+            @click="mode = id"
+          >
+            <component :is="layout.icon" />{{ $t(layout.title) }}
+          </button>
+        </div>
+        <label class="setting picker">
+          <span>{{ $t("缩放") }}</span>{{ zoom * 100 }}%<ChevronDown />
+          <select v-model.number="zoom" :aria-label="$t('缩放')">
+            <option v-for="n in zoomSteps" :key="n" :value="n">
+              {{ n * 100 }}%
+            </option>
+          </select>
+        </label>
+        <button
+          v-if="mode !== 'scroll'"
+          class="setting"
+          role="switch"
+          :aria-checked="rtl"
+          @click="rtl = !rtl"
+        >
+          {{ $t("从右向左") }}<span class="toggle" />
+        </button>
+        <button
+          v-if="mode === 'double'"
+          class="setting"
+          role="switch"
+          :aria-checked="cover"
+          @click="cover = !cover"
+        >
+          {{ $t("封面独立") }}<span class="toggle" />
+        </button>
+      </section>
+    </div>
+  </div>
+</template>
+<style scoped src="./pdfDock.css"></style>

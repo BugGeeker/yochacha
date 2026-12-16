@@ -10,7 +10,7 @@ import { pdf } from "../support/pdf.mjs";
 import { performance } from "node:perf_hooks";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-const s = await server(0);
+const s = await server(0, process.env.YO_TEST_START);
 const browser = await chromium.launch({ channel: "chrome" });
 try {
   const a = client(s.base),
@@ -145,7 +145,10 @@ try {
   await rendered(3);
   await capture("pdf-spread");
   await page.setViewportSize({ width: 390, height: 844 });
-  await reader.getByLabel("阅读模式").selectOption("single");
+  const settings = reader.getByRole("button", { name: "阅读设置" });
+  await settings.click();
+  await reader.getByRole("button", { name: "单页" }).click();
+  await settings.click();
   await rendered(2);
   await capture("pdf-mobile");
   await reader.getByLabel("关闭预览").click();
