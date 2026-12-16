@@ -163,17 +163,17 @@ pub(super) async fn confirm(
     if &key != u.master()? {
         return Err(denied());
     }
+    // Verification and the replacement login must succeed or roll back together.
+    let mut tx = app.transaction().await?;
+    u.check()?;
     sqlx::query("UPDATE users SET verified=1 WHERE id=?")
         .bind(&u.id)
-        .execute(&app.db)
+        .execute(&mut *tx)
         .await?;
-    app.sessions
-        .write()
-        .await
-        .get_mut(&u.token)
-        .ok_or_else(expired)?
-        .step = Step::Ready;
-    let mut response = ok()?.into_response();
+    let mut ready = u.clone();
+    ready.step = Step::Ready;
+    let cookie = super::persistence::issue(&app, &mut ready, Some(u.token.clone()), tx).await?;
+    let mut response = ([(axum::http::header::SET_COOKIE, cookie)], ok()?).into_response();
     super::session::remember(&app, &u.id, &u.username, None, &mut response);
     Ok(response)
 }

@@ -177,7 +177,12 @@ for (const encrypted of [false, true]) {
     const library = new DatabaseSync(join(s.data, "library.sqlite"), {
       readOnly: true,
     });
+    let sessions;
     try {
+      sessions = library
+        .prepare("SELECT token,sealed_master FROM login_sessions")
+        .all();
+      assert(sessions.length > 0);
       const saved = library
         .prepare("SELECT image,preview FROM directory_images WHERE id=?")
         .get(profile.background.id);
@@ -305,7 +310,7 @@ for (const encrypted of [false, true]) {
       token,
     );
     const plan = await b(preview, source, "POST", 200, token);
-    assert.equal(plan.manifest.schema, 18);
+    assert.equal(plan.manifest.schema, 19);
     assert.equal(plan.manifest.assets, 2);
     await b(
       "admin/restores/" + plan.id + "/start",
@@ -431,6 +436,10 @@ for (const encrypted of [false, true]) {
     const stream = await a(path, { ...proof, mode: "stream", plain: true });
     const raw = await a(path + "/" + stream.taskId + "/download");
     assert(raw.includes(Buffer.from("SQLite format 3")));
+    for (const session of sessions) {
+      assert(!raw.includes(session.token));
+      if (session.sealed_master) assert(!raw.includes(session.sealed_master));
+    }
     assert.equal(raw.includes(src), !encrypted);
     assert.equal(raw.includes(webp), !encrypted);
     const formal = await a(path, { ...proof, mode: "server", plain: true });

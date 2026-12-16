@@ -155,9 +155,8 @@ assert z.testzip() is None`,
     };
     const tag = await head();
     await s.restart();
-    await a(url, undefined, "GET", 401);
-    await a("sessions", owner);
-    await b("sessions", viewer);
+    await client(s.base)(url, undefined, "GET", 401);
+    assert.deepEqual(await a(url), full);
     assert.equal(await head(), tag);
     const range = (range, status = 206, etag = tag) =>
       a(url, undefined, "GET", status, { range, "if-range": etag });

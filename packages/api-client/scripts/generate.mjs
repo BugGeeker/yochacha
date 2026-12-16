@@ -29,6 +29,7 @@ function group(id, path) {
       "events",
       "lock",
       "logout",
+      "renewSession",
       "restoreStatus",
     ].includes(id)
   )

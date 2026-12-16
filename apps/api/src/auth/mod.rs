@@ -5,6 +5,7 @@ mod extract;
 mod keys;
 mod limits;
 pub(crate) use limits::LoginLimits;
+mod persistence;
 mod pow;
 mod security;
 mod session;
@@ -17,7 +18,7 @@ use credentials::{Credentials, hashed, password_valid, username_valid, validate}
 use extract::{Session, cookie, digest};
 pub(crate) use pow::LoginPow;
 
-pub(crate) use extract::{User, lookup};
+pub(crate) use extract::{User, cached, lookup};
 use keys::Recovery;
 use session::revoke;
 
@@ -40,6 +41,7 @@ pub(crate) fn routes() -> OpenApiRouter<App> {
         .routes(routes!(pow::challenge))
         .routes(routes!(session::login).layer(DefaultBodyLimit::max(8192)))
         .routes(routes!(session::logout))
+        .routes(routes!(session::renew))
         .routes(routes!(admin::list, admin::create))
         .routes(routes!(admin::rename_member, admin::delete_member))
         .routes(routes!(admin::settings))

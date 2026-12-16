@@ -115,7 +115,7 @@ pub(in crate::jobs) async fn migrate_one(
     let a: &str = row.get("asset");
     let preferred: &str = row.get("selected");
     let previous: &str = row.get("previous");
-    let mut g = Grant::new(&u.id, u.until, asset_key(u, a, row.get("wrapped"))?);
+    let mut g = Grant::new(&u.id, u.deadline(), asset_key(u, a, row.get("wrapped"))?);
     g.cancel = u.cancel.child_token();
     let candidates=sqlx::query("SELECT id,size,mime,wrapped,CASE WHEN purpose='main' THEN ? ELSE purpose END role
         FROM variants WHERE asset=? AND (id=? OR purpose='main'

@@ -5,6 +5,7 @@ import { client, password, server } from "../support/api.mjs";
 
 test("管理员设置页展示缓存的正式版，五语可读且动效只播放一次", async ({
   page,
+  browserName,
 }) => {
   const s = await server(0);
   const repo = "https://github.com/kci-lnk/yochacha";
@@ -59,7 +60,8 @@ test("管理员设置页展示缓存的正式版，五语可读且动效只播�
     await writeFile(cache, saved);
     await s.restart();
     expect((await anonymous("status")).updateTag).toBeUndefined();
-    await login();
+    await page.goto(s.base);
+    await expect(settings).toBeVisible();
     // A gallery left open before the check has no update in its initial status.
     await page.route(
       "**/api/status",
@@ -107,7 +109,12 @@ test("管理员设置页展示缓存的正式版，五语可读且动效只播�
     await expect(release).not.toBeInViewport();
     await expect(release).not.toHaveClass(/shine/);
     await project.focus();
-    await page.keyboard.press("Tab");
+    // macOS WebKit uses Option+Tab to include links in keyboard navigation.
+    await page.keyboard.press(
+      browserName === "webkit" && process.platform === "darwin"
+        ? "Alt+Tab"
+        : "Tab",
+    );
     await expect(release).toBeFocused();
     await expect(release).toHaveClass(/shine/);
     await release.evaluate((el) =>

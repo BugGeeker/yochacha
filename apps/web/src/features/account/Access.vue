@@ -17,6 +17,8 @@ import {
   watch,
   onScopeDispose,
 } from "vue";
+import { withSessionCookie } from "../../shared/sessionCookie";
+import { lastChoice, saveChoice } from "./remember";
 import { useLoginPow } from "./useLoginPow";
 import PasswordHint from "./PasswordHint.vue";
 import {
@@ -41,6 +43,7 @@ const props = defineProps<{
 const emit = defineEmits<{ logout: [] }>();
 const restoring = ref(false);
 const notice = ref("");
+const rememberMe = ref(lastChoice());
 const username = ref(""),
   password = ref(""),
   encrypted = ref(false),
@@ -161,7 +164,12 @@ function submit(event: SubmitEvent) {
         created.value = true;
       }
       try {
-        await pow.signIn(creds);
+        const signedIn = await pow.signIn({
+          ...creds,
+          rememberMe: m === "login" && rememberMe.value,
+        });
+        if (m === "login" && signedIn.step === "ready")
+          saveChoice(signedIn.rememberMe);
       } catch (e) {
         if (e instanceof ApiError && e.status === 429 && e.retryAfter)
           waitForRetry(e.retryAfter, e.code);
@@ -185,9 +193,13 @@ function submit(event: SubmitEvent) {
       key.value = "";
       recovery.value = "";
       return;
-    } else if (m === "verify_recovery")
-      await verifyRecovery({ body: { recovery: recovery.value.trim() } });
-    else if (m === "recover") {
+    } else if (m === "verify_recovery") {
+      const choice = props.status.user?.rememberMe;
+      await withSessionCookie(() =>
+        verifyRecovery({ body: { recovery: recovery.value.trim() } }),
+      );
+      if (choice !== undefined) saveChoice(choice);
+    } else if (m === "recover") {
       await recoverAccount({
         body: { ...creds, recovery: recovery.value.trim() },
       });
@@ -308,6 +320,18 @@ function submit(event: SubmitEvent) {
             $t("若同时遗失密码与恢复密钥，管理员也无法找回加密内容。")
           }}</small></template
         >
+        <label v-if="mode === 'login'" class="remember-choice">
+          <input
+            v-model="rememberMe"
+            type="checkbox"
+            :disabled="busy"
+            aria-describedby="remember-hint"
+          />
+          {{ $t("记住我") }}
+          <span id="remember-hint" hidden>{{
+            $t("保持登录 7 天。勾选后，每次使用自动续期 1 年。")
+          }}</span>
+        </label>
         <p v-if="notice && mode === 'login'" role="status">{{ $t(notice) }}</p>
         <p v-else-if="renamed && mode === 'login' && !error" role="status">
           {{ $t("用户名已更新，请用新用户名和原密码登录。") }}
@@ -360,7 +384,6 @@ function submit(event: SubmitEvent) {
         >{{ $t("从完整备份恢复") }}</Button
       >
       <SetupRestoreDialog v-if="restoring" v-model:open="restoring" />
-      <span class="online"><i />{{ $t("服务在线") }}</span>
     </section>
     <aside class="art" aria-hidden="true">
       <svg viewBox="-430 -430 860 860">

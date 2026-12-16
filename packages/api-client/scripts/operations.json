@@ -17,6 +17,7 @@
   ["GET", "/api/sessions/challenge", "getLoginChallenge"],
   ["POST", "/api/sessions", "login"],
   ["DELETE", "/api/sessions/current", "logout"],
+  ["POST", "/api/sessions/current/renew", "renewSession"],
   ["GET", "/api/admin/users", "listUsers"],
   ["POST", "/api/admin/users", "createUser"],
   ["PATCH", "/api/admin/users/{id}", "renameMember"],

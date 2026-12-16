@@ -50,7 +50,11 @@ pub(super) async fn assess(app: &App, u: &User, r: &SqliteRow) -> Result<bool> {
         return Ok(false);
     }
     let a = r.get::<&str, _>("asset");
-    let mut g = Grant::new(&u.id, u.until, objects::asset_key(u, a, r.get("wrapped"))?);
+    let mut g = Grant::new(
+        &u.id,
+        u.deadline(),
+        objects::asset_key(u, a, r.get("wrapped"))?,
+    );
     g.cancel = u.cancel.child_token();
     tokio::select! {
         _=g.cancel.cancelled()=>Err(expired()),

@@ -11,7 +11,7 @@ const root = fileURLToPath(new URL("../../../", import.meta.url));
 export const password = () => randomUUID();
 // Upgrade and packaging tests may start a pre-PoW executable on the same port.
 const externalServers = new Set();
-export async function server(port = 4498, initialBinary) {
+export async function server(port = 4498, initialBinary, secure = false) {
   // Choose a free loopback port for parallel suites, then keep it on restart.
   if (port === 0 || process.env.YO_TEST_DYNAMIC_PORTS === "1") {
     const probe = createServer();
@@ -40,7 +40,7 @@ export async function server(port = 4498, initialBinary) {
         YOCHACHA_WEB: resolve(root, "apps/web/dist"),
         YOCHACHA_MEDIA: join(data, "objects"),
         YOCHACHA_BIND: "127.0.0.1:" + port,
-        YOCHACHA_SECURE: "0",
+        YOCHACHA_SECURE: secure ? "1" : "0",
       },
       stdio: ["ignore", "ignore", "inherit"],
     });

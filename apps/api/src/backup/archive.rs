@@ -87,7 +87,7 @@ async fn snapshot(app: &App, task: &str, dirs: &Scratch) -> Result<Snapshot> {
         )
         .await?;
     // Browser download tickets belong to this installation only.
-    sqlx::query("DELETE FROM zip_downloads")
+    sqlx::raw_sql("DELETE FROM login_sessions; DELETE FROM zip_downloads;")
         .execute(&copy)
         .await?;
     let entries = inventory(&copy).await?;

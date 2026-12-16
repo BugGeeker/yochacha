@@ -140,7 +140,9 @@ try {
     // Recreate the v13 fixture before exercising the subsequent migrations.
     const db = new DatabaseSync(library);
     try {
-      db.exec(`DROP INDEX task_batches;
+      db.exec(`DROP TRIGGER revoke_login_sessions;
+        DROP TABLE login_sessions;
+        DROP INDEX task_batches;
         ALTER TABLE imports DROP COLUMN fnos_task;
         DROP TABLE fnos_groups;
         DROP TABLE fnos_items;
@@ -181,7 +183,7 @@ try {
   await wait(() => state()?.cursor);
   assert(!existsSync(stale) && existsSync(foreign));
   await s.stop();
-  assert.equal(query(library, "PRAGMA user_version")[0].user_version, 18);
+  assert.equal(query(library, "PRAGMA user_version")[0].user_version, 19);
   if (v13) {
     const result = spawnSync(v13, [], {
       encoding: "utf8",
@@ -240,7 +242,7 @@ try {
     server: true,
     source: v13 ? previous : snapshot,
   });
-  assert.equal(plan.manifest.schema, v13 ? 13 : 18);
+  assert.equal(plan.manifest.schema, v13 ? 13 : 19);
   await a("admin/restores/" + plan.id + "/start", {
     ...proof,
     confirm: true,

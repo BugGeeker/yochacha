@@ -6,7 +6,10 @@ use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, header};
 use sha2::{Digest, Sha256};
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicI64, Ordering},
+};
 use tokio_util::sync::CancellationToken;
 use yo_crypto::Key;
 
@@ -20,7 +23,9 @@ pub struct User {
     pub step: Step,
     pub master: Option<Key>,
     pub secret: Option<Key>,
-    pub until: i64,
+    pub(crate) until: Arc<AtomicI64>,
+    pub(super) last_access: Arc<AtomicI64>,
+    pub(super) remembered: bool,
     pub cancel: CancellationToken,
     pub filters: Arc<gallery::SavedFilters>,
     pub(super) pending: Option<Arc<security::Change>>,
@@ -40,8 +45,17 @@ impl User {
     pub(crate) fn probe_scope(&self) -> String {
         digest(&format!("cdn/probe/{}", self.token))
     }
+    pub(crate) fn deadline(&self) -> i64 {
+        self.until.load(Ordering::Relaxed)
+    }
+    pub(super) fn session_id(&self) -> String {
+        digest(&format!("session-id/{}", self.token))
+    }
     pub fn check(&self) -> Result<()> {
-        if self.cancel.is_cancelled() || self.until <= now() {
+        self.check_at(now())
+    }
+    pub(super) fn check_at(&self, time: i64) -> Result<()> {
+        if self.cancel.is_cancelled() || self.deadline() <= time {
             Err(expired())
         } else {
             Ok(())
@@ -60,6 +74,9 @@ impl User {
             username: self.username.clone(),
             admin: self.admin,
             step: self.step,
+            remember_me: self.remembered,
+            expires_at: self.deadline(),
+            session_id: self.session_id(),
         }
     }
     pub fn master(&self) -> Result<&Key> {
@@ -73,12 +90,16 @@ pub(super) fn digest(s: &str) -> String {
 }
 
 pub(super) fn cookie(h: &HeaderMap, secure: bool) -> Option<String> {
+    raw_cookie(h, secure).map(digest)
+}
+
+pub(super) fn raw_cookie(h: &HeaderMap, secure: bool) -> Option<&str> {
     let prefix = if secure {
         "__Host-yo_session="
     } else {
         "yo_session="
     };
-    cookie_value(h, prefix).map(digest)
+    cookie_value(h, prefix)
 }
 
 // HTTP/2 may split cookie pairs across multiple fields.
@@ -91,7 +112,7 @@ pub(super) fn cookie_value<'a>(headers: &'a HeaderMap, prefix: &str) -> Option<&
         .find_map(|part| part.trim().strip_prefix(prefix))
 }
 
-pub(crate) async fn lookup(app: &App, h: &HeaderMap) -> Option<User> {
+pub(crate) async fn cached(app: &App, h: &HeaderMap) -> Option<User> {
     let token = cookie(h, app.secure)?;
     app.sessions
         .read()
@@ -101,10 +122,21 @@ pub(crate) async fn lookup(app: &App, h: &HeaderMap) -> Option<User> {
         .cloned()
 }
 
+pub(crate) async fn lookup(app: &App, h: &HeaderMap) -> Result<Option<User>> {
+    let Some(raw) = raw_cookie(h, app.secure) else {
+        return Ok(None);
+    };
+    if let Some(user) = cached(app, h).await {
+        user.last_access.store(now(), Ordering::Relaxed);
+        return Ok(Some(user));
+    }
+    super::persistence::restore(app, raw).await
+}
+
 impl FromRequestParts<App> for Session {
     type Rejection = Error;
     async fn from_request_parts(p: &mut Parts, s: &App) -> Result<Self> {
-        lookup(s, &p.headers).await.map(Self).ok_or_else(expired)
+        lookup(s, &p.headers).await?.map(Self).ok_or_else(expired)
     }
 }
 

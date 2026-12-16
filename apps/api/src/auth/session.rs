@@ -1,5 +1,6 @@
 use super::limits::{Block, Permit, shrink_after_peak, wait_response};
-use crate::auth::{Account, Credentials, Session, Step, User, cookie, digest, validate};
+use super::{extract::raw_cookie, persistence};
+use crate::auth::{Account, Credentials, Session, Step, User, cookie, validate};
 use crate::http::error::{Error, Reply, Result, Success, bad, denied, expired, ok};
 use crate::jobs;
 use crate::state::{App, now};
@@ -9,6 +10,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 use sqlx::Row;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 use yo_crypto as crypto;
@@ -49,6 +51,8 @@ pub(crate) async fn attempt(app: &App, name: &str) -> Result<()> {
 pub(super) struct LoginRequest {
     #[serde(flatten)]
     account: Credentials,
+    #[serde(default, rename = "rememberMe")]
+    remember_me: bool,
     // Give tabs from before the upgrade a useful error instead of a JSON rejection.
     #[schema(required, value_type = super::pow::LoginProof)]
     proof: Option<super::pow::LoginProof>,
@@ -76,7 +80,7 @@ pub(super) async fn login(
         Err(Block::Upgrade(required)) => return Ok(app.login_pow.upgrade(required)),
         Err(Block::Full) => return Ok(wait_response(Duration::from_secs(5), true)),
     };
-    authenticate(&app, h, c, permit).await
+    authenticate(&app, h, c, permit, request.remember_me).await
 }
 
 fn rejected(delay: Duration) -> Result<Response> {
@@ -91,7 +95,13 @@ enum PasswordCheck {
     Verified(Permit, Option<crypto::Key>),
 }
 
-async fn authenticate(app: &App, h: HeaderMap, c: Credentials, permit: Permit) -> Result<Response> {
+async fn authenticate(
+    app: &App,
+    h: HeaderMap,
+    c: Credentials,
+    permit: Permit,
+    remembered: bool,
+) -> Result<Response> {
     let Some(r) = sqlx::query(
         "SELECT users.*,settings.encrypted FROM users CROSS JOIN settings WHERE username=?",
     )
@@ -137,7 +147,9 @@ async fn authenticate(app: &App, h: HeaderMap, c: Credentials, permit: Permit) -
         step: Step::Ready,
         master: None,
         secret: None,
-        until: now() + 43200,
+        remembered,
+        until: Default::default(),
+        last_access: std::sync::Arc::new(now().into()),
         cancel: CancellationToken::new(),
         filters: Default::default(),
         pending: None,
@@ -170,25 +182,16 @@ async fn authenticate(app: &App, h: HeaderMap, c: Credentials, permit: Permit) -
     if current != 1 {
         return Err(expired());
     }
-    let token = crypto::encode(&crypto::random());
-    user.token = digest(&token);
-    let reply = user.describe();
-    let mut sessions = app.sessions.write().await;
-    if let Some(old) = cookie(&h, app.secure).and_then(|t| sessions.remove(&t)) {
-        old.cancel.cancel()
-    }
-    sessions.insert(user.token.clone(), user);
-    drop(sessions);
-    let ready = reply.step == Step::Ready;
-    let mut response = (
-        [(
-            header::SET_COOKIE,
-            session_cookie(app.secure, &token, 43200),
-        )],
-        Json(reply),
+    let cookie_header = persistence::issue(
+        app,
+        &mut user,
+        cookie(&h, app.secure),
+        app.transaction().await?,
     )
-        .into_response();
-    if ready {
+    .await?;
+    let mut response =
+        ([(header::SET_COOKIE, cookie_header)], Json(user.describe())).into_response();
+    if user.step == Step::Ready {
         remember(app, &uid, &c.username, permit.device(), &mut response);
     }
     permit.success();
@@ -216,10 +219,15 @@ pub(super) fn remember(
     responses((status = 200, body = Success))
 )]
 pub(super) async fn logout(State(app): State<App>, h: HeaderMap) -> Result<Response> {
-    if let Some(t) = cookie(&h, app.secure)
-        && let Some(u) = app.sessions.write().await.remove(&t)
-    {
-        u.cancel.cancel()
+    let _gate = app.gate.lock().await;
+    if let Some(t) = cookie(&h, app.secure) {
+        sqlx::query("DELETE FROM login_sessions WHERE token=?")
+            .bind(&t)
+            .execute(&app.db)
+            .await?;
+        if let Some(u) = app.sessions.write().await.remove(&t) {
+            u.cancel.cancel()
+        }
     }
     Ok((
         [(header::SET_COOKIE, session_cookie(app.secure, "", 0))],
@@ -228,7 +236,57 @@ pub(super) async fn logout(State(app): State<App>, h: HeaderMap) -> Result<Respo
         .into_response())
 }
 
+#[derive(serde::Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Renewal {
+    session_id: String,
+}
+
+#[utoipa::path(post,path="/sessions/current/renew",operation_id="renewSession",
+    request_body=Renewal,responses((status=200,body=Account)))]
+pub(super) async fn renew(
+    State(app): State<App>,
+    h: HeaderMap,
+    u: User,
+    Json(req): Json<Renewal>,
+) -> Result<Response> {
+    // A delayed activity message from a different tab must not extend a new login.
+    if !u.remembered || req.session_id != u.session_id() {
+        return Err(denied());
+    }
+    let raw = raw_cookie(&h, app.secure).ok_or_else(expired)?;
+    let _gate = app.gate.lock().await;
+    // Waiting for the SQLite writer can cross the expiry boundary.
+    let mut tx = app.transaction().await?;
+    let time = now();
+    u.check_at(time)?;
+    let next: i64 = sqlx::query_scalar(
+        "UPDATE login_sessions SET expires=max(expires,?)
+         WHERE token=? AND remembered=1 AND expires>?
+         AND epoch=(SELECT epoch FROM users WHERE id=login_sessions.owner)
+         RETURNING expires",
+    )
+    .bind(time + persistence::YEAR)
+    .bind(&u.token)
+    .bind(time)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(expired)?;
+    tx.commit().await?;
+    u.until.fetch_max(next, Ordering::Relaxed);
+    Ok((
+        [(
+            header::SET_COOKIE,
+            session_cookie(app.secure, raw, next - time),
+        )],
+        Json(u.describe()),
+    )
+        .into_response())
+}
+
 pub async fn revoke(app: &App, uid: &str) {
+    // Account updates delete persisted sessions in the same transaction via
+    // revoke_login_sessions. Account deletion uses ON DELETE CASCADE.
     app.fnos.stop(uid);
     app.login_limits.forget(uid);
     app.sessions.write().await.retain(|_, u| {
@@ -260,6 +318,7 @@ pub async fn revoke(app: &App, uid: &str) {
 )]
 pub(super) async fn lock(State(app): State<App>, Session(u): Session) -> Reply {
     let _gate = app.gate.lock().await;
+    u.check()?;
     sqlx::query("UPDATE users SET epoch=epoch+1 WHERE id=?")
         .bind(&u.id)
         .execute(&app.db)
@@ -278,17 +337,35 @@ pub async fn reap(app: App) {
         if app.backup.paused() {
             continue;
         }
+        // Do not cancel readers between a renewal commit and publishing the
+        // updated deadline in the cache.
+        let gate = app.gate.lock().await;
         app.sessions.write().await.retain(|_, s| {
             if s.pending.as_ref().is_some_and(|c| c.until <= now()) {
                 s.pending = None;
             }
-            if s.check().is_err() {
+            // Do not retain idle decrypted keys for the lifetime of a remembered
+            // browser. Active requests and event streams share the deadline.
+            let idle = s.step == Step::Ready
+                && s.pending.is_none()
+                && std::sync::Arc::strong_count(&s.until) == 1
+                && now() - s.last_access.load(Ordering::Relaxed) >= 3600;
+            if idle || s.check().is_err() {
                 s.cancel.cancel();
                 false
             } else {
                 true
             }
         });
+        drop(gate);
+        if sqlx::query("DELETE FROM login_sessions WHERE expires<=?")
+            .bind(now())
+            .execute(&app.db)
+            .await
+            .is_err()
+        {
+            tracing::warn!("登录会话清理失败");
+        }
         app.fnos.reap();
         app.login_limits.reap();
         app.login_pow.reap().await;
@@ -309,7 +386,7 @@ pub async fn reap(app: App) {
     }
 }
 
-fn session_cookie(secure: bool, token: &str, age: u32) -> String {
+pub(super) fn session_cookie(secure: bool, token: &str, age: i64) -> String {
     let (prefix, flag) = if secure {
         ("__Host-", "; Secure")
     } else {
@@ -339,6 +416,99 @@ mod tests {
         // Any unexpected account lookup would now produce a database error.
         app.db.close().await;
         (temp, app)
+    }
+
+    #[tokio::test]
+    async fn renewal_updates_existing_readers_and_cannot_revive_a_revoked_browser() {
+        let (_temp, app) = library(true).await;
+        sqlx::query("INSERT INTO settings(id,encrypted) VALUES(1,0)")
+            .execute(&app.db)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO users(id,username,hash,admin,first_login) VALUES('u','owner',?,1,0)",
+        )
+        .bind(crypto::password_hash("fixture").unwrap())
+        .execute(&app.db)
+        .await
+        .unwrap();
+        let login_headers = async |remember_me: bool| {
+            let request = LoginRequest {
+                account: Credentials {
+                    username: "owner".into(),
+                    password: "fixture".into(),
+                },
+                remember_me,
+                proof: Some(serde_json::from_value(app.login_pow.test_proof()).unwrap()),
+            };
+            let response = login(State(app.clone()), HeaderMap::new(), Json(request))
+                .await
+                .unwrap();
+            let cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
+            assert!(cookie.starts_with("__Host-yo_session="));
+            assert!(cookie.contains("HttpOnly; SameSite=Strict;"));
+            assert!(cookie.ends_with(if remember_me {
+                "Max-Age=31536000; Secure"
+            } else {
+                "Max-Age=604800; Secure"
+            }));
+            let mut h = HeaderMap::new();
+            h.insert(
+                header::COOKIE,
+                cookie.split(';').next().unwrap().parse().unwrap(),
+            );
+            h
+        };
+        let first = login_headers(true).await;
+        let other = login_headers(false).await;
+        let user = crate::auth::lookup(&app, &first).await.unwrap().unwrap();
+        let subscriber = user.clone();
+        let expiry = user.deadline();
+        assert!(user.check_at(expiry - 1).is_ok());
+        assert!(user.check_at(expiry).is_err());
+        assert!(user.check_at(expiry + 1).is_err());
+        let renewal = || {
+            Json(Renewal {
+                session_id: user.session_id(),
+            })
+        };
+        user.until.store(now() + 60, Ordering::Relaxed);
+        let _ = renew(State(app.clone()), first.clone(), user.clone(), renewal())
+            .await
+            .unwrap();
+        assert!(subscriber.deadline() >= now() + persistence::YEAR - 1);
+        // Expire the shared deadline while renewal is queued behind a writer.
+        let writer = app.transaction().await.unwrap();
+        let pending = renew(State(app.clone()), first.clone(), user.clone(), renewal());
+        tokio::pin!(pending);
+        tokio::select! {
+            _ = &mut pending => panic!("renewal bypassed the writer"),
+            _ = tokio::time::sleep(Duration::from_millis(40)) => {}
+        }
+        subscriber.until.store(now(), Ordering::Relaxed);
+        writer.rollback().await.unwrap();
+        assert_eq!(pending.await.unwrap_err().0, StatusCode::UNAUTHORIZED);
+        subscriber.until.store(expiry, Ordering::Relaxed);
+        let _ = logout(State(app.clone()), first.clone()).await.unwrap();
+        assert!(subscriber.check().is_err());
+        assert_eq!(
+            renew(State(app.clone()), first.clone(), user.clone(), renewal())
+                .await
+                .unwrap_err()
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert!(crate::auth::lookup(&app, &first).await.unwrap().is_none());
+        let remaining = crate::auth::lookup(&app, &other).await.unwrap().unwrap();
+        let _ = lock(State(app.clone()), Session(remaining)).await.unwrap();
+        assert!(crate::auth::lookup(&app, &other).await.unwrap().is_none());
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM login_sessions")
+                .fetch_one(&app.db)
+                .await
+                .unwrap(),
+            0
+        );
     }
 
     #[tokio::test]
@@ -442,6 +612,7 @@ mod tests {
         .unwrap();
         let sign_in = |headers, password: &str| {
             let request = LoginRequest {
+                remember_me: false,
                 account: Credentials {
                     username: "owner".into(),
                     password: password.to_owned(),
@@ -471,7 +642,7 @@ mod tests {
             .await
             .insert("owner".into(), vec![Instant::now(); 10]);
         let first = device_only(sign_in(HeaderMap::new(), "fixture").await.unwrap());
-        assert!(crate::auth::lookup(&app, &first).await.is_none());
+        assert!(crate::auth::lookup(&app, &first).await.unwrap().is_none());
         for _ in 0..10 {
             assert!(
                 app.login_limits
@@ -489,7 +660,8 @@ mod tests {
             sign_in(first, "fixture").await.unwrap().status(),
             StatusCode::TOO_MANY_REQUESTS
         );
-        revoke(&app, "uid").await;
+        let current = app.sessions.read().await.values().next().unwrap().clone();
+        let _ = lock(State(app.clone()), Session(current)).await.unwrap();
         assert_eq!(
             sign_in(next, "fixture").await.unwrap().status(),
             StatusCode::TOO_MANY_REQUESTS
@@ -502,6 +674,7 @@ mod tests {
         let (_temp, app) = fixture().await;
         let check = |proof| {
             let body = LoginRequest {
+                remember_me: false,
                 account: Credentials {
                     username: "example".into(),
                     password: "fixture".into(),

@@ -29,7 +29,7 @@ pub(super) async fn guard(
     if !req.uri().path().starts_with("/api/") {
         return respond(app, req, next).await;
     }
-    let user = crate::auth::lookup(&app, req.headers()).await;
+    let user = crate::auth::cached(&app, req.headers()).await;
     let language = super::language::choose(
         user.as_ref().and_then(|u| u.locale.as_deref()),
         req.headers(),

@@ -89,6 +89,7 @@ export type Recovery = components["schemas"]["Recovery"];
 export type RecoveryKey = components["schemas"]["RecoveryKey"];
 export type Remove = components["schemas"]["Remove"];
 export type Rename = components["schemas"]["Rename"];
+export type Renewal = components["schemas"]["Renewal"];
 export type Reset = components["schemas"]["Reset"];
 export type ResetConfirmation = components["schemas"]["ResetConfirmation"];
 export type ResetRequest = components["schemas"]["ResetRequest"];

@@ -1,3 +1,4 @@
+import { withSessionCookie } from "../../shared/sessionCookie";
 import { onScopeDispose } from "vue";
 import {
   ApiError,
@@ -129,7 +130,7 @@ export function useLoginPow() {
     });
   }
 
-  async function signIn(credentials: Credentials) {
+  async function signIn(credentials: Credentials & { rememberMe?: boolean }) {
     if (backoff) {
       const remaining = Math.ceil((backoff.until - performance.now()) / 1000);
       const { error } = backoff;
@@ -162,9 +163,11 @@ export function useLoginPow() {
           continue;
         }
         try {
-          return await login(
-            { body: { ...credentials, proof } },
-            current.controller.signal,
+          return await withSessionCookie(() =>
+            login(
+              { body: { ...credentials, proof } },
+              current.controller.signal,
+            ),
           );
         } catch (error) {
           if (job !== current || !(error instanceof ApiError)) throw error;

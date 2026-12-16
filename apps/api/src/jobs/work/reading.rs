@@ -25,7 +25,7 @@ pub(crate) fn fill_reading(
     if app.backup.paused() || skips.iter().any(|v| v == main) {
         return;
     }
-    let mut grant = Grant::new(&u.id, u.until, key);
+    let mut grant = Grant::new(&u.id, u.deadline(), key);
     grant.cancel = u.cancel.child_token();
     let (app, asset, main) = (app.clone(), asset.to_owned(), main.to_owned());
     tokio::spawn(async move {

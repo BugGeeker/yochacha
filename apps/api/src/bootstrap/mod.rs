@@ -28,10 +28,19 @@ pub(crate) async fn run() -> std::result::Result<(), Box<dyn std::error::Error +
     }
     let host = Arc::new(std::sync::RwLock::new(Router::new()));
     let cache = data.join("release-check.json");
+    let clear_sessions = data.join("clear-sessions");
     let backup = backup::Control::init(data, media, Arc::downgrade(&host))
         .await
         .map_err(|e| e.1)?;
     let app = open_library(backup, secure).await?;
+    // A byte-for-byte cold restore otherwise looks exactly like a restart.
+    // Consume the operator's marker before any request can restore a login.
+    if clear_sessions.try_exists()? {
+        sqlx::query("DELETE FROM login_sessions")
+            .execute(&app.db)
+            .await?;
+        tokio::fs::remove_file(clear_sessions).await?;
+    }
     let listener = tokio::net::TcpListener::bind(&address).await?;
     let layout = backup::layout::prepare(app.clone())
         .await

@@ -39,7 +39,17 @@
           "admin": {
             "type": "boolean"
           },
+          "expiresAt": {
+            "format": "int64",
+            "type": "integer"
+          },
           "id": {
+            "type": "string"
+          },
+          "rememberMe": {
+            "type": "boolean"
+          },
+          "sessionId": {
             "type": "string"
           },
           "step": {
@@ -53,7 +63,10 @@
           "id",
           "username",
           "admin",
-          "step"
+          "step",
+          "rememberMe",
+          "expiresAt",
+          "sessionId"
         ],
         "type": "object"
       },
@@ -1893,6 +1906,9 @@
             "properties": {
               "proof": {
                 "$ref": "#/components/schemas/LoginProof"
+              },
+              "rememberMe": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -2574,6 +2590,17 @@
         "required": [
           "username",
           "currentPassword"
+        ],
+        "type": "object"
+      },
+      "Renewal": {
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId"
         ],
         "type": "object"
       },
@@ -9168,6 +9195,70 @@
           }
         },
         "security": [],
+        "tags": [
+          "账号与会话"
+        ]
+      }
+    },
+    "/api/sessions/current/renew": {
+      "post": {
+        "operationId": "renewSession",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Yochacha",
+            "required": true,
+            "schema": {
+              "enum": [
+                "1"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Renewal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
         "tags": [
           "账号与会话"
         ]

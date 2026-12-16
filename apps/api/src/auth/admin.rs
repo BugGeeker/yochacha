@@ -115,6 +115,9 @@ pub(super) async fn settings(State(app): State<App>, u: User, Json(req): Json<Co
     u.check()?;
     let mut tx = app.transaction().await?;
     if u.encrypted != req.encrypted {
+        sqlx::query("DELETE FROM login_sessions")
+            .execute(&mut *tx)
+            .await?;
         if app.cdn.enabled() {
             return Err(conflict("请先关闭 CDN"));
         }

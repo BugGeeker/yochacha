@@ -1123,6 +1123,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sessions/current/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["renewSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/setup": {
         parameters: {
             query?: never;
@@ -1273,7 +1289,11 @@ export interface components {
     schemas: {
         Account: {
             admin: boolean;
+            /** Format: int64 */
+            expiresAt: number;
             id: string;
+            rememberMe: boolean;
+            sessionId: string;
             step: components["schemas"]["Step"];
             username: string;
         };
@@ -1728,6 +1748,7 @@ export interface components {
         };
         LoginRequest: components["schemas"]["Credentials"] & {
             proof: components["schemas"]["LoginProof"];
+            rememberMe?: boolean;
         };
         Manifest: {
             /** Format: int64 */
@@ -1905,6 +1926,9 @@ export interface components {
         Rename: {
             currentPassword: string;
             username: string;
+        };
+        Renewal: {
+            sessionId: string;
         };
         Reset: {
             password: string;
@@ -4866,6 +4890,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Success"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    renewSession: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Yochacha": "1";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Renewal"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
                 };
             };
             400: components["responses"]["Error"];

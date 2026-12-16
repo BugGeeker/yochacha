@@ -16,6 +16,8 @@ import {
   type Status,
 } from "@yochacha/api-client";
 import { message } from "../../shared/format";
+import { withSessionCookie } from "../../shared/sessionCookie";
+import { useRenewal } from "./useRenewal";
 import { useHealth } from "./useHealth";
 import { useMaintenance } from "../maintenance/useMaintenance";
 export function useSession() {
@@ -32,6 +34,16 @@ export function useSession() {
     failure,
     masked,
   );
+  const activity = useRenewal(() =>
+    masked.value || restoring.value ? null : status.value?.user,
+  );
+  async function resume() {
+    const original = status.value?.user?.sessionId;
+    await refresh();
+    if (failure.value || restoring.value || !status.value?.user) return;
+    masked.value = false;
+    if (original === status.value.user.sessionId) activity();
+  }
   const unsubscribe = onExpired(end);
   async function refresh() {
     const ticket = ++seq;
@@ -121,7 +133,7 @@ export function useSession() {
     masked.value = true;
     try {
       if (lock) await lockAll();
-      else await logout();
+      else await withSessionCookie(() => logout());
       end();
     } catch (e) {
       failure.value = message(e);
@@ -156,7 +168,7 @@ export function useSession() {
   watch(
     () =>
       !restoring.value && status.value?.user?.step === "ready"
-        ? status.value.user.id
+        ? status.value.user.sessionId
         : null,
     (id, _, cleanup) => {
       if (!id) return;
@@ -188,6 +200,7 @@ export function useSession() {
     end,
     hide,
     confirmLogout,
+    resume,
     requestLeave,
     leave,
   };

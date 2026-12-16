@@ -26,6 +26,7 @@ const {
   end,
   hide,
   confirmLogout,
+  resume,
   requestLeave,
   leave,
 } = useSession();
@@ -62,7 +63,7 @@ const {
   <main v-else-if="masked" class="center stack">
     <EyeOff />
     <h1>{{ $t("画廊已隐藏") }}</h1>
-    <Button variant="primary" @click="refresh().then(() => (masked = false))">{{
+    <Button variant="primary" @click="resume()">{{
       $t("继续浏览")
     }}</Button><Button @click="leave(true)"
       ><LockKeyhole />{{ $t("锁定所有设备") }}</Button

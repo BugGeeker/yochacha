@@ -43,17 +43,6 @@
   margin-top: -14px;
   font-size: 12px;
 }
-.online {
-  color: #a7abb7;
-  font-size: 12px;
-}
-.online i {
-  height: 6px;
-  width: 6px;
-  background: #66c9a3;
-  border-radius: 50%;
-  box-shadow: 0 0 0 4px #66c9a310;
-}
 .art {
   position: relative;
   overflow: hidden;
@@ -120,5 +109,62 @@
   .front header .brand {
     font-size: 16px;
     gap: 6px;
+  }
+}
+.remember-choice {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  margin-block: -14px;
+  cursor: pointer;
+  font-size: 13px;
+  color: #b3b5c0;
+}
+.remember-choice + .primary {
+  margin-top: 0;
+}
+.remember-choice input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  cursor: inherit;
+}
+@media (forced-colors: none) {
+  .remember-choice input {
+    appearance: none;
+    border-radius: 4px;
+    border: 1px solid #777984;
+    background: #131417;
+    display: grid;
+    place-content: center;
+  }
+  .remember-choice:hover input {
+    border-color: var(--accent);
+  }
+  .remember-choice input:checked {
+    background: var(--button);
+    border-color: #898bf0;
+  }
+  .remember-choice input:checked::before {
+    content: "";
+    width: 5px;
+    height: 9px;
+    border: solid white;
+    border-width: 0 2px 2px 0;
+    transform: translateY(-1px) rotate(45deg);
+  }
+}
+.remember-choice input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+@media (max-height: 690px) {
+  .access .front {
+    gap: 20px;
+    padding-block: 18px;
+  }
+  .credentials {
+    gap: 14px;
   }
 }

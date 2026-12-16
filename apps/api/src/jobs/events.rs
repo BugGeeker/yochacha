@@ -31,7 +31,7 @@ pub(super) async fn events(State(app): State<App>, u: User) -> impl IntoResponse
                 yield Ok(Event::default().event("maintenance").data("paused"));
                 break;
             }
-            if cancel.is_cancelled() || until <= now() {
+            if cancel.is_cancelled() || until.load(std::sync::atomic::Ordering::Relaxed) <= now() {
                 yield Ok::<_, std::convert::Infallible>(Event::default().event("locked").data("locked"));
                 break;
             }

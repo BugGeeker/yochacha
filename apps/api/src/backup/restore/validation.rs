@@ -85,7 +85,7 @@ async fn check_database(
     check_ownership(&mut *db.acquire().await?).await?;
     // A restored library may run on a different NAS with unrelated grants.
     let mut tx = db.begin().await?;
-    sqlx::raw_sql("UPDATE users SET fnos_import=0,fnos_epoch=fnos_epoch+1; DELETE FROM zip_downloads; DELETE FROM staging; UPDATE imports SET expires=0 WHERE state='committed'; UPDATE jobs SET state='waiting' WHERE state IN ('pending','running');").execute(&mut *tx).await?;
+    sqlx::raw_sql("UPDATE users SET fnos_import=0,fnos_epoch=fnos_epoch+1; DELETE FROM login_sessions; DELETE FROM zip_downloads; DELETE FROM staging; UPDATE imports SET expires=0 WHERE state='committed'; UPDATE jobs SET state='waiting' WHERE state IN ('pending','running');").execute(&mut *tx).await?;
     let owners = sqlx::query_scalar::<_, String>(
         "SELECT DISTINCT owner FROM fnos_tasks WHERE state NOT IN ('done','cancelled')",
     )

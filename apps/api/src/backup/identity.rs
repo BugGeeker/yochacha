@@ -7,7 +7,7 @@ use yo_crypto as crypto;
 use zeroize::Zeroizing;
 
 pub(super) async fn actor(app: &App, h: &HeaderMap) -> Result<String> {
-    if let Some(user) = auth::lookup(app, h).await {
+    if let Some(user) = auth::lookup(app, h).await? {
         user.admin()?;
         if user.step != crate::auth::Step::Ready {
             return Err(denied());

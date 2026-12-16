@@ -19,6 +19,12 @@ pub(crate) struct Account {
     pub(super) username: String,
     pub(super) admin: bool,
     pub(super) step: Step,
+    #[serde(rename = "rememberMe")]
+    pub(super) remember_me: bool,
+    #[serde(rename = "expiresAt")]
+    pub(super) expires_at: i64,
+    #[serde(rename = "sessionId")]
+    pub(super) session_id: String,
 }
 
 #[derive(utoipa::ToSchema, serde::Serialize)]
@@ -162,7 +168,7 @@ pub(super) async fn status(
             ..Default::default()
         }));
     };
-    let current = lookup(&app, &h).await;
+    let current = lookup(&app, &h).await?;
     let preferences = if let Some(u) = current.as_ref() {
         sqlx::query("SELECT locale, skin_tone, fnos_import FROM users WHERE id=?")
             .bind(&u.id)

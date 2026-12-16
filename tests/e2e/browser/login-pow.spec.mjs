@@ -396,3 +396,163 @@ test("普通 HTTP 常用设备退出后仍可在同名冷却期间一次登录",
     await s.close();
   }
 });
+
+test("记住我仅在完整登录后保存，主动输入续期，退出保留偏好", async ({
+  page,
+  context,
+}) => {
+  const s = await server(0),
+    login = credentials();
+  const choice = page.getByRole("checkbox", { name: "记住我", exact: true });
+  const state = async () =>
+    (await (await page.request.get(s.base + "/api/status")).json()).user;
+  const signIn = async () => {
+    await field(page, "用户名").fill(login.username);
+    await field(page, "密码").fill(login.password);
+    await field(page, "密码").press("Enter");
+    await expect(button(page, "个人菜单")).toBeVisible();
+  };
+  const logout = async () => {
+    await button(page, "个人菜单").click();
+    await button(page, "退出登录").click();
+    await button(page, "确认退出").click();
+    await expect(choice).toBeVisible();
+  };
+  const renewals = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/sessions/current/renew")) renewals.push(r);
+  });
+  try {
+    await client(s.base)("setup", {
+      ...login,
+      encrypted: false,
+      locale: "zh-CN",
+    });
+    await page.goto(s.base);
+    await expect(choice).not.toBeChecked();
+    await expect(choice).toHaveAccessibleDescription(/7 天.*1 年/);
+    await expect(page.locator(".remember-choice")).toHaveText("记住我", {
+      useInnerText: true,
+    });
+    await choice.press("Space");
+    await expect(choice).toBeChecked();
+    await page.reload();
+    await expect(choice).not.toBeChecked();
+    await page.locator(".remember-choice").click();
+    await signIn();
+    const first = await state();
+    expect(first.rememberMe).toBe(true);
+    const cookie = (await context.cookies()).find(
+      (c) => c.name === "yo_session",
+    );
+    expect(cookie.httpOnly).toBe(true);
+    expect(cookie.sameSite).toBe("Strict");
+    expect(Math.abs(cookie.expires - first.expiresAt)).toBeLessThan(10);
+    await page.goto("about:blank");
+    await s.restart();
+    await page.clock.install();
+    await page.goto(s.base);
+    await expect(button(page, "个人菜单")).toBeVisible();
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("scroll"));
+      window.dispatchEvent(new Event("pointerdown"));
+    });
+    expect(renewals).toHaveLength(0);
+    const renewal = page.waitForResponse((r) =>
+      r.url().endsWith("/sessions/current/renew"),
+    );
+    await page.mouse.wheel(0, 100);
+    expect((await renewal).status()).toBe(200);
+    await page.keyboard.press("ArrowDown");
+    expect(renewals).toHaveLength(1);
+    expect(renewals[0].postDataJSON().sessionId).toBe(first.sessionId);
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", {
+        configurable: true,
+        value: true,
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+      delete document.hidden;
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await page.clock.fastForward(65_000);
+    await expect(button(page, "个人菜单")).toBeVisible();
+    expect(renewals).toHaveLength(1);
+    const otherTab = await context.newPage();
+    await otherTab.goto(s.base);
+    await expect(button(otherTab, "个人菜单")).toBeVisible();
+    await logout();
+    await expect(otherTab.locator(".remember-choice")).toBeVisible();
+    await otherTab.close();
+    await expect(choice).toBeChecked();
+    await choice.uncheck();
+    await signIn();
+    expect((await state()).rememberMe).toBe(false);
+    await logout();
+    await expect(choice).not.toBeChecked();
+    expect(renewals).toHaveLength(2);
+  } finally {
+    await s.close();
+  }
+});
+
+test("手机登录选项支持五种语言、窄屏和不可用的本地存储", async ({ page }) => {
+  const s = await server(0),
+    login = credentials();
+  try {
+    await client(s.base)("setup", {
+      ...login,
+      encrypted: false,
+      locale: "zh-CN",
+    });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "locks", {
+        get() {
+          throw new DOMException("storage disabled", "SecurityError");
+        },
+      });
+      Object.defineProperty(window, "localStorage", {
+        get() {
+          throw new Error("storage disabled");
+        },
+      });
+    });
+    await page.goto(s.base);
+    const choice = page.locator(".remember-choice");
+    await expect(choice).toBeVisible();
+    for (const [width, height] of [
+      [320, 480],
+      [375, 650],
+      [430, 760],
+      [870, 760],
+      [871, 650],
+      [1280, 800],
+    ]) {
+      await page.setViewportSize({ width, height });
+      for (const language of ["zh-TW", "en-US", "ja-JP", "ko-KR", "zh-CN"]) {
+        await page.locator(".front select").selectOption(language);
+        await choice.click();
+        const box = await choice.boundingBox();
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBeLessThanOrEqual(width);
+      }
+    }
+    await page.setViewportSize({ width: 320, height: 360 });
+    await expect(choice.locator("input")).not.toBeChecked();
+    await field(page, "用户名").fill(login.username);
+    await field(page, "密码").fill(login.password);
+    await choice.click();
+    await button(page, "登录").click();
+    await expect(button(page, "打开导航")).toBeVisible();
+    expect(
+      (await (await page.request.get(s.base + "/api/status")).json()).user
+        .rememberMe,
+    ).toBe(true);
+  } finally {
+    await s.close();
+  }
+});
