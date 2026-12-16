@@ -155,13 +155,15 @@ test("多人共创的选择、顺序、撤销、筛选与移除只影响同一�
     await page.goto(s.base);
     const credit = tile.filter({ hasText: "窄屏测试" }).locator(".credit");
     await expect(credit).toContainText("+3");
-    expect(
-      await credit.evaluate(
-        (row) =>
-          row.scrollWidth <= row.clientWidth &&
-          row.querySelector("a").clientWidth >= 36,
-      ),
-    ).toBe(true);
+    // Glyph widths vary with the runner's CJK fallback font.
+    const name = credit.locator(".by-creator a").first();
+    await expect(name).toHaveText("梨霜儿");
+    await expect(name).toBeVisible();
+    for (const element of [credit, name]) {
+      await expect
+        .poll(() => element.evaluate((el) => el.scrollWidth - el.clientWidth))
+        .toBeLessThanOrEqual(0);
+    }
     const author = credit.locator(".by-creator");
     const publication = credit.locator(".publication");
     await expect(credit).toHaveClass(/split/);

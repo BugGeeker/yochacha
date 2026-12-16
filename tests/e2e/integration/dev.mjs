@@ -53,11 +53,12 @@ try {
     .getByText("Yochacha API", { exact: false })
     .first()
     .waitFor({ timeout: 10000 });
-  assert.equal(await page.locator(".opblock-tag").count(), 10);
   const spec = await (
     await page.request.get(base + "/docs/openapi.json")
   ).json();
   assert.equal(spec.info.title, "Yochacha API");
+  assert(spec.tags.some((tag) => tag.name === "厂牌"));
+  assert.equal(await page.locator(".opblock-tag").count(), spec.tags.length);
   assert.equal(
     spec.paths["/api/media/tickets"].post.operationId,
     "mediaTickets",
