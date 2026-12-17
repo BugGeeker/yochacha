@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { locale } from "../../locale";
+import { locale, translate as t } from "../../locale";
 import { Download } from "@yochacha/ui";
 import {
   exportBackup,
@@ -16,6 +16,7 @@ import RestorePreview from "./RestorePreview.vue";
 import { computed, ref, watch } from "vue";
 import {
   Button,
+  SelectField,
   TextField,
   Meter,
   RefreshCw,
@@ -70,6 +71,45 @@ const proof = () => ({
 });
 const date = (time: number) =>
   new Date(time * 1000).toLocaleString(locale.value);
+const emptyValue = "\u0000";
+const serverOptions = computed(() => [
+  { value: "false", label: t("浏览器上传") },
+  { value: "true", label: t("服务器备份目录") },
+]);
+const resumeOptions = computed(() => [
+  { value: emptyValue, label: t("自动识别或新建") },
+  ...listing.value.items
+    .filter((item) => item.phase === "upload")
+    .map((item) => ({
+      value: item.id,
+      label:
+        date(item.updated) +
+        " · " +
+        bytes(item.done) +
+        " / " +
+        bytes(item.total),
+    })),
+]);
+const sourceOptions = computed(() => [
+  {
+    value: emptyValue,
+    label: server.value ? t("请选择归档") : t("使用所选文件"),
+  },
+  ...available.value.map((archive) => ({
+    value: archive.id,
+    label: archive.id + " · " + bytes(archive.size),
+  })),
+]);
+function setServer(value: string) {
+  server.value = value === "true";
+}
+function setResume(value: string) {
+  resume.value = value === emptyValue ? "" : value;
+}
+function setSource(value: string) {
+  source.value = value === emptyValue ? "" : value;
+  resetFile();
+}
 watch([restore, server, protect, source, file, token, archiveKey], () => {
   plan.value = undefined;
   confirm.value = false;
@@ -217,29 +257,27 @@ function remove(id: string) {
         />
         <ExportOptions v-if="!restore" v-model="mode" />
         <template v-else>
-          <label class="field"
-            >{{ $t("备份来源")
-            }}<select v-model="server">
-              <option :value="false">{{ $t("浏览器上传") }}</option>
-              <option :value="true">{{ $t("服务器备份目录") }}</option>
-            </select></label
-          >
-          <label
+          <div class="field">
+            <span>{{ $t("备份来源") }}</span>
+            <SelectField
+              :label="$t('备份来源')"
+              :options="serverOptions"
+              :model-value="String(server)"
+              @update:model-value="setServer"
+            />
+          </div>
+          <div
             v-if="!server && listing.items.some((t) => t.phase === 'upload')"
             class="field"
-            >{{ $t("续传任务")
-            }}<select v-model="resume">
-              <option value="">{{ $t("自动识别或新建") }}</option>
-              <option
-                v-for="t in listing.items.filter((t) => t.phase === 'upload')"
-                :value="t.id"
-                :key="t.id"
-              >
-                {{ date(t.updated) }} · {{ bytes(t.done) }} /
-                {{ bytes(t.total) }}
-              </option>
-            </select></label
           >
+            <span>{{ $t("续传任务") }}</span>
+            <SelectField
+              :label="$t('续传任务')"
+              :options="resumeOptions"
+              :model-value="resume || emptyValue"
+              @update:model-value="setResume"
+            />
+          </div>
           <label v-if="!server" class="field"
             >{{ $t("选择或重新选择同一文件续传")
             }}<input
@@ -249,17 +287,17 @@ function remove(id: string) {
               accept=".ycb"
               @change="choose"
           /></label>
-          <label v-if="available.length || server" class="field"
-            >{{ server ? $t("服务器归档") : $t("已上传的备份")
-            }}<select v-model="source" @change="resetFile">
-              <option value="">
-                {{ server ? $t("请选择归档") : $t("使用所选文件") }}
-              </option>
-              <option v-for="a in available" :key="a.id" :value="a.id">
-                {{ a.id }} · {{ bytes(a.size) }}
-              </option>
-            </select></label
-          >
+          <div v-if="available.length || server" class="field">
+            <span>{{
+              server ? $t("服务器归档") : $t("已上传的备份")
+            }}</span>
+            <SelectField
+              :label="server ? $t('服务器归档') : $t('已上传的备份')"
+              :options="sourceOptions"
+              :model-value="source || emptyValue"
+              @update:model-value="setSource"
+            />
+          </div>
         </template>
         <label class="choice"
           ><input type="checkbox" v-model="protect" />{{

@@ -529,8 +529,15 @@ test("手机登录选项支持五种语言、窄屏和不可用的本地存储",
       [1280, 800],
     ]) {
       await page.setViewportSize({ width, height });
-      for (const language of ["zh-TW", "en-US", "ja-JP", "ko-KR", "zh-CN"]) {
-        await page.locator(".front select").selectOption(language);
+      for (const language of [
+        "繁體中文",
+        "English",
+        "日本語",
+        "한국어",
+        "简体中文",
+      ]) {
+        await page.locator(".front [role=combobox]").click();
+        await page.getByRole("option", { name: language, exact: true }).click();
         await choice.click();
         const box = await choice.boundingBox();
         expect(box.height).toBeGreaterThanOrEqual(44);

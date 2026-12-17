@@ -65,32 +65,38 @@ test("按账号选择肤色，阅读与预览共用预设，视频调色失败�
       data: await loginBody(s.base, login),
     });
     await page.goto(path);
-    const choice = page.locator(".skin-tone select:visible");
+    const choice = page.locator(".skin-tone [role=combobox]:visible");
     const menu = page.locator("button.identity:visible");
     const photo = page.locator(".read-image");
+    const labels = {
+      off: "不启用",
+      natural: "自然红润",
+      peach: "蜜桃粉润",
+      sakura: "樱花粉嫩",
+    };
     await menu.click();
-    await expect(choice).toHaveValue("off");
+    await expect(choice).toContainText(labels.off);
     await expect(
       page.locator("canvas.tone-image, canvas.tone-video"),
     ).toHaveCount(0);
-    await expect(choice.locator("option")).toHaveText([
-      "不启用",
-      "自然红润",
-      "蜜桃粉润",
-      "樱花粉嫩",
-    ]);
+    await choice.click();
+    await expect(page.getByRole("option")).toHaveText(Object.values(labels));
+    await page.keyboard.press("Escape");
     const select = async (value) => {
-      await choice.selectOption(value);
+      await choice.click();
+      await page
+        .getByRole("option", { name: labels[value], exact: true })
+        .click();
       await expect.poll(async () => (await a("status")).skinTone).toBe(value);
     };
     await select("peach");
     await page.reload();
     await menu.click();
-    await expect(choice).toHaveValue("peach");
+    await expect(choice).toContainText(labels.peach);
     await select("off");
     await page.reload();
     await menu.click();
-    await expect(choice).toHaveValue("off");
+    await expect(choice).toContainText(labels.off);
     await photo.scrollIntoViewIfNeeded();
     await expect(photo.locator("img")).toBeVisible();
     await expect(page.locator("canvas.tone-image")).toHaveCount(0);

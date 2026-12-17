@@ -33,13 +33,14 @@ test("初始化语言、站点回退、跨设备账号偏好和管理权限", as
     await expect(
       first.locator(".credentials input[type=password]"),
     ).toHaveCount(1);
-    for (const [value, title] of [
-      ["ko-KR", "개인 갤러리 만들기"],
-      ["zh-TW", "建立私人藝廊"],
-      ["zh-CN", "创建私人画廊"],
-      ["ja-JP", "プライベートギャラリーを作成"],
+    for (const [language, title] of [
+      ["한국어", "개인 갤러리 만들기"],
+      ["繁體中文", "建立私人藝廊"],
+      ["简体中文", "创建私人画廊"],
+      ["日本語", "プライベートギャラリーを作成"],
     ]) {
-      await first.locator(".front select").selectOption(value);
+      await first.locator(".front").getByRole("combobox").click();
+      await first.getByRole("option", { name: language, exact: true }).click();
       await expect(first.locator("h1")).toHaveText(title);
       expect(
         await first.evaluate(() => document.body.scrollWidth <= innerWidth),
@@ -72,8 +73,12 @@ test("初始化语言、站点回退、跨设备账号偏好和管理权限", as
     await expect(second.locator("html")).toHaveAttribute("lang", "ko-KR");
     await second.locator(".identity").click();
     await second
-      .locator(".profile .preference:not(.skin-tone) select")
-      .selectOption("zh-CN");
+      .locator(".profile .preference:not(.skin-tone)")
+      .getByRole("combobox")
+      .click();
+    await second
+      .getByRole("option", { name: "简体中文", exact: true })
+      .click();
     await expect.poll(async () => (await a("status")).locale).toBe("zh-CN");
     await second.reload();
     await expect(
@@ -272,8 +277,8 @@ test("移动端个人菜单控件等高，五种语言的设置导航保持单�
     const profile = page.locator(".profile");
     await expect(profile).toBeVisible();
     await expect(profile.locator(".quality-field")).toHaveCount(0);
-    await expect(profile.locator("select")).toHaveCount(2);
-    for (const control of await profile.locator("select").all()) {
+    await expect(profile.getByRole("combobox")).toHaveCount(2);
+    for (const control of await profile.getByRole("combobox").all()) {
       expect((await control.boundingBox()).height).toBeGreaterThanOrEqual(44);
     }
     for (const locale of ["zh-TW", "en-US", "ja-JP", "ko-KR", "zh-CN"]) {

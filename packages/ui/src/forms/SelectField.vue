@@ -14,7 +14,7 @@ import {
 import { ChevronDown, Check } from "@lucide/vue";
 const props = defineProps<{
   label: string;
-  options: readonly { value: T; label: string }[];
+  options: readonly { value: T; label: string; disabled?: boolean }[];
   disabled?: boolean;
 }>();
 const model = defineModel<T>({ required: true });
@@ -45,6 +45,7 @@ function update(value: unknown) {
             v-for="option in options"
             :key="option.value"
             :value="option.value"
+            :disabled="option.disabled"
             class="yo-select-item"
           >
             <SelectItemText>{{
@@ -92,6 +93,14 @@ function update(value: unknown) {
   color: var(--muted);
   transition: transform 0.18s var(--motion-out);
 }
+.yo-select-trigger > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.field .yo-select-trigger {
+  width: 100%;
+  min-height: var(--form-control-height);
+}
 .yo-select-trigger[data-state="open"] svg {
   transform: rotate(180deg);
 }
@@ -119,6 +128,14 @@ function update(value: unknown) {
 }
 .yo-select-item[data-state="checked"] {
   color: #bebfff;
+}
+.yo-select-item[data-disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.yo-select-item > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .yo-select-item svg {
   display: block;

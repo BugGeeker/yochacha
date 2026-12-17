@@ -2,14 +2,15 @@
 import { computed, ref, watch } from "vue";
 import {
   BookOpen,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   LayoutGrid,
   RectangleVertical,
   Rows3,
+  SelectField,
   SlidersHorizontal,
 } from "@yochacha/ui";
+import { translate } from "../../locale";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { zoomSteps, type PdfMode } from "./pdfLayout";
 import PdfPage from "./PdfPage.vue";
@@ -39,6 +40,17 @@ const layouts = {
   double: { icon: BookOpen, title: "双页" },
   scroll: { icon: Rows3, title: "连续" },
 } as const;
+const modeOptions = computed(() => [
+  { value: "single" as PdfMode, label: translate("单页") },
+  { value: "double" as PdfMode, label: translate("双页") },
+  { value: "scroll" as PdfMode, label: translate("连续滚动") },
+]);
+const zoomOptions = computed(() =>
+  zoomSteps.map((n) => ({ value: String(n), label: n * 100 + "%" })),
+);
+function setZoom(value: string) {
+  zoom.value = Number(value);
+}
 const total = computed(() => props.doc.numPages);
 const reverse = computed(() => mode.value !== "scroll" && rtl.value);
 const thumbs = computed(() =>
@@ -134,32 +146,23 @@ function commitPage(e: Event) {
           </button>
         </div>
         <span class="divider wide" />
-        <label class="picker wide">
+        <div class="picker wide" @pointerdown="panel = null">
           <component :is="layouts[mode].icon" />
-          {{ $t(layouts[mode].title) }}<ChevronDown />
-          <select
+          <SelectField
+            :label="$t('阅读模式')"
+            :options="modeOptions"
             v-model="mode"
-            :aria-label="$t('阅读模式')"
-            @pointerdown="panel = null"
-          >
-            <option v-for="(layout, id) in layouts" :key="id" :value="id">
-              {{ $t(id === "scroll" ? "连续滚动" : layout.title) }}
-            </option>
-          </select>
-        </label>
+          />
+        </div>
       </template>
-      <label class="picker" :class="{ wide: total > 1 }">
-        {{ zoom * 100 }}%<ChevronDown />
-        <select
-          v-model.number="zoom"
-          :aria-label="$t('缩放')"
-          @pointerdown="panel = null"
-        >
-          <option v-for="n in zoomSteps" :key="n" :value="n">
-            {{ n * 100 }}%
-          </option>
-        </select>
-      </label>
+      <div class="picker" :class="{ wide: total > 1 }" @pointerdown="panel = null">
+        <SelectField
+          :label="$t('缩放')"
+          :options="zoomOptions"
+          :model-value="String(zoom)"
+          @update:model-value="setZoom"
+        />
+      </div>
       <template v-if="total > 1">
         <span class="divider" />
         <button
@@ -203,14 +206,15 @@ function commitPage(e: Event) {
             <component :is="layout.icon" />{{ $t(layout.title) }}
           </button>
         </div>
-        <label class="setting picker">
-          <span>{{ $t("缩放") }}</span>{{ zoom * 100 }}%<ChevronDown />
-          <select v-model.number="zoom" :aria-label="$t('缩放')">
-            <option v-for="n in zoomSteps" :key="n" :value="n">
-              {{ n * 100 }}%
-            </option>
-          </select>
-        </label>
+        <div class="setting picker">
+          <span>{{ $t("缩放") }}</span>
+          <SelectField
+            :label="$t('缩放')"
+            :options="zoomOptions"
+            :model-value="String(zoom)"
+            @update:model-value="setZoom"
+          />
+        </div>
         <button
           v-if="mode !== 'scroll'"
           class="setting"

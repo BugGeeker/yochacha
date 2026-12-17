@@ -12,7 +12,8 @@ import { computed, ref, onMounted, watch } from "vue";
 import { useAction } from "../../shared/useAction";
 import { type Card, type Creator, type Summary } from "@yochacha/api-client";
 import { collectionLabel, message } from "../../shared/format";
-import { Button, Modal, TextField, TagField } from "@yochacha/ui";
+import { translate as t } from "../../locale";
+import { Button, Modal, SelectField, TextField, TagField } from "@yochacha/ui";
 import { checkedTags } from "./checkedTags";
 const props = defineProps<{
   card?: Card;
@@ -41,6 +42,21 @@ const albums = ref<Summary[]>([]);
 const destination = computed(() =>
   albums.value.find((a) => a.id === target.value),
 );
+const emptyValue = "\u0000";
+const targetOptions = computed(() => [
+  { value: emptyValue, label: t("保持现有归属") },
+  ...albums.value.map((a) => ({
+    value: a.id,
+    label:
+      collectionLabel(a) +
+      (a.recipients
+        ? t(" · 将同步给 {count} 人", { count: a.recipients })
+        : ""),
+  })),
+]);
+function setTarget(value: string) {
+  target.value = value === emptyValue ? "" : value;
+}
 const confirmed = ref(false);
 const needsConfirmation = computed(
   () => !!destination.value?.recipients && !confirmed.value,
@@ -142,20 +158,16 @@ function save() {
           :issue="issue"
         />
         <TagField v-model="tags" v-model:pending="pending" />
-        <label v-if="albums.length" class="field"
-          >{{ $t("同时加入作品集")
-          }}<select v-model="target" :disabled="busy">
-            <option value="">{{ $t("保持现有归属") }}</option>
-            <option v-for="a in albums" :key="a.id" :value="a.id">
-              {{ collectionLabel(a)
-              }}{{
-                a.recipients
-                  ? $t(" · 将同步给 {count} 人", { count: a.recipients })
-                  : ""
-              }}
-            </option>
-          </select></label
-        >
+        <div v-if="albums.length" class="field">
+          <span>{{ $t("同时加入作品集") }}</span>
+          <SelectField
+            :label="$t('同时加入作品集')"
+            :options="targetOptions"
+            :model-value="target || emptyValue"
+            :disabled="busy"
+            @update:model-value="setTarget"
+          />
+        </div>
         <template v-if="destination?.recipients">
           <small>{{
             $t("已共享给 {count} 人。接收者也可下载自动保留的原文件。", {

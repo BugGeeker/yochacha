@@ -155,7 +155,7 @@
   flex-wrap: wrap;
   gap: 12px;
 }
-.front .compact-select {
+.front .yo-select-trigger {
   width: 108px;
 }
 .credentials {

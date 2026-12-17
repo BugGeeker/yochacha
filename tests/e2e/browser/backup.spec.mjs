@@ -39,7 +39,8 @@ test("从设置下载加密归档并通过浏览器恢复至空库", async ({ pa
     await field("密码").fill(login.password);
     await button("登录").click();
     await button("设置").click();
-    await field("作品集内视频位置").selectOption("last");
+    await field("作品集内视频位置").click();
+    await page.getByRole("option", { name: "视频在后", exact: true }).click();
     await button("保存设置").click();
     await expect
       .poll(async () => (await a("status")).videoPosition)

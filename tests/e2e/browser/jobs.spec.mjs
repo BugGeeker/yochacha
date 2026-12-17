@@ -128,8 +128,9 @@ test("手机设置并发上限，任务概览只计算可执行项目", async ({
     await page.setViewportSize({ width: 320, height: 680 });
     await page.goto(s.base + "/settings");
     const mode = page.getByLabel("转码性能", { exact: true });
-    await expect(mode).toHaveValue("auto");
-    await mode.selectOption("custom");
+    await expect(mode).toContainText("自动");
+    await mode.click();
+    await page.getByRole("option", { name: "自定义", exact: true }).click();
     const cap = page.getByLabel("并发上限", { exact: true });
     await cap.fill("3");
     await page.getByRole("button", { name: "保存设置" }).click();
