@@ -1545,6 +1545,7 @@ export interface components {
             hours: number;
             locale?: string | null;
             performance?: components["schemas"]["Performance"] | null;
+            privacyAction?: components["schemas"]["PrivacyAction"] | null;
             videoPosition?: string | null;
             /** Format: int64 */
             workers?: number | null;
@@ -2013,6 +2014,8 @@ export interface components {
             server: boolean;
             source: string;
         };
+        /** @enum {string} */
+        PrivacyAction: "hide" | "blur";
         Processing: {
             image?: components["schemas"]["ImageSettings"] | null;
             video?: components["schemas"]["VideoSettings"] | null;
@@ -2128,6 +2131,7 @@ export interface components {
             missingTools?: string[] | null;
             parallelism?: number | null;
             performance?: components["schemas"]["Performance"] | null;
+            privacyAction?: components["schemas"]["PrivacyAction"];
             processing?: components["schemas"]["Processing"] | null;
             resetFailed?: boolean | null;
             restore?: components["schemas"]["Task"] | null;

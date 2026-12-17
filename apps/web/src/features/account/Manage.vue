@@ -5,9 +5,13 @@ import ReleaseFooter from "./ReleaseFooter.vue";
 import CdnPanel from "./CdnPanel.vue";
 import BackupPanel from "../backup/BackupPanel.vue";
 import { computed, ref } from "vue";
-import { Button, ArrowLeft, SelectField } from "@yochacha/ui";
+import { Button, ArrowLeft, CheckBoxField, SelectField } from "@yochacha/ui";
 import { useAction } from "../../shared/useAction";
-import { type Performance, type Status } from "@yochacha/api-client";
+import {
+  type Performance,
+  type PrivacyAction,
+  type Status,
+} from "@yochacha/api-client";
 import { languages, translate, type Locale } from "../../locale";
 import { useRouter } from "vue-router";
 const router = useRouter();
@@ -54,6 +58,13 @@ const videoPositionOptions = computed<
   { value: "first", label: translate("视频在前") },
   { value: "last", label: translate("视频在后") },
 ]);
+const privacyAction = ref<PrivacyAction>(props.status.privacyAction ?? "hide");
+const privacyOptions = computed<{ value: PrivacyAction; label: string }[]>(
+  () => [
+    { value: "hide", label: translate("快速隐藏") },
+    { value: "blur", label: translate("模糊图片") },
+  ],
+);
 const performanceOptions = computed(() =>
   (Object.entries(modes) as [Performance, string][]).map(([value, label]) => ({
     value,
@@ -85,6 +96,7 @@ function save() {
       body: {
         locale: siteLocale.value,
         videoPosition: videoPosition.value,
+        privacyAction: privacyAction.value,
         backupRetentionDays: backupRetentionDays.value,
         hours: hours.value,
         performance: performance.value,
@@ -145,6 +157,18 @@ function save() {
               :model-value="siteLocale"
               @update:model-value="setLocale"
             />
+          </div>
+          <div class="setting">
+            <span>{{ $t("顶部按钮行为") }}</span>
+            <SelectField
+              :label="$t('顶部按钮行为')"
+              :options="privacyOptions"
+              v-model="privacyAction"
+              @update:model-value="note = ''"
+            />
+            <small>{{
+              $t("适用于所有成员。Shift + Esc 始终快速隐藏画廊。")
+            }}</small>
           </div>
           <div class="setting">
             <span>{{ $t("作品集内视频位置") }}</span>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PrivacyButton from "../shared/PrivacyButton.vue";
 import CategoryField from "../shared/CategoryField.vue";
 provideCategories();
 import { provideCategories } from "../shared/categories";
@@ -29,7 +30,6 @@ import {
   ArrowLeft,
   ArrowUp,
   ArrowDown,
-  EyeOff,
   LockKeyhole,
   Images,
   Upload,
@@ -279,15 +279,16 @@ function uploaded() {
   void load();
 }
 function over(e: DragEvent) {
-  if (isInternalDrag() || !e.dataTransfer?.types.includes("Files")) return;
+  if (!e.dataTransfer?.types.includes("Files")) return;
   e.preventDefault();
+  if (isInternalDrag(e.dataTransfer)) return;
   if (detail.value && !locked.value && !blocked.value) external.value = true;
 }
 function files(e: DragEvent) {
   external.value = false;
   const dt = e.dataTransfer;
   if (
-    isInternalDrag() ||
+    isInternalDrag(dt) ||
     !dt?.files.length ||
     blocked.value ||
     locked.value ||
@@ -318,14 +319,7 @@ watch(panel, async (next) => {
         <span class="trail truncate" v-if="detail">{{ draft.title }}</span>
       </div>
       <div class="inline buttons">
-        <button
-          class="icon"
-          :aria-label="$t('快速隐藏')"
-          :title="$t('快速隐藏 (Shift + Esc)')"
-          @click="emit('mask')"
-        >
-          <EyeOff />
-        </button>
+        <PrivacyButton @mask="emit('mask')" />
         <button
           class="icon lock"
           :aria-label="$t('锁定所有设备')"

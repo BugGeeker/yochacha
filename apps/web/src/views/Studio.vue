@@ -267,7 +267,7 @@ function drop(e: DragEvent) {
   drag.value = false;
   const dt = e.dataTransfer;
   if (
-    isInternalDrag() ||
+    isInternalDrag(dt) ||
     !dt?.files.length ||
     downloading.value ||
     panel.value ||
@@ -285,7 +285,7 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
     class="studio"
     @dragover.prevent="
       drag =
-        !isInternalDrag() &&
+        !isInternalDrag($event.dataTransfer) &&
         !downloading &&
         !panel &&
         !!$event.dataTransfer?.types.includes('Files')

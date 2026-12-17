@@ -1,31 +1,60 @@
-import { ref, watch } from "vue";
+import {
+  computed,
+  provide,
+  ref,
+  watch,
+  type InjectionKey,
+  type Ref,
+} from "vue";
+import type { Status } from "@yochacha/api-client";
 
-const key = "yochacha.imagesHidden";
-function preference() {
-  try {
-    return localStorage.getItem(key) === "1";
-  } catch {
-    return false;
-  }
-}
-export const imagesHidden = ref(preference());
-function apply(hidden: boolean) {
-  if (typeof document === "undefined") return;
-  document.documentElement.classList.toggle("images-hidden", hidden);
-}
-watch(
-  imagesHidden,
-  (hidden) => {
-    apply(hidden);
+export const imageVisibility: InjectionKey<{
+  enabled: Readonly<Ref<boolean>>;
+  blurred: Ref<boolean>;
+  toggle: () => void;
+}> = Symbol("imageVisibility");
+
+export function provideImageVisibility(status: Ref<Status | undefined>) {
+  const key = computed(() => {
+    const current = status.value;
+    return current?.user?.step === "ready" && current.privacyAction === "blur"
+      ? "yochacha.imagesHidden." + current.user.id
+      : "";
+  });
+  const blurred = ref(false);
+  watch(
+    key,
+    (name) => {
+      try {
+        blurred.value = !!name && localStorage.getItem(name) === "1";
+      } catch {
+        blurred.value = false;
+      }
+    },
+    { immediate: true },
+  );
+  watch(
+    blurred,
+    (active, _, cleanup) => {
+      if (!active) return;
+      const root = document.documentElement.classList;
+      root.add("images-hidden");
+      cleanup(() => root.remove("images-hidden"));
+    },
+    { flush: "sync" },
+  );
+  function toggle() {
+    if (!key.value) return;
+    blurred.value = !blurred.value;
     try {
-      localStorage.setItem(key, hidden ? "1" : "0");
+      localStorage.setItem(key.value, blurred.value ? "1" : "0");
     } catch {
-      /* Keep the choice for this session. */
+      // 本地存储不可用时，当前页面仍可切换。
     }
-  },
-  { flush: "sync" },
-);
-apply(imagesHidden.value);
-export function toggleImagesHidden() {
-  imagesHidden.value = !imagesHidden.value;
+  }
+  provide(imageVisibility, {
+    enabled: computed(() => !!key.value),
+    blurred,
+    toggle,
+  });
 }

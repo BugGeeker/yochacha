@@ -2,7 +2,7 @@ use crate::state::Tx;
 #[cfg(test)]
 use sqlx::{Row, SqlitePool};
 
-pub(crate) const SCHEMA: i64 = 20;
+pub(crate) const SCHEMA: i64 = 21;
 pub(crate) async fn migrate(
     tx: &mut Tx<'_>,
 ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -37,6 +37,7 @@ pub(crate) async fn migrate_to(
         include_str!("../../migrations/018_fnos_imports.sql"),
         include_str!("../../migrations/019_sessions.sql"),
         include_str!("../../migrations/020_pdf_library.sql"),
+        include_str!("../../migrations/021_privacy_action.sql"),
     ];
     if !(0..=SCHEMA).contains(&target) || !(0..=target).contains(&version) {
         return Err("数据库版本较新".into());
@@ -118,6 +119,7 @@ async fn upgrade_v2_preserves_source_order_and_rolls_back() {
     assert_eq!(row.get::<i64, _>("backup_retention_days"), 7);
     assert_eq!(row.get::<&str, _>("order_mode"), "global");
     assert_eq!(row.get::<&str, _>("video_position"), "first");
+    assert_eq!(row.get::<&str, _>("privacy_action"), "hide");
 }
 
 #[tokio::test]

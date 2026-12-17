@@ -3,7 +3,11 @@ export function readDrop(dt: DataTransfer) {
   const entries = Array.from(dt.items, (i) => i.webkitGetAsEntry?.()).filter(
     (x): x is FileSystemEntry => !!x,
   );
-  return { entries, files: Array.from(dt.files) };
+  // WebKit 对内存文件也可能返回无法读取的文件系统条目。只有目录需要递归遍历。
+  const files = Array.from(dt.files);
+  if (files.length >= entries.length && entries.every((entry) => entry.isFile))
+    return { entries: [], files };
+  return { entries, files };
 }
 export type Source = { file: File; folder: string };
 export type Entry = (

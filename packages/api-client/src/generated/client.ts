@@ -84,6 +84,7 @@ export type Photo = components["schemas"]["Photo"];
 export type PhotoEdit = components["schemas"]["PhotoEdit"];
 export type Preview = components["schemas"]["Preview"];
 export type PreviewRequest = components["schemas"]["PreviewRequest"];
+export type PrivacyAction = components["schemas"]["PrivacyAction"];
 export type Processing = components["schemas"]["Processing"];
 export type Profile = components["schemas"]["Profile"];
 export type ProfileEdit = components["schemas"]["ProfileEdit"];

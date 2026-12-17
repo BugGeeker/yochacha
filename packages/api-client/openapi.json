@@ -871,6 +871,16 @@
               }
             ]
           },
+          "privacyAction": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrivacyAction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "videoPosition": {
             "type": [
               "string",
@@ -2689,6 +2699,13 @@
         ],
         "type": "object"
       },
+      "PrivacyAction": {
+        "enum": [
+          "hide",
+          "blur"
+        ],
+        "type": "string"
+      },
       "Processing": {
         "additionalProperties": false,
         "properties": {
@@ -3199,6 +3216,9 @@
                 "type": "null"
               }
             ]
+          },
+          "privacyAction": {
+            "$ref": "#/components/schemas/PrivacyAction"
           },
           "processing": {
             "oneOf": [

@@ -277,7 +277,7 @@ export function useImport(creator = "", collection = "", studio = "") {
     input.value = "";
   }
   function drop(dt: DataTransfer) {
-    if (isInternalDrag() || busy.value || request.value) return;
+    if (isInternalDrag(dt) || busy.value || request.value) return;
     const { entries, files } = readDrop(dt);
     accept(entries, files);
   }

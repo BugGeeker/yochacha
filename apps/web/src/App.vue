@@ -4,6 +4,7 @@ import { distributionNotice } from "./features/media/distribution";
 import { progress } from "./features/backup/progress";
 import { Meter, Button, EyeOff, LockKeyhole, Mark } from "@yochacha/ui";
 import { RouterView } from "vue-router";
+import { provideImageVisibility } from "./shared/imageVisibility";
 import { useSession } from "./app/session/useSession";
 import "./style.css";
 const LogoutDialog = defineAsyncComponent(
@@ -30,6 +31,7 @@ const {
   requestLeave,
   leave,
 } = useSession();
+provideImageVisibility(status);
 </script>
 <template>
   <main v-if="restoring" class="center stack">

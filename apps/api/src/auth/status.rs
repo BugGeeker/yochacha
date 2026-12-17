@@ -49,6 +49,14 @@ enum VideoPosition {
 #[derive(utoipa::ToSchema, serde::Serialize, serde::Deserialize, sqlx::Type)]
 #[serde(rename_all = "lowercase")]
 #[sqlx(type_name = "TEXT", rename_all = "lowercase")]
+pub(super) enum PrivacyAction {
+    Hide,
+    Blur,
+}
+
+#[derive(utoipa::ToSchema, serde::Serialize, serde::Deserialize, sqlx::Type)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(type_name = "TEXT", rename_all = "lowercase")]
 enum SkinTone {
     Off,
     Natural,
@@ -137,6 +145,9 @@ pub(crate) struct Status {
     video_position: Option<VideoPosition>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
+    privacy_action: Option<PrivacyAction>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     backup_retention_days: Option<i64>,
 }
 
@@ -205,6 +216,7 @@ pub(super) async fn status(
         has_profile_images: admin.then(|| row.get("has_images")),
         hours: member.then(|| row.get("hours")),
         video_position: member.then(|| row.get("video_position")),
+        privacy_action: member.then(|| row.get("privacy_action")),
         backup_retention_days: admin.then(|| row.get("backup_retention_days")),
         ..Default::default()
     }))
