@@ -141,6 +141,7 @@ try {
     const db = new DatabaseSync(library);
     try {
       db.exec(`DROP TABLE organize_receipts; DROP INDEX organize_appends; DROP INDEX organize_fnos;
+        ALTER TABLE settings DROP COLUMN clean_import_titles;
         ALTER TABLE settings DROP COLUMN privacy_action;
         DROP TRIGGER revoke_login_sessions;
         DROP TABLE login_sessions;
@@ -207,7 +208,7 @@ try {
   await wait(() => state()?.cursor);
   assert(!existsSync(stale) && existsSync(foreign));
   await s.stop();
-  assert.equal(query(library, "PRAGMA user_version")[0].user_version, 22);
+  assert.equal(query(library, "PRAGMA user_version")[0].user_version, 23);
   if (v13) {
     const result = spawnSync(v13, [], {
       encoding: "utf8",
@@ -266,7 +267,7 @@ try {
     server: true,
     source: v13 ? previous : snapshot,
   });
-  assert.equal(plan.manifest.schema, v13 ? 13 : 22);
+  assert.equal(plan.manifest.schema, v13 ? 13 : 23);
   await a("admin/restores/" + plan.id + "/start", {
     ...proof,
     confirm: true,

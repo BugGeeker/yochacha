@@ -44,7 +44,7 @@ export function useImport(creator = "", collection = "", studio = "") {
       const owner = row.parent ?? row;
       if (seen.has(owner.name)) continue;
       seen.add(owner.name);
-      toggleRecognition(owner, creator, batchStudio.value, enabled);
+      toggleRecognition(owner, batchStudio.value, enabled);
     }
   });
   const { run, error, busy } = useAction();
@@ -117,8 +117,14 @@ export function useImport(creator = "", collection = "", studio = "") {
   const works = ref<Work[]>([]);
   const confirmed = ref(false);
   const entries = shallowRef<Entry[]>([]);
+  let cleanTitles = true;
   const plan = ref(groupFiles([], creator, collection));
   function setEntries(files: Entry[], toggle?: string) {
+    // A gallery drop can arrive before the system preferences.
+    if (!ready.value) {
+      entries.value = files;
+      return;
+    }
     const next = groupFiles(
       files.filter((e) => e.kind !== "pdf"),
       creator,
@@ -128,6 +134,7 @@ export function useImport(creator = "", collection = "", studio = "") {
       batchStudio.value,
       recognize.value,
       toggle,
+      cleanTitles,
     );
     // A split or rejoin can retire a row selected in the PDF editor.
     // Keep that explicit choice linked to the surviving source.
@@ -543,17 +550,11 @@ export function useImport(creator = "", collection = "", studio = "") {
       studios.value = labels.items;
       fnos.value = !!status.fnosImport;
       albums.value = collections.items;
-      if (entries.value.length)
-        works.value = arrange(
-          entries.value,
-          folders.value,
-          albums.value,
-          collection,
-          works.value,
-        );
+      cleanTitles = status.cleanImportTitles ?? true;
       image.value = status.processing?.image ?? image.value;
       video.value = status.processing?.video ?? video.value;
       ready.value = true;
+      if (entries.value.length) setEntries(entries.value);
     } catch {
       error.value = "无法读取导入设置，请重试";
     }

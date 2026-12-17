@@ -152,7 +152,7 @@ it("识别普通目录下的图包和视频，保留预选厂牌与手工修改"
     file("梨霜儿/第 13 期"),
   ];
   const initial = groupFiles(sources, "", "", [], undefined, "预选");
-  for (const row of initial.folders) toggleRecognition(row, "", "预选", true);
+  for (const row of initial.folders) toggleRecognition(row, "预选", true);
   const recognized = groupFiles(sources, "", "", [], undefined, "预选", true);
   expect(initial.folders).toEqual(recognized.folders);
   const image = initial.bySource.get(sources[0]!.folder)!;
@@ -170,7 +170,7 @@ it("识别普通目录下的图包和视频，保留预选厂牌与手工修改"
   });
   image.group.title = "手动改名";
   image.group.studio = "其他";
-  toggleRecognition(image, "", "预选", false);
+  toggleRecognition(image, "预选", false);
   expect(image.group).toMatchObject({
     title: "手动改名",
     studio: "其他",
@@ -268,7 +268,7 @@ it("只拆出所选路径，重算保留手动编辑，并回时使用最新父�
   });
   expect(split.bySource.get(parent)!.images).toBe(2);
   split.bySource.get(child)!.group.title = "单独标题";
-  for (const row of split.folders) toggleRecognition(row, "", "", true);
+  for (const row of split.folders) toggleRecognition(row, "", true);
   const next = groupFiles(
     [...entries, file(child)],
     "",
@@ -413,4 +413,137 @@ it("同名和超长子目录拆出后不会与父级或彼此重新合并", () =
   ).toBeLessThanOrEqual(500);
   for (const row of plan.folders) row.group.title = "同名";
   expect(new Set(plan.folders.map((row) => groupKey(row.group))).size).toBe(3);
+});
+
+it("资源目录下分别按姓名和期号建集，外层散图不建集，任意子目录仍跟随", () => {
+  for (const batch of ["图包资源202611", "冬季整理", "202611 资源"]) {
+    const first = batch + "/王小米第13期 70P1V 2G";
+    const second = batch + "/陈圆圆第1期";
+    const entries = [
+      file(batch),
+      file(first),
+      file(first + "/花絮", "video"),
+      file(second + "/特报-集合"),
+    ];
+    for (const files of [entries, entries.slice().reverse()]) {
+      const { bySource, folders } = groupFiles(files);
+      expect(folders.filter((f) => f.group.mode === "new")).toHaveLength(2);
+      expect(bySource.get(batch)?.group.mode).toBe("");
+      expect(bySource.get(first)).toMatchObject({
+        images: 1,
+        videos: 1,
+        group: { creator: "王小米", title: "王小米第13期", issue: "" },
+      });
+      expect(bySource.get(first + "/花絮")).toBe(bySource.get(first));
+      const row = bySource.get(second + "/特报-集合")!;
+      expect(row.name).toBe(second);
+      expect(row.group).toMatchObject({
+        creator: "陈圆圆",
+        title: "陈圆圆第1期",
+      });
+      toggleRecognition(row, "", true);
+      expect(row.group).toMatchObject({
+        creator: "陈圆圆",
+        issue: "1",
+        studio: "",
+      });
+    }
+  }
+});
+
+it("精简作品集名仅去掉末尾数量和配套容量，保留原目录、编号及分辨率", () => {
+  for (const suffix of [
+    " 70P1V 2G",
+    " 70 P",
+    " 2 v",
+    "【70P+1V】[2.5GB]",
+    "-70p_1v",
+    "（70 P，1 V，2 GB）",
+    "70P1V",
+  ]) {
+    const folder = "[甲]海岸第13期" + suffix;
+    const row = groupFiles([file(folder)]).folders[0]!;
+    expect(row.name).toBe(folder);
+    expect(row.group.title).toBe("海岸第13期");
+  }
+  for (const title of [
+    "NO.014",
+    "海岸 1080P",
+    "海岸 4K",
+    "5G",
+    "70P1V 2G",
+    "海岸 70P 春日",
+    "海岸 202611",
+  ]) {
+    expect(groupFiles([file(title)]).folders[0]!.group.title).toBe(title);
+  }
+});
+
+it("精简后同名的不同目录保持独立，重算保留编辑和原始路径", () => {
+  const a = "甲/海岸 70P1V 2G",
+    b = "甲/海岸 35P",
+    c = "甲/海岸";
+  const files = [file(a), file(b), file(c), file(a + "/花絮 1V", "video")];
+  const plan = groupFiles(files);
+  expect(plan.folders.map((row) => row.group.title)).toEqual([
+    "海岸",
+    "海岸",
+    "海岸",
+  ]);
+  expect(new Set(plan.folders.map((row) => groupKey(row.group))).size).toBe(3);
+  const edited = plan.bySource.get(a)!;
+  edited.group.title = "自定 10P";
+  toggleRecognition(edited, "", true);
+  const split = groupFiles(
+    files,
+    "",
+    "",
+    plan.folders,
+    undefined,
+    "",
+    true,
+    a + "/花絮 1V",
+  );
+  expect(split.bySource.get(a)?.group.title).toBe("自定 10P");
+  expect(split.bySource.get(a + "/花絮 1V")?.group.title).toBe(
+    "自定 10P · 花絮",
+  );
+  const original = groupFiles(
+    files,
+    "",
+    "",
+    [],
+    undefined,
+    "",
+    false,
+    a + "/花絮 1V",
+    false,
+  );
+  expect(original.bySource.get(a)?.group.title).toBe("海岸 70P1V 2G");
+  expect(original.bySource.get(a + "/花絮 1V")?.group.title).toBe(
+    "海岸 70P1V 2G · 花絮 1V",
+  );
+});
+
+it("外层没有散图仍保留两集，指定创作者或已有作品集优先", () => {
+  const files = [
+    file("图包资源202611/王小米第13期"),
+    file("图包资源202611/陈圆圆第1期"),
+  ];
+  expect(
+    groupFiles(files)
+      .folders.map((row) => row.group.creator)
+      .sort(),
+  ).toEqual(["王小米", "陈圆圆"]);
+  expect(
+    groupFiles(files, "甲", "abc").folders.every(
+      (row) => row.group.creator === "甲" && row.group.mode === "existing:abc",
+    ),
+  ).toBe(true);
+  expect(
+    groupFiles([file("甲/海岸第13期 70P")]).folders[0]!.group,
+  ).toMatchObject({ creator: "甲", title: "海岸第13期" });
+  expect(
+    groupFiles([file("甲/海岸 4K 70P1V 2GB")]).folders[0]!.group.title,
+  ).toBe("海岸 4K");
 });

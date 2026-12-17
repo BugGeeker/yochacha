@@ -58,6 +58,13 @@ const videoPositionOptions = computed<
   { value: "first", label: translate("视频在前") },
   { value: "last", label: translate("视频在后") },
 ]);
+const importTitles = ref(
+  props.status.cleanImportTitles === false ? "keep" : "clean",
+);
+const importTitleOptions = computed(() => [
+  { value: "clean", label: translate("自动精简") },
+  { value: "keep", label: translate("保留原名") },
+]);
 const privacyAction = ref<PrivacyAction>(props.status.privacyAction ?? "hide");
 const privacyOptions = computed<{ value: PrivacyAction; label: string }[]>(
   () => [
@@ -97,6 +104,7 @@ function save() {
         locale: siteLocale.value,
         videoPosition: videoPosition.value,
         privacyAction: privacyAction.value,
+        cleanImportTitles: importTitles.value === "clean",
         backupRetentionDays: backupRetentionDays.value,
         hours: hours.value,
         performance: performance.value,
@@ -179,6 +187,18 @@ function save() {
               @update:model-value="setVideoPosition"
             />
             <small>{{ $t("适用于所有成员，保留单独编排的顺序。") }}</small>
+          </div>
+          <div class="setting">
+            <span>{{ $t("导入时的作品集名称") }}</span>
+            <SelectField
+              :label="$t('导入时的作品集名称')"
+              :options="importTitleOptions"
+              v-model="importTitles"
+              @update:model-value="note = ''"
+            />
+            <small>{{
+              $t("自动精简会去掉名称末尾的数量和容量，如 70P1V 2G。")
+            }}</small>
           </div>
           <label class="setting">
             <span>{{ $t("临时备份保留天数") }}</span>

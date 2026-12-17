@@ -1572,6 +1572,7 @@ export interface components {
         Config: {
             /** Format: int64 */
             backupRetentionDays?: number | null;
+            cleanImportTitles?: boolean | null;
             encrypted: boolean;
             /** Format: int64 */
             hours: number;
@@ -2230,6 +2231,7 @@ export interface components {
             backupRetentionDays?: number;
             cdn?: boolean | null;
             cdnRevision?: string | null;
+            cleanImportTitles?: boolean;
             encrypted?: boolean;
             fixed?: boolean;
             fnosImport?: boolean;

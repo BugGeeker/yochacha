@@ -321,3 +321,103 @@ test("单独导入的子目录即使与父集同名也保持独立", async ({ pa
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("资源包按姓名期号分集，系统设置可关闭标题精简", async ({ page }) => {
+  const s = await server(0),
+    a = client(s.base);
+  const dir = await mkdtemp(join(tmpdir(), "yo-batch-"));
+  try {
+    const login = { username: "curator", password: password() };
+    await a("setup", { ...login, locale: "zh-CN", encrypted: false });
+    await a("sessions", login);
+    await page.request.post(s.base + "/api/sessions", {
+      headers: { "x-yochacha": "1" },
+      data: await loginBody(s.base, login),
+    });
+    const batch = join(dir, "图包资源202611"),
+      first = "王小米第13期 70P1V 2G",
+      second = "陈圆圆第1期 [35 P]";
+    await mkdir(join(batch, first, "花絮"), { recursive: true });
+    await mkdir(join(batch, second), { recursive: true });
+    const img = fixture();
+    await writeFile(join(batch, "cover.png"), img);
+    await writeFile(join(batch, first, "01.png"), img);
+    await writeFile(join(batch, first, "花絮", "02.mp4"), fixture(true));
+    await writeFile(join(batch, second, "01.png"), img);
+    await page.setViewportSize({ width: 1100, height: 1050 });
+    const dialog = page.getByRole("dialog");
+    const folders = dialog.locator(".folder-preview");
+    const preview = async () => {
+      await page.goto(s.base);
+      await page
+        .getByRole("button", { name: "导入", exact: true })
+        .first()
+        .click();
+      await dialog.locator("[webkitdirectory]").setInputFiles(batch);
+      await expect(folders).toContainText("本批将新建 2 个作品集");
+      await expect(folders.locator(".expand b")).toHaveText([
+        "不分组",
+        "陈圆圆第1期",
+        "王小米第13期",
+      ]);
+    };
+    await preview();
+    if (process.env.YO_LAYOUT)
+      await dialog.screenshot({
+        path: join(process.env.YO_LAYOUT, "batch-import.png"),
+        animations: "disabled",
+      });
+    await dialog.getByRole("button", { name: "导入 4 项" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect
+      .poll(
+        async () =>
+          (await a("jobs?history=true&limit=500")).items.filter(
+            (j) => j.state === "done",
+          ).length,
+        { timeout: 30000 },
+      )
+      .toBe(4);
+    const albums = (await a("collections")).items;
+    expect(albums).toHaveLength(2);
+    for (const [author, title, count] of [
+      ["王小米", "王小米第13期", 2],
+      ["陈圆圆", "陈圆圆第1期", 1],
+    ]) {
+      const album = albums.find((c) => c.author === author);
+      expect(album).toMatchObject({ title });
+      expect((await a("collections/" + album.id)).items).toHaveLength(count);
+    }
+    await page.goto(s.base + "/settings");
+    const setting = page.getByLabel("导入时的作品集名称");
+    await expect(setting).toHaveText("自动精简");
+    if (process.env.YO_LAYOUT)
+      await page
+        .locator(".admin-page")
+        .screenshot({
+          path: join(process.env.YO_LAYOUT, "batch-settings.png"),
+          animations: "disabled",
+        });
+    await setting.click();
+    await page.getByRole("option", { name: "保留原名" }).click();
+    await page.getByRole("button", { name: "保存设置" }).click();
+    await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(setting).toHaveText("保留原名");
+    await page.goto(s.base);
+    await page
+      .getByRole("button", { name: "导入", exact: true })
+      .first()
+      .click();
+    await dialog.locator("[webkitdirectory]").setInputFiles(batch);
+    await expect(folders.locator(".expand b")).toHaveText([
+      "不分组",
+      second,
+      first,
+    ]);
+    await expect(folders).toContainText("本批将新建 2 个作品集");
+  } finally {
+    await s.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

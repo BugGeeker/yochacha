@@ -76,6 +76,7 @@ pub(super) async fn list(State(app): State<App>, u: User) -> Result<Json<Users>>
 pub(super) struct Config {
     locale: Option<String>,
     video_position: Option<String>,
+    clean_import_titles: Option<bool>,
     privacy_action: Option<super::status::PrivacyAction>,
     backup_retention_days: Option<i64>,
     performance: Option<crate::jobs::Performance>,
@@ -140,6 +141,7 @@ pub(super) async fn settings(State(app): State<App>, u: User, Json(req): Json<Co
     let (mode, n) = sqlx::query_as::<_, (crate::jobs::Performance, i64)>(
         "UPDATE settings SET performance=coalesce(?,performance),workers=coalesce(?,workers),
          locale=coalesce(?,locale),video_position=coalesce(?,video_position),
+         clean_import_titles=coalesce(?,clean_import_titles),
          privacy_action=coalesce(?,privacy_action),
          backup_retention_days=coalesce(?,backup_retention_days),hours=?,encrypted=?
          RETURNING performance,workers",
@@ -148,6 +150,7 @@ pub(super) async fn settings(State(app): State<App>, u: User, Json(req): Json<Co
     .bind(req.workers)
     .bind(req.locale)
     .bind(req.video_position)
+    .bind(req.clean_import_titles)
     .bind(req.privacy_action)
     .bind(req.backup_retention_days)
     .bind(req.hours)

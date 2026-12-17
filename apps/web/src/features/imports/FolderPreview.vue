@@ -14,7 +14,7 @@ import {
 import type { Creator, Summary, Studio } from "@yochacha/api-client";
 import { directoryKey } from "../../shared/studio";
 import CreditsField from "../creators/CreditsField.vue";
-import { groupKey, groupCredits } from "./folders";
+import { groupKey, groupCredits, folderIssue } from "./folders";
 import { collectionLabel, issueLabel } from "../../shared/format";
 import { translate as t } from "../../locale";
 import type { FolderRow, Destination } from "./folders";
@@ -87,7 +87,7 @@ function edit(id: string) {
 const compact = computed(
   () =>
     props.folders.length > 4 ||
-    props.folders.some((row) => row.children.length || row.parent),
+    props.folders.some((row) => row.children.length || row.parent || row.batch),
 );
 async function toggleFolder(path: string) {
   emit("toggleFolder", path);
@@ -126,15 +126,17 @@ function setMode(group: Destination, mode: string) {
   group.mode = mode === ungrouped ? "" : mode;
 }
 function destination(g: Destination) {
-  if (g.mode === "new")
+  if (g.mode === "new") {
+    const credits = groupCredits(g).join("、");
     return [
       g.studio,
-      groupCredits(g).join("、"),
-      g.issue ? issueLabel(g.issue) : "",
+      g.title.startsWith(credits + "第") ? "" : credits,
+      g.issue && folderIssue(g.title) !== g.issue ? issueLabel(g.issue) : "",
       g.title || t("请填写作品集名称"),
     ]
       .filter(Boolean)
       .join(" / ");
+  }
   return targets.value.get(g.mode) ?? t("不分组");
 }
 watch(

@@ -145,6 +145,9 @@ pub(crate) struct Status {
     video_position: Option<VideoPosition>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
+    clean_import_titles: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     privacy_action: Option<PrivacyAction>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
@@ -216,6 +219,7 @@ pub(super) async fn status(
         has_profile_images: admin.then(|| row.get("has_images")),
         hours: member.then(|| row.get("hours")),
         video_position: member.then(|| row.get("video_position")),
+        clean_import_titles: member.then(|| row.get("clean_import_titles")),
         privacy_action: member.then(|| row.get("privacy_action")),
         backup_retention_days: admin.then(|| row.get("backup_retention_days")),
         ..Default::default()

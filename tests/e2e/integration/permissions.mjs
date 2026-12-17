@@ -82,7 +82,7 @@ function checkStatus(status, ready, admin) {
     "fixed",
   ])
     assert.equal(Object.hasOwn(status, field), admin, field);
-  for (const field of ["videoPosition", "hours"])
+  for (const field of ["videoPosition", "hours", "cleanImportTitles"])
     assert.equal(Object.hasOwn(status, field), ready, field);
   if (!ready) {
     assert.equal(status.processing, null);

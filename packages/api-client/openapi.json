@@ -848,6 +848,12 @@
               "null"
             ]
           },
+          "cleanImportTitles": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "encrypted": {
             "type": "boolean"
           },
@@ -3533,6 +3539,9 @@
               "string",
               "null"
             ]
+          },
+          "cleanImportTitles": {
+            "type": "boolean"
           },
           "encrypted": {
             "type": "boolean"
