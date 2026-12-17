@@ -44,7 +44,9 @@ export async function server(port = 4498, initialBinary, secure = false) {
         ...(binary === initialBinary ? { YOCHACHA_SETUP_TOKEN: token } : {}),
         YOCHACHA_DATA: data,
         YOCHACHA_BACKUPS: join(data, "backups"),
-        YOCHACHA_WEB: app ? join(app, "web") : resolve(root, "apps/web/dist"),
+        YOCHACHA_WEB: app
+          ? join(app, "web")
+          : process.env.YO_TEST_WEB_DIST || resolve(root, "apps/web/dist"),
         YOCHACHA_MEDIA: join(data, "objects"),
         YOCHACHA_BIND: "127.0.0.1:" + port,
         YOCHACHA_SECURE: secure ? "1" : "0",
