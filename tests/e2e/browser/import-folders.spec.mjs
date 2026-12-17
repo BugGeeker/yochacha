@@ -114,30 +114,33 @@ test("混合导入和作品集编辑只在含 PDF 时显示藏品类别", async 
       .first()
       .click();
     const dlg = page.getByRole("dialog"),
-      folders = dlg.locator(".folder-preview");
+      folders = dlg.locator(".folder-preview"),
+      draft = dlg.locator(".draft");
+    const choose = (name) =>
+      page.getByRole("option", { name, exact: true }).first().click();
+    const selectCategory = async (el, name) => {
+      await category(el).click();
+      await choose(name);
+    };
     await dlg.locator("[webkitdirectory]").setInputFiles(dir);
     await dlg.locator("details summary").first().click();
-    const draft = dlg.locator(".draft");
     await expect(category(folders)).toHaveCount(0);
     await expect(category(draft)).toBeVisible();
     const mode = draft.getByLabel("分组方式");
-    const follow = await mode
-      .locator('option[value^="folder:"]')
-      .first()
-      .getAttribute("value");
-    await mode.selectOption(follow);
-    await category(folders).selectOption("photo");
-    await mode.selectOption("");
+    await mode.click();
+    await page.getByRole("option", { name: /跟随文件夹/ }).first().click();
+    await selectCategory(folders, "写真");
+    await mode.click();
+    await choose("不分组");
     await expect(category(folders)).toHaveCount(0);
-    await mode.selectOption(follow);
-    await expect(category(folders)).toHaveValue("");
+    await mode.click();
+    await page.getByRole("option", { name: /跟随文件夹/ }).first().click();
+    await expect(category(folders)).toContainText("未分类");
     await folders.getByRole("button", { name: "自定义类别" }).click();
     await folders.getByLabel("类别名称").fill("油画");
     await folders.getByRole("button", { name: "创建", exact: true }).click();
-    await expect(category(folders).locator("option:checked")).toHaveText(
-      "油画",
-    );
-    await category(folders).selectOption("comic");
+    await expect(category(folders)).toContainText("油画");
+    await selectCategory(folders, "漫画");
     await dlg.getByRole("button", { name: "导入 2 项" }).click();
     await expect(dlg).toHaveCount(0);
     await expect
@@ -146,7 +149,7 @@ test("混合导入和作品集编辑只在含 PDF 时显示藏品类别", async 
     const [album] = (await a("collections")).items;
     expect(album.category).toBe("comic");
     await page.goto(s.base + "/collections/" + album.id + "/edit");
-    await expect(category(page.locator(".properties"))).toHaveValue("comic");
+    await expect(category(page.locator(".properties"))).toContainText("漫画");
     const plain = await a("collections", {
       title: "旧相册",
       category: "photo",

@@ -118,7 +118,8 @@ test("混合导入按内容识别、移动端参数校验和偏好回填", async
     await sections.first().locator("summary").click();
     await sections.first().getByRole("checkbox").uncheck();
     await expect(modal.getByText(/不重复压缩/)).toBeVisible();
-    await page.getByLabel("分组方式").selectOption("existing:" + album.id);
+    await page.getByLabel("分组方式").click();
+    await page.getByRole("option", { name: /公开测试/ }).click();
     await page.setViewportSize({ width: 320, height: 660 });
     await expect(modal.locator(".audience")).toContainText(/已共享给\s*1\s*人/);
     await expect(modal.locator(".audience")).toBeInViewport();

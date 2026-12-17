@@ -7,6 +7,7 @@ import {
   CreatorField,
   ChevronRight,
   Folder,
+  SelectField,
   Trash2,
 } from "@yochacha/ui";
 import type { Creator, Summary, Studio } from "@yochacha/api-client";
@@ -77,6 +78,22 @@ const targets = computed(
   () =>
     new Map(props.albums.map((a) => ["existing:" + a.id, collectionLabel(a)])),
 );
+const ungrouped = "none";
+const modeOptions = computed(() => [
+  { value: ungrouped, label: t("不分组") },
+  { value: "new", label: t("新建作品集") },
+  ...props.albums.map((a) => ({
+    value: "existing:" + a.id,
+    label:
+      collectionLabel(a) +
+      (a.recipients
+        ? t(" · 已共享给 {count} 人", { count: a.recipients })
+        : ""),
+  })),
+]);
+function setMode(group: Destination, mode: string) {
+  group.mode = mode === ungrouped ? "" : mode;
+}
 function destination(g: Destination) {
   if (g.mode === "new")
     return [
@@ -160,25 +177,15 @@ async function move(step: number) {
       <template v-if="!compact || expanded === id">
         <small v-if="compact && name" class="source">{{ name }}</small>
         <div class="form-grid">
-          <label class="entry">
-            {{ $t("分组方式") }}
-            <select v-model="group.mode" :aria-label="$t('分组方式')">
-              <option value="">{{ $t("不分组") }}</option>
-              <option value="new">{{ $t("新建作品集") }}</option>
-              <option
-                v-for="a in albums"
-                :key="a.id"
-                :value="'existing:' + a.id"
-              >
-                {{ collectionLabel(a)
-                }}{{
-                  a.recipients
-                    ? $t(" · 已共享给 {count} 人", { count: a.recipients })
-                    : ""
-                }}
-              </option>
-            </select>
-          </label>
+          <div class="entry">
+            <span>{{ $t("分组方式") }}</span>
+            <SelectField
+              :label="$t('分组方式')"
+              :options="modeOptions"
+              :model-value="group.mode || ungrouped"
+              @update:model-value="(mode) => setMode(group, mode)"
+            />
+          </div>
           <template v-if="group.mode === 'new'">
             <label class="entry">
               {{ $t("作品集名称") }}
@@ -293,15 +300,24 @@ async function move(step: number) {
 }
 .entry :deep(input),
 .entry :deep(select),
-.entry :deep(.category-field button),
+.entry :deep(.yo-select-trigger),
+.entry :deep(.category-field button:not(.yo-select-trigger)),
 .batch :deep(.btn) {
   min-height: var(--form-control-height);
 }
-.entry :deep(.category-field button) {
+.entry > :deep(.yo-select-trigger) {
+  width: 100%;
+  min-width: 0;
+}
+.entry > :deep(.yo-select-trigger span) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.entry :deep(.category-field button:not(.yo-select-trigger)) {
   min-width: var(--form-control-height);
   background: #242529;
 }
-.entry :deep(.category-field button:hover) {
+.entry :deep(.category-field button:not(.yo-select-trigger):hover) {
   background: #303138;
 }
 .folder-name {

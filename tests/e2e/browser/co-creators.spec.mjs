@@ -124,7 +124,10 @@ test("多人共创的选择、顺序、撤销、筛选与移除只影响同一�
         mimeType: "image/png",
         buffer: fixture(),
       });
-    await field("分组方式").selectOption("new");
+    await field("分组方式").click();
+    await page
+      .getByRole("option", { name: "新建作品集", exact: true })
+      .click();
     await choose("南栀");
     await choose("苏禾");
     await expect(page.locator(".credit-tag .truncate")).toHaveText([

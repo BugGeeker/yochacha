@@ -179,7 +179,8 @@ test("创作者下拉支持触屏、搜索、键盘、新名称和清空", async
         mimeType: "image/png",
         buffer: fixture(),
       });
-    await field("分组方式").selectOption("new");
+    await field("分组方式").click();
+    await option("新建作品集").click();
     await field("创作者").click();
     await option("夏木").click();
     await expect(tags).toHaveText(["夏木"]);

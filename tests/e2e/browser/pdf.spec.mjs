@@ -51,10 +51,8 @@ test("按作品预览 PDF，选择类别、采纳署名并跨设备阅读", asyn
     await dlg.getByText("撤销").click();
     const row = dlg.locator("details").filter({ hasText: "Seasons" }).first();
     await row.locator("summary").click();
-    await row
-      .getByLabel("藏品类别", { exact: true })
-      .first()
-      .selectOption("comic");
+    await row.getByLabel("藏品类别", { exact: true }).first().click();
+    await page.getByRole("option", { name: "漫画", exact: true }).click();
     await row
       .locator(".unit")
       .first()
@@ -235,7 +233,8 @@ test("共享匹配需要确认，可以改成私有单件并按类别筛选", as
     await expect(submit).toBeEnabled();
     await modal.getByText("仅自己可见").click();
     await modal.locator("summary").click();
-    await modal.getByLabel("藏品类别", { exact: true }).selectOption("comic");
+    await modal.getByLabel("藏品类别", { exact: true }).click();
+    await page.getByRole("option", { name: "漫画", exact: true }).click();
     await submit.click();
     await expect(modal).toHaveCount(0);
     await expect
@@ -250,8 +249,10 @@ test("共享匹配需要确认，可以改成私有单件并按类别筛选", as
       .getByRole("button", { name: "筛选", exact: true })
       .first()
       .click();
-    await page.getByLabel("藏品类别", { exact: true }).selectOption("comic");
-    await page.getByLabel("文件格式", { exact: true }).selectOption("pdf");
+    await page.getByLabel("藏品类别", { exact: true }).click();
+    await page.getByRole("option", { name: "漫画", exact: true }).click();
+    await page.getByLabel("文件格式", { exact: true }).click();
+    await page.getByRole("option", { name: "PDF", exact: true }).click();
     await expect(page).toHaveURL(/filter=/);
     await page.getByText("按分卷", { exact: true }).click();
     await expect(page).toHaveURL(/media\?/);
