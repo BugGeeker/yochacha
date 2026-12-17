@@ -3,6 +3,7 @@ import { provideCategories } from "../shared/categories";
 import CollectionDownload from "../features/collections/CollectionDownload.vue";
 import { usePendingCovers } from "../composables/usePendingCovers";
 import { readDrop } from "../features/imports/sources";
+import { isInternalDrag } from "../shared/drag";
 
 import { watch, ref, defineAsyncComponent, shallowRef, provide } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -266,6 +267,7 @@ function drop(e: DragEvent) {
   drag.value = false;
   const dt = e.dataTransfer;
   if (
+    isInternalDrag() ||
     !dt?.files.length ||
     downloading.value ||
     panel.value ||
@@ -283,7 +285,10 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
     class="studio"
     @dragover.prevent="
       drag =
-        !downloading && !panel && !!$event.dataTransfer?.types.includes('Files')
+        !isInternalDrag() &&
+        !downloading &&
+        !panel &&
+        !!$event.dataTransfer?.types.includes('Files')
     "
     @dragleave.self="drag = false"
     @drop.prevent="drop"

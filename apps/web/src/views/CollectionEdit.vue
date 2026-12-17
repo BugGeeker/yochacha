@@ -9,6 +9,7 @@ import StudioDetails from "../features/collections/StudioDetails.vue";
 import CollectionDownload from "../features/collections/CollectionDownload.vue";
 import { usePendingCovers } from "../composables/usePendingCovers";
 import { readDrop } from "../features/imports/sources";
+import { isInternalDrag } from "../shared/drag";
 
 import {
   computed,
@@ -277,14 +278,20 @@ function uploaded() {
   void load();
 }
 function over(e: DragEvent) {
-  if (!e.dataTransfer?.types.includes("Files")) return;
+  if (isInternalDrag() || !e.dataTransfer?.types.includes("Files")) return;
   e.preventDefault();
   if (detail.value && !locked.value && !blocked.value) external.value = true;
 }
 function files(e: DragEvent) {
   external.value = false;
   const dt = e.dataTransfer;
-  if (!dt?.files.length || blocked.value || locked.value || !detail.value)
+  if (
+    isInternalDrag() ||
+    !dt?.files.length ||
+    blocked.value ||
+    locked.value ||
+    !detail.value
+  )
     return;
   const { entries: roots, files } = readDrop(dt);
   pendingDrop = () => uploader.value?.accept(roots, files);
