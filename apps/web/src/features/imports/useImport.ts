@@ -24,6 +24,7 @@ import { computed, ref, shallowRef, onUnmounted, watch } from "vue";
 import { useAction } from "../../shared/useAction";
 import { type Creator, type Summary } from "@yochacha/api-client";
 import { readDrop, walk, type Source, type Entry } from "./sources";
+import { isInternalDrag } from "../../shared/drag";
 import { discardBatch, uploadPending } from "./queue";
 import { beginImport, type Batch } from "@yochacha/api-client";
 export function useImport(creator = "", collection = "", studio = "") {
@@ -276,7 +277,7 @@ export function useImport(creator = "", collection = "", studio = "") {
     input.value = "";
   }
   function drop(dt: DataTransfer) {
-    if (busy.value || request.value) return;
+    if (isInternalDrag() || busy.value || request.value) return;
     const { entries, files } = readDrop(dt);
     accept(entries, files);
   }
