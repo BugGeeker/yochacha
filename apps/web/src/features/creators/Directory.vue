@@ -71,15 +71,15 @@ function unavailable(event: Event) {
   min-width: 0;
   overflow: hidden;
   padding: 16px 18px;
-  border-radius: 13px;
-  background: #191a1e;
-  box-shadow: inset 0 0 0 1px #ffffff0c;
+  border-radius: var(--radius-card);
+  background: var(--surface-card);
+  box-shadow: inset 0 0 0 1px var(--line);
   color: inherit;
   text-decoration: none;
   transition: background-color 0.18s;
 }
 .directory a:hover {
-  background: #212228;
+  background: var(--surface-hover);
 }
 .info {
   display: grid;
@@ -106,7 +106,7 @@ small {
   align-items: end;
   padding: 21px;
   isolation: isolate;
-  background: radial-gradient(ellipse at top right, #41425e, #22232d 90%);
+  background: var(--glass-sidebar);
   color: white;
 }
 .cards a:before,

@@ -38,7 +38,7 @@ function update(value: unknown) {
         align="end"
         :side-offset="6"
         :collision-padding="12"
-        class="yo-select-menu"
+        class="yo-select-menu glass-menu"
       >
         <SelectViewport>
           <SelectItem
@@ -71,10 +71,10 @@ function update(value: unknown) {
 }
 .yo-select-trigger {
   padding: 0 11px 0 13px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   color: #dedee7;
-  border: 1px solid #36373e;
-  background: #17181c;
+  border: 1px solid var(--glass-edge);
+  background: var(--surface-input);
   transition:
     background 0.14s,
     border-color 0.14s;
@@ -97,12 +97,8 @@ function update(value: unknown) {
 }
 .yo-select-menu {
   z-index: 50;
-  background: #202125;
   padding: 4px;
   min-width: max(148px, var(--reka-select-trigger-width));
-  border-radius: 10px;
-  border: 1px solid #ffffff20;
-  box-shadow: 0 10px 32px #0007;
   max-height: var(--reka-select-content-available-height);
   transform-origin: var(--reka-select-content-transform-origin);
   animation: yo-open-menu 0.16s var(--motion-out);
@@ -111,11 +107,11 @@ function update(value: unknown) {
   display: flex;
   cursor: pointer;
   padding: 0 10px;
-  border-radius: 6px;
+  border-radius: 10px;
   outline: none;
 }
 .yo-select-item[data-highlighted] {
-  background: #34353d;
+  background: var(--surface-selected);
 }
 .yo-select-item[data-state="checked"] {
   color: #bebfff;

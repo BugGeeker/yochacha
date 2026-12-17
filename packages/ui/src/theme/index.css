@@ -31,8 +31,27 @@
   --form-control-height: 44px;
   --bg: #101113;
   --panel: #18191c;
-  --line: #2b2c31;
-  --muted: #a1a3ae;
+  --line: #ffffff1c;
+  --radius-control: 11px;
+  --radius-card: 14px;
+  --radius-menu: 17px;
+  --radius-dialog: 22px;
+  --radius-pill: 999px;
+  --surface-dialog: #1c1d21;
+  --surface-card: #ffffff09;
+  --surface-input: #0c0e1380;
+  --glass-divider: #ffffff40;
+  --surface-selected: #ffffff20;
+  --surface-hover: #ffffff12;
+  --glass: rgb(31 35 43 / 94%);
+  --glass-panel: #1d2027fa;
+  --glass-sidebar: #181b21;
+  --glass-badge: #181d26df;
+  --glass-edge: rgb(255 255 255 / 17%);
+  --glass-shadow: 0 4px 16px rgb(5 10 22 / 14%);
+  --menu-shadow: 0 10px 32px #0005;
+  --glass-filter: none;
+  --muted: #aeb1bc;
   --accent: #a9abff;
   --button: #6668d8;
   --fg: #efeff3;
@@ -40,6 +59,45 @@
   background: var(--bg);
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
+}
+/* Only floating surfaces blur what passes underneath. Opaque fallbacks
+   and accessibility preferences also apply to menus portalled to body. */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  :root {
+    --glass: rgb(24 29 38 / 62%);
+    --glass-panel: rgb(27 31 39 / 86%);
+    --glass-sidebar: rgb(28 34 45 / 53%);
+    --glass-filter: blur(22px) saturate(140%);
+  }
+}
+@media (prefers-reduced-transparency: reduce),
+  (prefers-contrast: more),
+  (forced-colors: active) {
+  :root {
+    --glass: #20232b;
+    --glass-panel: #20232b;
+    --glass-sidebar: #181b21;
+    --glass-badge: #181d26;
+    --glass-filter: none;
+    --glass-edge: #ffffff65;
+    --glass-divider: #ffffff80;
+    --line: #ffffff47;
+    --surface-card: #1b1d22;
+    --surface-input: #101113;
+    --muted: #d1d3db;
+  }
+}
+.glass,
+.glass-menu {
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+}
+.glass-menu {
+  background: var(--glass-panel);
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-menu);
+  box-shadow: var(--menu-shadow);
 }
 body,
 h1,
@@ -124,14 +182,14 @@ p {
 .icon {
   display: inline-flex;
   justify-content: center;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   font-weight: 500;
   padding: 0 13px;
   min-height: 35px;
   line-height: 1.3;
   font-size: 13px;
-  background: #242529;
-  border: 1px solid #ffffff12;
+  background: #ffffff12;
+  border: 1px solid var(--line);
   transition:
     background 0.14s,
     color 0.14s,
@@ -150,7 +208,7 @@ p {
 }
 .btn:not(:disabled):hover,
 .icon:hover {
-  background: #303138;
+  background: #373942;
   color: white;
 }
 .primary {
@@ -180,9 +238,9 @@ small {
 input:not([type="checkbox"], [type="radio"]),
 select,
 textarea {
-  background: #121316;
-  border: 1px solid #36373e;
-  border-radius: 8px;
+  background: var(--surface-input);
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-control);
   min-width: 0;
   width: 100%;
   padding: 10px 12px;
@@ -229,6 +287,20 @@ select {
     background-image: none;
   }
 }
+input[aria-invalid="true"],
+textarea[aria-invalid="true"],
+select[aria-invalid="true"] {
+  border-color: #ff938e;
+}
+input:disabled,
+textarea:disabled,
+select:disabled {
+  opacity: 0.62;
+}
+input[readonly],
+textarea[readonly] {
+  color: var(--muted);
+}
 input:focus,
 textarea:focus,
 select:focus {
@@ -261,20 +333,21 @@ input::placeholder {
   z-index: 30;
 }
 .backdrop {
-  background: #030407a8;
-  backdrop-filter: blur(5px);
+  background: #03040787;
 }
 .positioner {
   display: grid;
   place-items: center;
   padding: 16px;
 }
+/* Keep dialog surfaces uniform over photos and avoid creating a containing
+   block for fixed combobox menus inside scrollable forms. */
 .modal {
   padding: 23px;
-  background: var(--panel);
-  border-radius: 16px;
-  border: 1px solid #ffffff1c;
-  box-shadow: 0 15px 75px #0008;
+  background: var(--surface-dialog);
+  border-radius: var(--radius-dialog);
+  border: 1px solid var(--glass-edge);
+  box-shadow: 0 15px 65px #0006;
   width: min(100%, 450px);
   max-height: 90dvh;
   overflow: auto;
@@ -322,11 +395,7 @@ input::placeholder {
   z-index: 15;
 }
 .actions {
-  background: #202125;
-  border: 1px solid #ffffff18;
-  box-shadow: 0 8px 30px #0006;
   padding: 5px;
-  border-radius: 10px;
   min-width: 148px;
 }
 .actions [role="menuitem"] {
@@ -335,11 +404,11 @@ input::placeholder {
   min-height: 36px;
   font-size: 13px;
   padding: 6px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   cursor: pointer;
 }
 .actions [data-highlighted] {
-  background: #34353b;
+  background: var(--surface-selected);
   color: white;
 }
 @media (pointer: coarse) {

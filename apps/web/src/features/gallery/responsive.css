@@ -18,6 +18,9 @@
   }
   .sidebar {
     width: min(80vw, 290px);
+    background: var(--glass-panel);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
     transform: translateX(-102%);
     visibility: hidden;
     transition:
@@ -61,9 +64,6 @@
     padding: 0 12px;
     gap: 3px;
   }
-  .toolbar:has(.reading-fill) {
-    background: #101113fa;
-  }
   .toolbar.collapsed:not(:focus-within) {
     transform: translateY(calc(-100% + 3px));
     border-color: transparent;
@@ -85,7 +85,7 @@
     background: var(--accent);
   }
   .toolbar .progress {
-    color: #c3c4ce;
+    color: var(--muted);
   }
   .toolbar .inline {
     gap: 3px;
@@ -223,20 +223,26 @@
 }
 .switch {
   padding: 3px;
-  background: #18191c;
-  border-radius: 9px;
-  border: 1px solid var(--line);
+  background: var(--glass);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--glass-edge);
   gap: 2px;
 }
 .switch button {
   font-size: 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-pill);
   color: var(--muted);
   padding: 5px 10px;
   gap: 6px;
 }
+@media (pointer: coarse), (max-width: 870px) {
+  .switch button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
 .switch button[aria-pressed="true"] {
-  background: #303137;
+  background: var(--surface-selected);
   color: var(--fg);
   box-shadow: 0 1px 4px #0003;
 }

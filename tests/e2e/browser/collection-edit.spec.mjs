@@ -89,7 +89,7 @@ test("同页预览、选图、成组排序、批量移出和追加作品", async
     ).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("listbox")).toHaveCSS(
       "background-color",
-      "rgb(32, 33, 37)",
+      "rgba(27, 31, 39, 0.86)",
     );
     if (process.env.YO_LAYOUT)
       await page.screenshot({

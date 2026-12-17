@@ -11,7 +11,7 @@
   display: grid;
   grid-template-columns: minmax(504px, 44%) 1fr;
   min-height: 100dvh;
-  background: #101013;
+  background: var(--bg);
 }
 .front {
   padding: 38px clamp(36px, 4vw, 80px);
@@ -23,6 +23,16 @@
   width: min(100%, 364px);
   margin: auto;
   gap: 19px;
+}
+@media (min-width: 871px) {
+  .credentials {
+    width: min(100%, 418px);
+    padding: clamp(22px, 2.3vw, 30px);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-dialog);
+    background: var(--surface-card);
+    box-shadow: var(--glass-shadow);
+  }
 }
 .credentials h1 {
   font-size: 28px;
@@ -50,7 +60,7 @@
     radial-gradient(ellipse at 62% 58%, #30306250, transparent 55%),
     linear-gradient(128deg, #15151b, #1b1c2d 65%, #12121a);
   margin: 13px;
-  border-radius: 19px;
+  border-radius: var(--radius-dialog);
   border: 1px solid #ffffff0b;
 }
 .art::before {
@@ -140,15 +150,21 @@
 }
 
 @media (max-width: 870px) {
+  .positioner:has(.security-form) {
+    padding: 0;
+  }
   .modal:has(.security-form) {
-    width: 100vw;
-    max-width: none;
+    width: 100%;
+    border: 0;
+    border-radius: 0;
     height: 100dvh;
     max-height: 100dvh;
-    border-radius: 0;
     margin: 0;
     overflow: auto;
-    padding: max(20px, env(safe-area-inset-top)) 20px;
+    padding: max(20px, env(safe-area-inset-top))
+      max(20px, env(safe-area-inset-right))
+      max(20px, env(safe-area-inset-bottom))
+      max(20px, env(safe-area-inset-left));
   }
 }
 .front .row {

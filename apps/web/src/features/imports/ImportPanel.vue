@@ -280,11 +280,10 @@ defineExpose({ accept });
   --gutter: 26px;
   display: flex;
   flex-direction: column;
-  width: min(100%, 680px);
   max-height: min(92dvh, calc(100dvh - 32px));
   padding: 0;
   overflow: hidden;
-  border-radius: 18px;
+  width: min(100%, 680px);
 }
 :global(.modal:has(> .import-panel) > header) {
   margin: 0;
@@ -315,8 +314,9 @@ defineExpose({ accept });
   gap: 3px 12px;
   align-items: center;
   padding: 14px 16px;
-  background: #222329;
-  border-radius: 12px;
+  background: var(--surface-card);
+  box-shadow: inset 0 0 0 1px var(--line);
+  border-radius: var(--radius-card);
 }
 .source-info svg {
   grid-row: 1/3;
@@ -415,10 +415,10 @@ footer .inline {
   }
   :global(.modal.wide:has(> .import-panel)) {
     --gutter: max(18px, env(safe-area-inset-left), env(safe-area-inset-right));
-    width: 100%;
     max-height: 100dvh;
     height: 100dvh;
     border: 0;
+    width: 100%;
     border-radius: 0;
   }
   :global(.modal:has(> .import-panel) > header) {

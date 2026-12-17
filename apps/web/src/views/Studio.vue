@@ -410,7 +410,7 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
           >
             <RefreshCw />
           </button>
-          <div v-else class="inline">
+          <div v-else class="inline tool-strip">
             <Button
               variant="ghost"
               :aria-label="$t('新建作品集')"
@@ -506,7 +506,10 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
               <LayoutGrid />
             </button>
           </div>
-          <div v-else-if="creator || studio" class="inline profile-tools">
+          <div
+            v-else-if="creator || studio"
+            class="inline profile-tools tool-strip"
+          >
             <Button
               variant="ghost"
               :aria-label="$t('新建作品集')"
@@ -768,7 +771,7 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
   font-size: 13px;
   font-weight: 500;
   color: var(--muted);
-  border-radius: 7px;
+  border-radius: var(--radius-pill);
   white-space: nowrap;
 }
 .segments button:is(:hover, [aria-pressed="true"]) {
@@ -834,21 +837,21 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
 }
 .segments::before {
   height: 36px;
-  background: #191a1e;
-  box-shadow: inset 0 0 0 1px var(--line);
-  border-radius: 10px;
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--glass-edge);
+  border-radius: var(--radius-pill);
 }
 .segments button::before {
   height: 30px;
-  border-radius: 7px;
+  border-radius: var(--radius-pill);
 }
 .segments button[aria-pressed="true"]::before {
-  background: #303137;
+  background: var(--surface-selected);
 }
-.directory-heading .btn::before,
-.profile-tools .btn:not(.ghost)::before {
-  background: #242529;
-  box-shadow: inset 0 0 0 1px #ffffff12;
+.directory-heading .btn::before {
+  background: var(--surface-hover);
+  box-shadow: inset 0 0 0 1px var(--line);
+  border-radius: var(--radius-control);
 }
 .studio-bar .scope {
   min-width: 0;
@@ -862,7 +865,7 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
   height: 28px;
   background: #27283c;
 }
-.studio-bar .btn:not(:disabled):hover::before,
+.studio-bar .scope:not(:disabled):hover::before,
 .directory-heading .btn:not(:disabled):hover::before {
   background: #303138;
 }

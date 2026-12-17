@@ -168,6 +168,23 @@ test("在账号安全中改名，保留加密媒体和原恢复密钥", async ({
     await button("打开导航").click();
     await button("个人菜单").click();
     await button("账号安全").click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    for (const [width, height] of [
+      [844, 390],
+      [390, 844],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await expect
+        .poll(() => dialog.boundingBox())
+        .toEqual({
+          x: 0,
+          y: 0,
+          width,
+          height,
+        });
+      await expect(button("用户名")).toHaveCSS("min-height", "44px");
+    }
     await field("当前密码").fill("discard");
     await button("用户名").click();
     await expect(field("当前密码")).toHaveValue("");

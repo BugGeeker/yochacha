@@ -174,7 +174,7 @@ function click(event: MouseEvent, c: Card, i: number) {
   <aside
     v-if="dragged"
     aria-hidden="true"
-    class="drag-preview"
+    class="drag-preview glass-menu"
     :class="{ right, bottom }"
   >
     <div>
@@ -202,7 +202,7 @@ function click(event: MouseEvent, c: Card, i: number) {
 .photo {
   position: relative;
   aspect-ratio: 1;
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background: var(--panel);
 }
 .sort-handle {
@@ -265,11 +265,10 @@ function click(event: MouseEvent, c: Card, i: number) {
 .pick span,
 .peek svg {
   border-radius: 6px;
-  background: #111218a8;
+  background: var(--glass-badge);
   color: #fff;
   display: grid;
   place-items: center;
-  backdrop-filter: blur(8px);
 }
 .pick span {
   border: 1.5px solid #fffe;
@@ -299,10 +298,9 @@ function click(event: MouseEvent, c: Card, i: number) {
   align-items: center;
   gap: 4px;
   padding: 3px 7px;
-  border-radius: 5px;
+  border-radius: var(--radius-pill);
   color: white;
-  background: #13141bdd;
-  backdrop-filter: blur(8px);
+  background: var(--glass-badge);
   font-size: 11px;
 }
 .cover-label {
@@ -348,10 +346,6 @@ function click(event: MouseEvent, c: Card, i: number) {
   top: 86px;
   z-index: 8;
   padding: 8px;
-  border-radius: 12px;
-  background: var(--panel);
-  border: 1px solid #ffffff26;
-  box-shadow: 0 12px 42px #0008;
   width: min(32vw, 410px);
 }
 .drag-preview.right {

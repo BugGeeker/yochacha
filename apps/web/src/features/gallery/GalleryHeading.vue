@@ -57,7 +57,7 @@ const emit = defineEmits<{ switch: [] }>();
           </button>
         </div>
       </div>
-      <div class="view-controls">
+      <div class="view-controls tool-strip" :class="{ extended: album }">
         <div
           role="group"
           :aria-label="$t('浏览方式')"
@@ -241,27 +241,27 @@ const emit = defineEmits<{ switch: [] }>();
   margin-inline: 10px;
 }
 .view-controls {
-  gap: 16px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  flex: 0 1 auto;
+  gap: 5px;
+  flex: none;
+  width: fit-content;
+  max-width: 100%;
   --control-height: 38px;
 }
 .actions-group {
-  gap: 7px;
+  gap: 1px;
 }
 .actions-group::before {
   content: "";
   height: 20px;
   width: 1px;
-  background: var(--line);
-  margin-right: 9px;
+  background: var(--glass-divider);
+  margin-right: 4px;
 }
 .actions-group :deep(.btn),
 .actions-group :deep(.icon) {
   min-height: var(--control-height);
   gap: 6px;
-  padding-inline: 12px;
+  padding-inline: 10px;
 }
 .actions-group :deep(.btn svg) {
   width: 15px;
@@ -272,9 +272,7 @@ const emit = defineEmits<{ switch: [] }>();
   grid-template-columns: repeat(2, 1fr);
   position: relative;
   isolation: isolate;
-  background: #191a1e;
-  border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: var(--radius-pill);
   padding: 3px;
 }
 .view-switch::before {
@@ -285,11 +283,11 @@ const emit = defineEmits<{ switch: [] }>();
   bottom: 3px;
   left: 3px;
   width: calc(50% - 3px);
-  background: #303137;
+  background: var(--surface-selected);
   box-shadow:
     0 1px 3px #0004,
     inset 0 1px #ffffff09;
-  border-radius: 6px;
+  border-radius: var(--radius-pill);
   transition: transform 0.22s var(--motion-out);
 }
 .view-switch.grid::before {
@@ -300,10 +298,10 @@ const emit = defineEmits<{ switch: [] }>();
   min-height: calc(var(--control-height) - 8px);
   gap: 6px;
   padding: 0 10px;
-  color: var(--muted);
+  color: #c8cbd4;
   font-size: 13px;
   white-space: nowrap;
-  border-radius: 6px;
+  border-radius: var(--radius-pill);
   transition:
     color 0.14s,
     transform 0.12s;
@@ -318,9 +316,13 @@ const emit = defineEmits<{ switch: [] }>();
   width: 15px;
   height: 15px;
 }
-@media (pointer: coarse) {
+@media (pointer: coarse), (max-width: 870px) {
   .view-controls {
     --control-height: 44px;
+  }
+  .view-switch button {
+    min-height: 44px;
+    margin-block: -3px;
   }
 }
 @container (max-width:680px) {
@@ -334,70 +336,77 @@ const emit = defineEmits<{ switch: [] }>();
   }
   .view-controls {
     --control-height: 44px;
-    justify-content: space-between;
-    gap: 10px;
+    flex-wrap: wrap;
+    padding-block: 0;
   }
-  .actions-group::before {
-    display: none;
-  }
-  /* Match the compact directory controls while keeping a 44px hit area. */
   .view-switch button {
     min-height: 44px;
-    margin-block: -8px;
+    margin-block: -3px;
   }
-  .actions-group :deep(.btn) {
-    position: relative;
-    isolation: isolate;
+  .actions-group :deep(.btn),
+  .actions-group :deep(.icon) {
     min-width: 44px;
-    padding-inline: 10px;
-    background: transparent;
-    border: 0;
-  }
-  .actions-group :deep(.btn)::before {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    inset: 4px 0;
-    border-radius: 8px;
-    background: #242529;
-    box-shadow: inset 0 0 0 1px #ffffff12;
-  }
-  .actions-group :deep(.btn:not(:disabled):hover)::before {
-    background: #303138;
-  }
-  .actions-group {
-    gap: 6px;
+    padding-inline: 8px;
   }
 }
-@container (max-width:420px) {
-  .view-switch {
-    flex: 1 0 auto;
-  }
+@container (max-width: 520px) {
   .view-switch button {
-    padding-inline: 5px;
-    gap: 4px;
+    padding-inline: 6px;
   }
   .actions-group :deep(.btn svg) {
     display: none;
   }
-  .actions-group :deep(.btn) {
-    padding-inline: 11px;
+  .extended .view-switch svg {
+    display: none;
+  }
+  /* Separate long groups when the translated labels need two lines. */
+  .extended.tool-strip {
+    padding: 0;
+    background: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .extended .actions-group::before {
+    display: none;
+  }
+  .extended > div {
+    background: var(--glass);
+    border-radius: var(--radius-pill);
+    box-shadow: inset 0 0 0 1px var(--glass-edge);
+    padding-inline: 4px;
   }
 }
-@container (max-width:345px) {
-  .view-controls {
-    gap: 8px;
-  }
-  .actions-group :deep(.btn) {
-    padding-inline: 8px;
-  }
-}
-@container (max-width:380px) {
-  .actions-group {
-    margin-left: auto;
-  }
+@container (max-width: 380px) {
   .view-switch svg {
     display: none;
+  }
+  /* Let long labels take their natural widths instead of reserving
+     two equal segments and wrapping the filter onto a second line. */
+  .view-switch {
+    display: flex;
+    padding-inline: 0;
+  }
+  .view-switch::before {
+    display: none;
+  }
+  .view-switch button {
+    min-width: 44px;
+    padding-inline: 9px;
+  }
+  .view-switch:lang(en) button {
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+  .view-switch button[aria-pressed="true"] {
+    background: var(--surface-selected) padding-box;
+    border-block: 3px solid transparent;
+  }
+  .view-controls:not(.extended) {
+    padding-inline: 4px;
+    gap: 5px;
+  }
+  .actions-group::before {
+    margin-right: 0;
   }
 }
 @media (max-width: 600px) {

@@ -101,7 +101,7 @@ const {
     @logout="requestLeave(false)"
   />
   <div
-    class="media-notice row"
+    class="media-notice row glass-menu"
     v-if="
       distributionNotice &&
       !masked &&
@@ -131,10 +131,6 @@ const {
   transform: translateX(-50%);
   z-index: 100;
   padding: 0.5rem 1rem;
-  border-radius: 1rem;
-  background: Canvas;
-  color: CanvasText;
-  box-shadow: 0 2px 14px #0003;
   width: max-content;
   max-width: 94vw;
 }

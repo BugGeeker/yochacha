@@ -201,7 +201,7 @@ function select(value: unknown) {
         :collision-boundary="menuBoundary"
         :collision-padding="menuBoundary ? 4 : 10"
         hide-when-detached
-        class="creator-menu"
+        class="creator-menu glass-menu"
         :aria-label="studio ? $t('厂牌列表') : $t('创作者列表')"
       >
         <ComboboxViewport class="creator-list">
@@ -308,11 +308,7 @@ function select(value: unknown) {
   max-height: min(280px, 42dvh, var(--reka-combobox-content-available-height));
   overflow: hidden;
   padding: 4px;
-  border-radius: 10px;
-  border: 1px solid #ffffff20;
-  background: #202125;
   color: var(--fg);
-  box-shadow: 0 10px 32px #0007;
   transform-origin: var(--reka-combobox-content-transform-origin);
   animation: yo-open-menu 160ms var(--motion-out);
 }
@@ -330,7 +326,7 @@ function select(value: unknown) {
   min-height: 36px;
   padding: 7px 10px;
   font-size: 13px;
-  border-radius: 6px;
+  border-radius: 10px;
 }
 .creator-option {
   cursor: pointer;
@@ -356,7 +352,7 @@ function select(value: unknown) {
   flex: none;
 }
 .creator-option[data-highlighted] {
-  background: #34353d;
+  background: var(--surface-selected);
 }
 .creator-option[data-state="checked"],
 .creator-option.create {
@@ -405,9 +401,9 @@ function select(value: unknown) {
   min-width: 0;
   min-height: var(--form-control-height);
   padding: 6px 36px 6px 7px;
-  background: #111216;
-  border: 1px solid #393a43;
-  border-radius: 8px;
+  background: var(--surface-input);
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-control);
   transition:
     border-color 0.15s,
     box-shadow 0.15s;

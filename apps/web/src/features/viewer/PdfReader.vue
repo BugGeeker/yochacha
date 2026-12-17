@@ -479,23 +479,11 @@ onBeforeUnmount(() => {
   font-variant-numeric: tabular-nums;
 }
 .tools :deep(.pdf-glass) {
-  background: rgb(31 35 43 / 94%);
-  border: 1px solid rgb(255 255 255 / 17%);
-  box-shadow: 0 4px 16px rgb(5 10 22 / 14%);
-}
-@supports (
-  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
-) {
-  .tools :deep(.pdf-glass) {
-    background: rgb(24 29 38 / 62%);
-    -webkit-backdrop-filter: blur(22px) saturate(140%);
-    backdrop-filter: blur(22px) saturate(140%);
-  }
-}
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .tools :deep(.pdf-glass) {
-    background: #20232b;
-  }
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow);
 }
 .tools .pdf-bar.pdf-glass {
   pointer-events: auto;

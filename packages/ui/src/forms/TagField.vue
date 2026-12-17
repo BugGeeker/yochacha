@@ -106,9 +106,9 @@ async function remove() {
   padding: 5px 7px;
   min-height: 38px;
   min-width: 0;
-  border: 1px solid #36373e;
-  border-radius: 8px;
-  background: #121316;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-control);
+  background: var(--surface-input);
   cursor: text;
   transition:
     border-color 0.16s,
@@ -139,7 +139,7 @@ async function remove() {
   color: #cdceff;
   background: #292a40;
   border: 1px solid #9096ff35;
-  border-radius: 6px;
+  border-radius: 10px;
   transition:
     background 0.14s,
     color 0.14s;

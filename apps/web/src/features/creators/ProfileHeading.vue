@@ -68,7 +68,7 @@ const background = computed(() => picture(props.entry.profile.background));
   --portrait: 94px;
   min-height: clamp(218px, 18vw, 286px);
   padding: 75px 34px 32px;
-  border-radius: 16px;
+  border-radius: var(--radius-menu);
   overflow: hidden;
   align-items: flex-end;
   background: var(--panel);
@@ -153,8 +153,10 @@ small {
   color: white;
 }
 .banner .profile-edit span {
-  background: #10111480;
-  backdrop-filter: blur(10px);
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: inset 0 0 0 1px var(--glass-edge);
 }
 .profile-edit:is(:hover, :focus-visible) span {
   background: #303138;

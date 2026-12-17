@@ -7,7 +7,7 @@ const emit = defineEmits<{ activate: [] }>();
   <button
     type="button"
     :aria-label="$t('回到顶部')"
-    class="back-to-top"
+    class="back-to-top glass"
     :aria-hidden="!visible"
     :inert="!visible"
     @click="emit('activate')"
@@ -25,10 +25,9 @@ const emit = defineEmits<{ activate: [] }>();
   height: 46px;
   display: grid;
   place-items: center;
-  background: var(--panel);
   color: var(--fg);
-  border: 1px solid #ffffff29;
-  box-shadow: 0 4px 18px #0005;
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow);
   border-radius: 50%;
   touch-action: manipulation;
   transition:

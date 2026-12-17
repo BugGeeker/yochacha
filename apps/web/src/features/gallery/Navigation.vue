@@ -196,9 +196,9 @@ const visibleLinks = computed(() =>
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   padding: 4px 12px;
-  background: var(--panel);
+  background: var(--surface-card);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-menu);
   gap: 2px;
   font-size: 13px;
 }

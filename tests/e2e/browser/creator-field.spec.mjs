@@ -44,7 +44,7 @@ test("创作者下拉支持触屏、搜索、键盘、新名称和清空", async
     await expect(field("藏品类别")).toHaveCount(0);
     await button("选择创作者").tap();
     await expect(menu).toBeVisible();
-    await expect(menu).toHaveCSS("background-color", "rgb(32, 33, 37)");
+    await expect(menu).toHaveCSS("background-color", "rgba(27, 31, 39, 0.86)");
     await expect(option("夏木")).toHaveCount(0);
     await expect(option("初夏")).toBeVisible();
     await expect

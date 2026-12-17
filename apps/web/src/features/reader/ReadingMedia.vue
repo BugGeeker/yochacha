@@ -382,8 +382,14 @@ onBeforeUnmount(releaseVideo);
   bottom: 18px;
   left: 50%;
   transform: translateX(-50%);
-  border-radius: 12px;
-  background: #191821ed;
+  border-radius: var(--radius-pill);
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 10px 16px;
   color: white;
   max-width: 94%;
@@ -399,7 +405,7 @@ onBeforeUnmount(releaseVideo);
   flex-wrap: wrap;
   align-content: center;
   gap: 8px;
-  background: #101113cd;
+  background: var(--glass-panel);
   padding: 10px;
   text-align: center;
 }
@@ -434,8 +440,8 @@ onBeforeUnmount(releaseVideo);
 .video-duration {
   flex: none;
   padding: 2px 8px;
-  border-radius: 6px;
-  background: #0b0c11a8;
+  border-radius: var(--radius-pill);
+  background: var(--glass-badge);
   font-size: clamp(12px, 1.3vw, 14px);
   font-variant-numeric: tabular-nums;
 }

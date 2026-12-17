@@ -16,7 +16,7 @@ const emit = defineEmits<{ select: [value: string] }>();
     /></Menu.Trigger>
     <Teleport to="body">
       <Menu.Positioner class="pop"
-        ><Menu.Content class="actions"
+        ><Menu.Content class="actions glass-menu"
           ><Menu.Item
             v-for="item in items"
             :key="item.value"

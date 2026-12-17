@@ -33,7 +33,7 @@ defineEmits<{ activate: [] }>();
     :disabled="state === 'playing' || state === 'loading'"
     @click="$emit('activate')"
   >
-    <span class="disc" aria-hidden="true">
+    <span class="disc glass" aria-hidden="true">
       <RotateCcw v-if="state === 'ended'" />
       <RefreshCw v-else-if="state === 'error'" />
       <svg v-else class="triangle" viewBox="0 0 32 32" fill="currentColor">
@@ -69,9 +69,6 @@ defineEmits<{ activate: [] }>();
   aspect-ratio: 1;
   border-radius: 50%;
   border: 1px solid #ffffff5c;
-  background: #101118a6;
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
   box-shadow:
     0 4px 18px #08091138,
     inset 0 1px #ffffff17;
@@ -116,12 +113,12 @@ defineEmits<{ activate: [] }>();
 
 @media (hover: hover) and (pointer: fine) {
   .read-play:enabled:hover .disc {
-    background: #1a1b23c9;
+    background: var(--glass-panel);
     border-color: #ffffff94;
   }
 }
 .read-play:enabled:is(:active, .pressing) .disc {
-  background: #0d0e14cf;
+  background: #181d26;
 }
 @media (prefers-reduced-motion: no-preference) {
   .read-play {

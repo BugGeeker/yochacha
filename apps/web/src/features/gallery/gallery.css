@@ -17,7 +17,7 @@
   z-index: 11;
   inset: 0 auto 0 0;
   width: var(--nav);
-  background: #131416;
+  background: var(--glass-sidebar);
   border-right: 1px solid var(--line);
   padding: 20px 13px 9px;
   display: flex;
@@ -46,7 +46,7 @@
   min-height: 37px;
   padding: 0 13px;
   text-align: left;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   font-size: 13px;
 }
 .sidebar nav > button:hover {
@@ -54,7 +54,8 @@
   color: white;
 }
 .sidebar nav > button.active {
-  background: #27282f;
+  background: #ffffff15;
+  box-shadow: inset 0 0 0 1px var(--line);
   color: #f7f7fb;
 }
 .sidebar .active svg {
@@ -108,9 +109,24 @@
   border-bottom: 1px solid var(--line);
   position: sticky;
   top: 0;
-  background: #101113ed;
-  backdrop-filter: blur(18px);
+  color: white;
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
   z-index: 3;
+}
+/* Preserve contrast over white media without overriding popover colors. */
+.toolbar :is(.icon, .ghost, .progress, .muted),
+.toolbar input::placeholder {
+  color: white;
+}
+.toolbar input::placeholder {
+  opacity: 1;
+}
+.toolbar :is(.icon, .ghost):enabled:hover {
+  background: rgb(8 12 18 / 32%);
+  box-shadow: inset 0 0 0 1px var(--glass-edge);
+  color: white;
 }
 .toolbar > .inline:last-child,
 .heading > .inline {
@@ -122,7 +138,7 @@
 }
 .toolbar .search {
   gap: 1px;
-  color: var(--muted);
+  color: white;
 }
 .toolbar input[type="search"] {
   background: transparent;
@@ -136,6 +152,29 @@
 .space {
   padding: 32px clamp(20px, 3vw, 54px);
 }
+/* In-flow groups sit on a uniform base. Only floating bars need a filter. */
+.tool-strip {
+  padding: 3px 6px;
+  gap: 2px;
+  background: var(--glass);
+  border-radius: var(--radius-pill);
+  box-shadow:
+    inset 0 0 0 1px var(--glass-edge),
+    var(--glass-shadow);
+}
+.tool-strip :is(.btn, .icon) {
+  border-color: transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: #d1d3dc;
+}
+.tool-strip :is(.btn, .icon):is(:enabled:hover, [aria-expanded="true"]) {
+  background: var(--surface-hover);
+  color: white;
+}
+.tool-strip button:focus-visible {
+  outline-offset: -2px;
+}
 .heading {
   margin-bottom: 25px;
 }
@@ -146,6 +185,10 @@
   flex-wrap: wrap;
   margin-bottom: 20px;
   gap: 14px;
+  background: var(--surface-card);
+  padding: 12px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--line);
 }
 .chips label {
   gap: 4px;
@@ -224,7 +267,9 @@
   z-index: 26;
   display: grid;
   align-items: center;
-  background: #181924ef;
+  background: var(--glass-panel);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
 }
 .wall {
   position: relative;
@@ -233,8 +278,17 @@
   position: absolute;
   left: 0;
   top: 0;
+  background: var(--surface-card);
+  border-radius: var(--radius-card);
+  box-shadow: inset 0 0 0 1px #ffffff0d;
+  --inset: clamp(7px, 1vw, 11px);
+}
+.tile .credit {
+  padding-inline: var(--inset);
+  padding-bottom: 3px;
 }
 .tile .row {
+  padding-inline: var(--inset) 4px;
   height: 39px;
   font-size: 13px;
   color: #dddde5;
@@ -244,10 +298,18 @@
   display: grid;
   place-items: center;
   background: linear-gradient(155deg, #26272c, #1c1d21);
-  border-radius: 11px;
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
   overflow: hidden;
   width: 100%;
   color: #a1a4b4;
+}
+.preview::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 1px solid #ffffff26;
+  pointer-events: none;
 }
 .preview > svg {
   width: 27px;
@@ -271,9 +333,9 @@
   bottom: 10px;
   right: 10px;
   padding: 3px 7px;
-  background: #0c0c10ad;
-  backdrop-filter: blur(16px);
-  border-radius: 6px;
+  background: var(--glass-badge);
+  box-shadow: inset 0 0 0 1px var(--glass-edge);
+  border-radius: var(--radius-pill);
   color: white;
   font-size: 12px;
   gap: 5px;

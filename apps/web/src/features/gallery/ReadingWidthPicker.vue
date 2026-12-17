@@ -80,7 +80,7 @@ watch(open, (shown, _, cleanup) => {
     </button>
     <div
       v-if="open"
-      class="width-panel"
+      class="width-panel glass-menu"
       role="group"
       :aria-label="$t('最大宽度')"
     >
@@ -148,13 +148,6 @@ watch(open, (shown, _, cleanup) => {
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 6px;
-  border: 1px solid #ffffff18;
-  border-radius: 14px;
-  background: #1d1e22;
-  box-shadow:
-    inset 0 1px #ffffff06,
-    0 3px 8px #08091229,
-    0 12px 32px #08091252;
   transition: opacity var(--motion-press) var(--motion-out);
   @starting-style {
     opacity: 0;

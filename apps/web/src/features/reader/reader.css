@@ -41,7 +41,10 @@
   inset: 8px auto auto 8px;
   width: 44px;
   height: 44px;
-  background: #1118;
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  border-color: var(--glass-edge);
   color: white;
   border-radius: 50%;
 }

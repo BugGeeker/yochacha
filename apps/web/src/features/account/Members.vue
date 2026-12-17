@@ -384,7 +384,8 @@ article,
 }
 .list {
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--radius-card);
+  background: var(--surface-card);
   overflow: hidden;
 }
 article {

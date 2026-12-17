@@ -14,18 +14,21 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  border-bottom: 1px solid var(--line);
+  padding: 3px;
+  background: var(--surface-card);
+  box-shadow: inset 0 0 0 1px var(--line);
+  border-radius: var(--radius-pill);
 }
 .task-tabs button:not(.icon) {
   padding: 10px 12px;
   color: var(--muted);
   font-weight: 550;
-  border-bottom: 2px solid transparent;
+  border-radius: var(--radius-pill);
   min-height: 44px;
 }
 .task-tabs button[aria-pressed="true"] {
-  border-color: var(--accent);
-  color: var(--accent);
+  background: var(--surface-selected);
+  color: var(--fg);
 }
 .task-tabs button:hover {
   color: var(--fg);
@@ -77,7 +80,7 @@
   text-align: left;
   gap: 14px;
   padding: 15px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-card);
 }
 .batch-row:hover,
 .resume:hover {
@@ -89,7 +92,7 @@
   height: 36px;
   background: #a9abff12;
   padding: 8px;
-  border-radius: 10px;
+  border-radius: var(--radius-card);
 }
 .batch-row > svg:last-child {
   color: var(--muted);
@@ -194,7 +197,7 @@ progress::-webkit-progress-value {
     place-items: end center;
   }
   :global(.modal.wide:has(.task-panel)) {
-    border-radius: 20px 20px 0 0;
+    border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
     max-height: 94dvh;
     padding: 16px 14px max(18px, env(safe-area-inset-bottom));
   }
@@ -249,7 +252,7 @@ progress::-webkit-progress-value {
   flex-wrap: wrap;
   gap: 6px 18px;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background: #9994ff0c;
   color: var(--muted);
   font-size: 12px;

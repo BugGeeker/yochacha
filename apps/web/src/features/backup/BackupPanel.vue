@@ -351,9 +351,9 @@ function remove(id: string) {
 }
 .task-row,
 .restore-check {
-  background: var(--bg);
+  background: var(--surface-card);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   padding: 14px;
   gap: 10px;
   overflow-wrap: anywhere;

@@ -388,8 +388,8 @@ function remove() {
   }
   .modal:has(.profile-editor) {
     width: 100%;
+    border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
     max-height: 96dvh;
-    border-radius: 18px 18px 0 0;
     padding: 18px 18px calc(16px + env(safe-area-inset-bottom));
   }
   .profile-editor {
@@ -401,7 +401,7 @@ function remove() {
   .profile-editor .profile-actions {
     position: sticky;
     bottom: calc(-16px - env(safe-area-inset-bottom));
-    background: var(--panel);
+    background: var(--surface-dialog);
     padding: 12px 0 calc(16px + env(safe-area-inset-bottom));
     margin-bottom: calc(-16px - env(safe-area-inset-bottom));
     z-index: 1;

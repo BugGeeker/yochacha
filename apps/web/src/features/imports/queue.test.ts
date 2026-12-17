@@ -32,16 +32,16 @@ it("重试批次时跳过服务端已确认的连续文件", async () => {
 });
 
 it("批次已关闭时允许退出，其他取消错误仍然显示", async () => {
-  const fetch = vi.fn();
-  vi.stubGlobal("fetch", fetch);
-  fetch.mockResolvedValueOnce(
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  fetchMock.mockResolvedValueOnce(
     Response.json({ code: "missing" }, { status: 404 }),
   );
   await expect(discardBatch("closed")).resolves.toBeUndefined();
   for (const status of [403, 404, 500]) {
-    fetch.mockResolvedValueOnce(new Response(null, { status }));
+    fetchMock.mockResolvedValueOnce(new Response(null, { status }));
     await expect(discardBatch("open")).rejects.toMatchObject({ status });
   }
-  fetch.mockRejectedValueOnce(new TypeError("断开"));
+  fetchMock.mockRejectedValueOnce(new TypeError("断开"));
   await expect(discardBatch("open")).rejects.toThrow("断开");
 });

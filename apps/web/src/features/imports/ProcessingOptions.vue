@@ -203,12 +203,13 @@ h3 small {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   padding: 4px;
   gap: 3px;
-  background: var(--bg);
-  border-radius: 11px;
+  background: var(--surface-input);
+  box-shadow: inset 0 0 0 1px var(--line);
+  border-radius: var(--radius-pill);
 }
 .formats button {
   min-height: 36px;
-  border-radius: 8px;
+  border-radius: var(--radius-pill);
   color: var(--muted);
   font-size: 14px;
   font-weight: 550;
@@ -219,9 +220,8 @@ h3 small {
   color: white;
 }
 .formats button[aria-pressed="true"] {
-  background: #333458;
-  color: #dedfff;
-  box-shadow: inset 0 0 0 1px #a9abff77;
+  background: var(--surface-selected);
+  color: white;
 }
 summary {
   display: flex;

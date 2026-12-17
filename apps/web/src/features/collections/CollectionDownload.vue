@@ -187,7 +187,7 @@ async function confirm() {
     </div>
   </Modal>
   <Teleport to="body">
-    <div v-if="notice" class="download-notice" role="status">
+    <div v-if="notice" class="download-notice glass-menu" role="status">
       <Download />
       <div>
         {{ $t("下载已交给浏览器") }}
@@ -221,11 +221,7 @@ async function confirm() {
   left: 50%;
   transform: translateX(-50%);
   z-index: 20;
-  background: var(--panel);
-  border: 1px solid var(--line);
   padding: 12px 16px;
-  box-shadow: 0 8px 35px #0006;
-  border-radius: 12px;
   width: max-content;
   max-width: calc(100vw - 32px);
   pointer-events: none;
