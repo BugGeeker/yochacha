@@ -5,7 +5,15 @@ import { usePendingCovers } from "../composables/usePendingCovers";
 import { readDrop } from "../features/imports/sources";
 import { isInternalDrag } from "../shared/drag";
 
-import { watch, ref, defineAsyncComponent, shallowRef, provide } from "vue";
+import { toggleAlbums } from "../features/collections/organize";
+import {
+  computed,
+  watch,
+  ref,
+  defineAsyncComponent,
+  shallowRef,
+  provide,
+} from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { usePanels } from "../features/gallery/usePanels";
 import { links } from "../features/gallery/navigation";
@@ -19,6 +27,8 @@ import { useDirectoryLayout } from "../features/creators/useDirectoryLayout";
 import Directory from "../features/creators/Directory.vue";
 import {
   Button,
+  CheckBoxField,
+  Check,
   BackToTop,
   Plus,
   Images,
@@ -44,6 +54,9 @@ import Wall from "../features/gallery/Wall.vue";
 import Reader from "../features/reader/Reader.vue";
 const ImportPanel = defineAsyncComponent(
   () => import("../features/imports/ImportPanel.vue"),
+);
+const OrganizeDialog = defineAsyncComponent(
+  () => import("../features/collections/OrganizeDialog.vue"),
 );
 const Editor = defineAsyncComponent(
   () => import("../features/collections/Editor.vue"),
@@ -186,6 +199,27 @@ const editor = ref<Card>(),
   uploader = ref<InstanceType<typeof ImportPanel>>(),
   drag = ref(false);
 const downloading = ref(false);
+const selecting = ref(false);
+const pickedAlbums = shallowRef<Card[]>([]);
+const pickedIds = computed(() => new Set(pickedAlbums.value.map((c) => c.id)));
+const loadedSelected = computed(
+  () => displayed.value.filter((c) => pickedIds.value.has(c.id)).length,
+);
+function exitSelection() {
+  selecting.value = false;
+  pickedAlbums.value = [];
+}
+function clickTile(i: number) {
+  const item = displayed.value[i];
+  if (selecting.value && item)
+    pickedAlbums.value = toggleAlbums(pickedAlbums.value, [item]);
+  else select(i);
+}
+function merged() {
+  exitSelection();
+  refresh();
+  emit("refresh");
+}
 const showTop = useBackToTop(
   () =>
     downloading.value ||
@@ -249,6 +283,7 @@ watch(
   () => route.path,
   () => {
     panel.value = undefined;
+    exitSelection();
     progress.value = 1;
     if (filters.value) toggleFilters();
   },
@@ -417,6 +452,14 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
           </button>
           <div v-else class="inline tool-strip">
             <Button
+              v-if="!selecting"
+              variant="ghost"
+              :aria-label="$t('选择作品集')"
+              @click="selecting = true"
+              ><Check /><span class="desktop">{{ $t("选择") }}</span></Button
+            >
+            <Button
+              v-if="!selecting"
               variant="ghost"
               :aria-label="$t('新建作品集')"
               @click="edit()"
@@ -516,6 +559,14 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
             class="inline profile-tools tool-strip"
           >
             <Button
+              v-if="!selecting"
+              variant="ghost"
+              :aria-label="$t('选择作品集')"
+              @click="selecting = true"
+              ><Check /><span class="desktop">{{ $t("选择") }}</span></Button
+            >
+            <Button
+              v-if="!selecting"
               variant="ghost"
               :aria-label="$t('新建作品集')"
               @click="edit()"
@@ -577,6 +628,35 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
             >{{ $t(link.label) }}</Button
           >
         </div>
+        <div v-if="selecting" class="merge-bar row">
+          <CheckBoxField
+            :label="$t('全选已加载')"
+            :disabled="!displayed.length"
+            :model-value="
+              !!displayed.length && loadedSelected === displayed.length
+            "
+            :indeterminate="
+              !!loadedSelected && loadedSelected < displayed.length
+            "
+            @update:model-value="
+              pickedAlbums = toggleAlbums(pickedAlbums, displayed)
+            "
+          />
+          <div class="inline">
+            <span aria-live="polite">{{
+              $t("已选 {count} 项", { count: pickedAlbums.length })
+            }}</span>
+            <Button
+              variant="primary"
+              :disabled="pickedAlbums.length < 2"
+              @click="panel = 'merge'"
+              >{{ $t("合并作品集") }}</Button
+            >
+            <Button variant="ghost" @click="exitSelection">{{
+              $t("取消")
+            }}</Button>
+          </div>
+        </div>
         <div v-if="error" class="row">
           <p role="alert" class="error">{{ $t(error) }}</p>
           <Button @click="refresh">{{ $t("重试") }}</Button>
@@ -612,7 +692,8 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
           :restoring="restoring"
           :previous="!!previous && !loading && viewing == null"
           @previous="load('previous')"
-          @select="select"
+          :picked="selecting ? pickedIds : undefined"
+          @select="clickTile"
           @edit="edit"
           @load="load('next')"
         />
@@ -683,6 +764,14 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
     <div v-if="drag" class="drag" @dragleave="drag = false">
       <h2>{{ $t("松开以预览导入") }}</h2>
     </div>
+    <OrganizeDialog
+      v-if="panel === 'merge'"
+      :albums="pickedAlbums"
+      @close="panel = undefined"
+      @selection="pickedAlbums = $event"
+      @uncertain="merged"
+      @done="merged"
+    />
     <ImportPanel
       v-if="panel === 'import'"
       ref="uploader"
@@ -743,6 +832,40 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
 </template>
 
 <style scoped>
+.merge-bar {
+  position: sticky;
+  top: 65px;
+  z-index: 2;
+  padding: 8px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  margin: 0 0 20px;
+  background: var(--surface-dialog);
+  box-shadow: var(--glass-shadow);
+  gap: 6px 12px;
+  flex-wrap: wrap;
+}
+.merge-bar .inline {
+  margin-left: auto;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.merge-bar .inline span {
+  font-size: 13px;
+  color: var(--muted);
+}
+@media (max-width: 600px) {
+  .merge-bar .btn {
+    padding-inline: 10px;
+  }
+  .merge-bar {
+    top: 62px;
+  }
+  .merge-bar .inline {
+    gap: 5px;
+  }
+}
+
 .directory-heading {
   margin-bottom: 16px;
 }

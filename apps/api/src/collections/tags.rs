@@ -73,9 +73,10 @@ pub(super) async fn write_tags(
     if names.len() > 100 {
         return Err(bad("单项标签过多"));
     }
-    sqlx::query("DELETE FROM tags WHERE owner=? AND target=?")
+    sqlx::query("DELETE FROM tags WHERE owner=? AND target=? AND kind=?")
         .bind(owner)
         .bind(target)
+        .bind(kind)
         .execute(&mut **tx)
         .await?;
     for name in names {

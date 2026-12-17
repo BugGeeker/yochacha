@@ -23,7 +23,9 @@ export function usePanels() {
   }
   const { open: mobile, toggle, hide } = useDisclosure();
   const { open: filters, toggle: toggleFilters } = useDisclosure();
-  const panel = ref<"studio" | "creator" | "editor" | "share" | "import">();
+  const panel = ref<
+    "studio" | "creator" | "editor" | "share" | "import" | "merge"
+  >();
   return {
     manage,
     openManage,

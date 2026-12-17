@@ -7,7 +7,7 @@ import { ref, computed, onMounted, onUnmounted, watch, nextTick } from "vue";
 import { type Card } from "@yochacha/api-client";
 import ReadingImage from "../media/ReadingImage.vue";
 import { listImageId, listImageUrl } from "../media/listImages";
-import { Images, Image, Film, Play, ActionMenu } from "@yochacha/ui";
+import { Images, Image, Film, Play, ActionMenu, Check } from "@yochacha/ui";
 import { videoDuration } from "../media/videoCaption";
 import { coverPosition } from "../media/coverPosition";
 const props = defineProps<{
@@ -17,6 +17,7 @@ const props = defineProps<{
   previous: boolean;
   collection: boolean;
   restoring?: string;
+  picked?: ReadonlySet<string>;
 }>();
 const emit = defineEmits<{
   select: [number];
@@ -154,6 +155,8 @@ watch(
     >
       <button
         class="preview"
+        :aria-pressed="picked?.has(c.id)"
+        :class="{ 'is-picked': picked?.has(c.id) }"
         :style="{ height: h + 'px' }"
         :aria-label="c.title"
         @click="emit('select', i)"
@@ -182,6 +185,9 @@ watch(
             c.kind === 'collection' ? Images : c.kind === 'video' ? Film : Image
           "
         />
+        <span v-if="picked" class="pick-indicator"
+          ><Check v-if="picked.has(c.id)"
+        /></span>
         <span v-if="c.kind === 'collection'" class="badge"
           ><Images />{{ c.count }}</span
         >
@@ -214,7 +220,7 @@ watch(
           {{ $t("重试") }}
         </button>
         <ActionMenu
-          v-if="!c.grant"
+          v-if="!c.grant && !picked"
           :items="
             c.kind === 'collection'
               ? [
@@ -265,3 +271,29 @@ watch(
     </article>
   </div>
 </template>
+
+<style scoped>
+.preview.is-picked {
+  box-shadow: 0 0 0 3px var(--accent);
+}
+.pick-indicator {
+  position: absolute;
+  left: 9px;
+  top: 9px;
+  width: 23px;
+  height: 23px;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid white;
+  border-radius: 7px;
+  background: #14151a8a;
+  color: white;
+}
+.is-picked .pick-indicator {
+  background: var(--primary, #6668d8);
+}
+.pick-indicator svg {
+  width: 17px;
+  height: 17px;
+}
+</style>

@@ -380,6 +380,14 @@ pub async fn reap(app: App) {
         {
             tracing::warn!("下载清单清理失败");
         }
+        if sqlx::query("DELETE FROM organize_receipts WHERE expires<=?")
+            .bind(now())
+            .execute(&app.db)
+            .await
+            .is_err()
+        {
+            tracing::warn!("整理回执清理失败");
+        }
         let mut attempts = app.attempts.lock().await;
         prune_attempts(&mut attempts, Instant::now());
         shrink_after_peak(&mut attempts);

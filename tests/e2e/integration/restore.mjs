@@ -100,6 +100,25 @@ try {
   const grant = await a("collections/" + collection.id + "/shares", {
     username: recipient.username,
   });
+  // Merge a private mixed-media collection into an already shared target.
+  const source = await a("collections", { title: "Temporary" });
+  await a(
+    "collections/" + source.id + "/items",
+    { items: [vid, book], revision: 0 },
+    "PUT",
+  );
+  const merge = {
+    kind: "merge",
+    sourceIds: [source.id],
+    targetId: collection.id,
+  };
+  const organize = "collections/organize/";
+  const { previewToken } = await a(organize + "preview", merge);
+  await a(organize + "commit", {
+    operationId: randomUUID(),
+    previewToken,
+    request: merge,
+  });
   const path = "assets/" + asset;
   const original = await a(path + "/playback");
   const file = path + "/variants/" + original.id;
@@ -158,6 +177,19 @@ try {
   await a("sessions", owner);
   assert((await a(file)).equals(src));
   assert.equal((await a(bookPath)).page, 4);
+  await a("collections/" + source.id, undefined, "GET", 404);
+  assert.deepEqual(
+    (await a("collections/" + collection.id)).items
+      .map((item) => item.id)
+      .sort(),
+    [asset, book, vid].sort(),
+  );
+  assert.deepEqual(
+    await b(
+      "assets/" + book + "/variants/" + before.version + "?grant=" + grant.id,
+    ),
+    sourcePdf,
+  );
   assert(
     (await a("assets/" + book + "/variants/" + before.version)).equals(
       sourcePdf,

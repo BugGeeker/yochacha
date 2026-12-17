@@ -166,6 +166,34 @@ async function run(encrypted) {
       (c) => c.title === "Review",
     ).id;
     const journal = "collections/" + pid;
+    // Detach two issues and append them back in the opposite order.
+    // The periodical's presentation must still drive detail, ZIP and paging.
+    const organize = async (request) => {
+      const { previewToken } = await a("collections/organize/preview", request);
+      return a("collections/organize/commit", {
+        operationId: password(),
+        request,
+        previewToken,
+      });
+    };
+    const separated = await organize({
+      kind: "split",
+      sourceId: pid,
+      assetIds: [issues.items[0], issues.items[1]],
+      newCollection: { title: "Draft" },
+      keepSource: false,
+    });
+    assert.deepEqual(
+      (await a("collections/" + separated.targetId)).items.map(
+        (item) => item.publicationYear,
+      ),
+      [2026, 2024],
+    );
+    await organize({
+      kind: "merge",
+      sourceIds: [separated.targetId],
+      targetId: pid,
+    });
     assert.deepEqual(
       (await a(journal)).items.map((item) => item.publicationYear),
       [2026, 2025, 2024],
@@ -269,6 +297,17 @@ with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as z:
     const joined = (await a(path)).items.map((v) => v.id);
     assert.equal(joined.filter((id) => id === stale.items[0]).length, 1);
     assert(!joined.includes(missing.items[0]));
+    const moved = await organize({
+      kind: "split",
+      sourceId: c.id,
+      assetIds: [one, two],
+      newCollection: { title: "Reading" },
+      keepSource: false,
+    });
+    assert.equal((await a(path)).cover, null);
+    assert.equal((await a("collections/" + moved.targetId)).items.length, 2);
+    assert.deepEqual(await a(pos), saved);
+    assert.deepEqual(await a(stream), data);
     console.log("PDF OK", encrypted);
   } finally {
     await s.close();

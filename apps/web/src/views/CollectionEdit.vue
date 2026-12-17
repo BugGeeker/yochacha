@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import OrganizeDialog from "../features/collections/OrganizeDialog.vue";
 import PrivacyButton from "../shared/PrivacyButton.vue";
 import CategoryField from "../shared/CategoryField.vue";
 provideCategories();
@@ -28,6 +29,7 @@ import {
   SelectField,
   CheckBoxField,
   ArrowLeft,
+  ArrowLeftRight,
   ArrowUp,
   ArrowDown,
   LockKeyhole,
@@ -95,7 +97,14 @@ const sortOptions = computed(
     ] as const,
 );
 const panel = ref<
-  "upload" | "save" | "remove" | "dissolve" | "reload" | "leave"
+  | "upload"
+  | "save"
+  | "remove"
+  | "dissolve"
+  | "reload"
+  | "leave"
+  | "move"
+  | "beforeMove"
 >();
 const grid = ref<HTMLElement>(),
   uploader = ref<InstanceType<typeof ImportPanel>>();
@@ -177,8 +186,9 @@ function closeViewer() {
   else void router.replace({ query: {} });
 }
 let answer: ((leave: boolean) => void) | undefined;
+const reloadingMove = ref(false);
 onBeforeRouteLeave(() => {
-  if (busy.value) return false;
+  if (busy.value && !reloadingMove.value) return false;
   if (!dirty.value) return true;
   if (answer) return false;
   panel.value = "leave";
@@ -254,6 +264,43 @@ async function commit(upload = false) {
     if (upload) panel.value = "upload";
     else back();
   } else panel.value = undefined;
+}
+const movingIds = ref<string[]>([]);
+async function beginMove() {
+  if (locked.value || !count.value) return;
+  const ids = chosen.value.map((c) => c.id);
+  if (dirty.value) {
+    if (panel.value !== "beforeMove") {
+      panel.value = "beforeMove";
+      return;
+    }
+    if (!(await save()) || !mounted || panel.value !== "beforeMove") {
+      closePanel();
+      return;
+    }
+    const available = new Set(items.value.map((c) => c.id));
+    selected.value = new Set(ids.filter((i) => available.has(i)));
+    if (selected.value.size !== ids.length) {
+      stale.value = true;
+      closePanel();
+      return;
+    }
+  }
+  movingIds.value = ids;
+  panel.value = "move";
+}
+async function moved() {
+  clear();
+  emit("refresh");
+  // The commit has already completed. Allow opening the target during
+  // this read, but never offer the old list for editing after a failed read.
+  reloadingMove.value = true;
+  try {
+    await load();
+    if (error.value) stale.value = true;
+  } finally {
+    reloadingMove.value = false;
+  }
 }
 function confirmRemoval() {
   remove();
@@ -490,6 +537,9 @@ watch(panel, async (next) => {
                 @click="pick(single.id)"
                 ><Images />{{ $t("设为封面") }}</Button
               >
+              <Button :disabled="locked || !!dragging" @click="beginMove"
+                ><ArrowLeftRight />{{ $t("移动到…") }}</Button
+              >
               <CollectionDownload
                 v-model:open="downloading"
                 :id="id"
@@ -566,6 +616,14 @@ watch(panel, async (next) => {
       @go="go"
       @close="closeViewer"
     />
+    <OrganizeDialog
+      v-if="panel === 'move'"
+      :source="id"
+      :asset-ids="movingIds"
+      @uncertain="moved"
+      @done="moved"
+      @close="closePanel()"
+    />
     <ImportPanel
       v-if="panel === 'upload'"
       ref="uploader"
@@ -574,10 +632,11 @@ watch(panel, async (next) => {
       @success="uploaded"
     />
     <Modal
-      v-else-if="panel"
+      v-else-if="panel && panel !== 'move'"
       :open="true"
       :title="
         {
+          beforeMove: $t('保存并继续'),
           save: $t('保存后上传'),
           remove: $t('从作品集移出'),
           dissolve: $t('解散作品集'),
@@ -588,7 +647,10 @@ watch(panel, async (next) => {
       @update:open="closePanel()"
     >
       <div class="stack">
-        <p v-if="panel === 'remove'">
+        <p v-if="panel === 'beforeMove'">
+          {{ $t("继续前需要保存当前更改。取消移动不会撤销已保存的更改。") }}
+        </p>
+        <p v-else-if="panel === 'remove'">
           {{
             $t(
               "保存后将从本集移出 {count} 项作品。作品仍在「全部媒体」中，其他作品集不受影响。",
@@ -605,7 +667,7 @@ watch(panel, async (next) => {
         <p v-else-if="panel === 'dissolve'">
           {{
             $t(
-              "解散后将停止共享。仅属于此作品集的照片和视频将从图库中永久删除，其他作品集中的媒体会保留。此操作无法撤销。",
+              "解散后将停止共享。仅属于此作品集的照片、视频和 PDF将从图库中永久删除，其他作品集中的媒体会保留。此操作无法撤销。",
             )
           }}
         </p>
@@ -615,7 +677,14 @@ watch(panel, async (next) => {
             $t("取消")
           }}</Button>
           <Button
-            v-if="panel === 'remove'"
+            v-if="panel === 'beforeMove'"
+            variant="primary"
+            :loading="busy"
+            @click="beginMove"
+            >{{ $t("保存并继续") }}</Button
+          >
+          <Button
+            v-else-if="panel === 'remove'"
             variant="danger"
             @click="confirmRemoval"
             >{{ $t("确认移出") }}</Button

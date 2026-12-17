@@ -1,4 +1,6 @@
 [
+  ["POST", "/api/collections/organize/preview", "previewCollectionOrganize"],
+  ["POST", "/api/collections/organize/commit", "commitCollectionOrganize"],
   ["GET", "/api/categories", "listCategories"],
   ["POST", "/api/categories", "createCategory"],
   ["PUT", "/api/categories/{id}", "updateCategory"],

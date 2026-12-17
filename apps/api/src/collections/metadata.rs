@@ -35,7 +35,7 @@ pub(super) struct Edit {
 }
 
 // 省略保留原值，显式 null 清空关联。
-fn nullable_string<'de, D: serde::Deserializer<'de>>(
+pub(super) fn nullable_string<'de, D: serde::Deserializer<'de>>(
     d: D,
 ) -> std::result::Result<Option<Option<String>>, D::Error> {
     Option::<String>::deserialize(d).map(Some)

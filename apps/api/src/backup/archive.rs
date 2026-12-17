@@ -87,9 +87,11 @@ async fn snapshot(app: &App, task: &str, dirs: &Scratch) -> Result<Snapshot> {
         )
         .await?;
     // Browser download tickets belong to this installation only.
-    sqlx::raw_sql("DELETE FROM login_sessions; DELETE FROM zip_downloads;")
-        .execute(&copy)
-        .await?;
+    sqlx::raw_sql(
+        "DELETE FROM login_sessions; DELETE FROM zip_downloads; DELETE FROM organize_receipts;",
+    )
+    .execute(&copy)
+    .await?;
     let entries = inventory(&copy).await?;
     let (schema,users,assets,collections):(i64,i64,i64,i64)=sqlx::query_as("SELECT (SELECT user_version FROM pragma_user_version),(SELECT count(*) FROM users),(SELECT count(*) FROM assets WHERE original_size IS NOT NULL),(SELECT count(*) FROM collections)").fetch_one(&copy).await?;
     copy.close().await;

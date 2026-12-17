@@ -122,6 +122,25 @@ for (const encrypted of [false, true]) {
       username: member.username,
     });
     const cpath = "collections/" + album.id;
+    // Merge a duplicate, then verify that only the live library can replay its receipt.
+    const duplicate = await a("collections", { title: "duplicate" });
+    await a(
+      "collections/" + duplicate.id + "/items",
+      { items: [asset], revision: 0 },
+      "PUT",
+    );
+    const merge = {
+      kind: "merge",
+      sourceIds: [duplicate.id],
+      targetId: album.id,
+    };
+    const receipt = {
+      request: merge,
+      operationId: password(),
+      previewToken: (await a("collections/organize/preview", merge))
+        .previewToken,
+    };
+    const merged = await a("collections/organize/commit", receipt);
     const before = await a(cpath);
     await a(
       cpath + "/order",
@@ -310,7 +329,7 @@ for (const encrypted of [false, true]) {
       token,
     );
     const plan = await b(preview, source, "POST", 200, token);
-    assert.equal(plan.manifest.schema, 21);
+    assert.equal(plan.manifest.schema, 22);
     assert.equal(plan.manifest.assets, 2);
     await b(
       "admin/restores/" + plan.id + "/start",
@@ -360,6 +379,8 @@ for (const encrypted of [false, true]) {
     assert.deepEqual(await receiver(reading + "&grant=" + grant.id), webp);
     await receiver("admin/backups", undefined, "GET", 403);
     await b("sessions", login);
+    assert.deepEqual(await a("collections/organize/commit", receipt), merged);
+    await b("collections/organize/commit", receipt, "POST", 404);
     assert.equal((await b("status")).skinTone, "sakura");
     assert.equal((await receiver("status")).fnosImport, false);
     await receiver("fnos/imports", undefined, "GET", 403);

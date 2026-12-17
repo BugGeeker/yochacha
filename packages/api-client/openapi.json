@@ -2465,6 +2465,362 @@
         ],
         "type": "string"
       },
+      "OrganizeCommit": {
+        "additionalProperties": false,
+        "properties": {
+          "operationId": {
+            "type": "string"
+          },
+          "previewToken": {
+            "type": "string"
+          },
+          "request": {
+            "$ref": "#/components/schemas/OrganizeRequest"
+          }
+        },
+        "required": [
+          "request",
+          "previewToken",
+          "operationId"
+        ],
+        "type": "object"
+      },
+      "OrganizeCount": {
+        "properties": {
+          "after": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "before": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "creators": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recipients": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "removesCover": {
+            "type": "boolean"
+          },
+          "snapshot": {
+            "description": "Fingerprint of stored state before applying edits, independent of selection.",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "creators",
+          "snapshot",
+          "before",
+          "after",
+          "recipients",
+          "removesCover"
+        ],
+        "type": "object"
+      },
+      "OrganizeInfo": {
+        "properties": {
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cover": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "creators": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "issue": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "studio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "creators",
+          "issue",
+          "tags"
+        ],
+        "type": "object"
+      },
+      "OrganizeMetadata": {
+        "additionalProperties": false,
+        "properties": {
+          "cover": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "creators": {
+            "items": {
+              "$ref": "#/components/schemas/CreditInput"
+            },
+            "type": "array"
+          },
+          "issue": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "studio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "studioId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "creators",
+          "issue"
+        ],
+        "type": "object"
+      },
+      "OrganizePreview": {
+        "properties": {
+          "addedCount": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "counts": {
+            "items": {
+              "$ref": "#/components/schemas/OrganizeCount"
+            },
+            "type": "array"
+          },
+          "overlapCount": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "previewToken": {
+            "type": "string"
+          },
+          "removedCollectionIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "target": {
+            "$ref": "#/components/schemas/OrganizeInfo"
+          },
+          "targetRecipientCount": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "targetRecipients": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "previewToken",
+          "counts",
+          "addedCount",
+          "overlapCount",
+          "removedCollectionIds",
+          "targetRecipientCount",
+          "targetRecipients",
+          "target"
+        ],
+        "type": "object"
+      },
+      "OrganizeRequest": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "merge"
+                ],
+                "type": "string"
+              },
+              "metadata": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/OrganizeMetadata"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "sourceIds": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "targetId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sourceIds",
+              "targetId",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "assetIds": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "keepSource": {
+                "type": "boolean"
+              },
+              "kind": {
+                "enum": [
+                  "move"
+                ],
+                "type": "string"
+              },
+              "sourceId": {
+                "type": "string"
+              },
+              "targetId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sourceId",
+              "targetId",
+              "assetIds",
+              "keepSource",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "assetIds": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "keepSource": {
+                "type": "boolean"
+              },
+              "kind": {
+                "enum": [
+                  "split"
+                ],
+                "type": "string"
+              },
+              "newCollection": {
+                "$ref": "#/components/schemas/SplitInfo"
+              },
+              "sourceId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sourceId",
+              "newCollection",
+              "assetIds",
+              "keepSource",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "OrganizeResult": {
+        "properties": {
+          "addedCount": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "removedCollectionIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "revisions": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "targetCount": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "targetId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "targetId",
+          "targetCount",
+          "addedCount",
+          "removedCollectionIds",
+          "revisions"
+        ],
+        "type": "object"
+      },
       "Page": {
         "properties": {
           "items": {
@@ -3116,6 +3472,18 @@
         },
         "required": [
           "skinTone"
+        ],
+        "type": "object"
+      },
+      "SplitInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
         ],
         "type": "object"
       },
@@ -6151,6 +6519,134 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Created"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "tags": [
+          "作品集与共享"
+        ]
+      }
+    },
+    "/api/collections/organize/commit": {
+      "post": {
+        "operationId": "commitCollectionOrganize",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Yochacha",
+            "required": true,
+            "schema": {
+              "enum": [
+                "1"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizeCommit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizeResult"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "tags": [
+          "作品集与共享"
+        ]
+      }
+    },
+    "/api/collections/organize/preview": {
+      "post": {
+        "operationId": "previewCollectionOrganize",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Yochacha",
+            "required": true,
+            "schema": {
+              "enum": [
+                "1"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizePreview"
                 }
               }
             },

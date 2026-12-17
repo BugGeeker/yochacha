@@ -591,6 +591,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/collections/organize/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["commitCollectionOrganize"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/collections/organize/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["previewCollectionOrganize"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/creators": {
         parameters: {
             query?: never;
@@ -1949,6 +1981,81 @@ export interface components {
         };
         /** @enum {string} */
         OrderMode: "original" | "global" | "manual";
+        OrganizeCommit: {
+            operationId: string;
+            previewToken: string;
+            request: components["schemas"]["OrganizeRequest"];
+        };
+        OrganizeCount: {
+            after: number;
+            before: number;
+            creators: string[];
+            id: string | null;
+            recipients: number;
+            removesCover: boolean;
+            /** @description Fingerprint of stored state before applying edits, independent of selection. */
+            snapshot: string;
+            title: string;
+        };
+        OrganizeInfo: {
+            category?: string | null;
+            cover?: string | null;
+            creators: string[];
+            /** Format: int32 */
+            issue: number;
+            studio?: string | null;
+            tags: string[];
+            title: string;
+        };
+        OrganizeMetadata: {
+            cover?: string | null;
+            creators: components["schemas"]["CreditInput"][];
+            /** Format: int32 */
+            issue: number;
+            studio?: string | null;
+            studioId?: string | null;
+            title: string;
+        };
+        OrganizePreview: {
+            addedCount: number;
+            counts: components["schemas"]["OrganizeCount"][];
+            overlapCount: number;
+            previewToken: string;
+            removedCollectionIds: string[];
+            target: components["schemas"]["OrganizeInfo"];
+            targetRecipientCount: number;
+            targetRecipients: string[];
+        };
+        OrganizeRequest: {
+            /** @enum {string} */
+            kind: "merge";
+            metadata?: components["schemas"]["OrganizeMetadata"] | null;
+            sourceIds: string[];
+            targetId: string;
+        } | {
+            assetIds: string[];
+            keepSource: boolean;
+            /** @enum {string} */
+            kind: "move";
+            sourceId: string;
+            targetId: string;
+        } | {
+            assetIds: string[];
+            keepSource: boolean;
+            /** @enum {string} */
+            kind: "split";
+            newCollection: components["schemas"]["SplitInfo"];
+            sourceId: string;
+        };
+        OrganizeResult: {
+            addedCount: number;
+            removedCollectionIds: string[];
+            revisions: {
+                [key: string]: number;
+            };
+            targetCount: number;
+            targetId: string;
+        };
         Page: {
             items: components["schemas"]["Card"][];
             nextCursor: string | null;
@@ -2107,6 +2214,9 @@ export interface components {
         SkinTone: "off" | "natural" | "peach" | "sakura";
         SkinTonePreference: {
             skinTone: components["schemas"]["SkinTone"];
+        };
+        SplitInfo: {
+            title: string;
         };
         Start: {
             admin: string;
@@ -3880,6 +3990,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Success"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    commitCollectionOrganize: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Yochacha": "1";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizeCommit"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizeResult"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    previewCollectionOrganize: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Yochacha": "1";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizeRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizePreview"];
                 };
             };
             400: components["responses"]["Error"];
