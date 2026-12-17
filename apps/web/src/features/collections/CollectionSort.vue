@@ -2,7 +2,13 @@
 import ReadingImage from "../media/ReadingImage.vue";
 import { computed, ref, watch } from "vue";
 import { VueDraggable, type DraggableEvent } from "vue-draggable-plus";
-import { Check, Film, Image, ScanEye, GripVertical } from "@yochacha/ui";
+import {
+  CheckBoxField,
+  Film,
+  Image,
+  ScanEye,
+  GripVertical,
+} from "@yochacha/ui";
 import { mediaUrl, playback } from "../media/variants";
 import { listImageUrl } from "../media/listImages";
 import { type Card } from "@yochacha/api-client";
@@ -136,18 +142,14 @@ function click(event: MouseEvent, c: Card, i: number) {
           />
           <component v-else :is="c.kind === 'video' ? Film : Image" />
         </button>
-        <button
+        <CheckBoxField
           v-if="!picking"
-          type="button"
           class="pick"
-          role="checkbox"
-          :aria-checked="selected.has(c.id)"
+          :model-value="selected.has(c.id)"
           :aria-label="$t('选择 ') + c.title"
           :disabled="disabled"
           @click="emit('toggle', i, $event.shiftKey)"
-        >
-          <span><Check v-if="selected.has(c.id)" /></span>
-        </button>
+        />
         <button
           type="button"
           class="peek"
@@ -262,7 +264,6 @@ function click(event: MouseEvent, c: Card, i: number) {
   right: 0;
   transition: opacity 0.14s;
 }
-.pick span,
 .peek svg {
   border-radius: 6px;
   background: #111218a8;
@@ -270,22 +271,6 @@ function click(event: MouseEvent, c: Card, i: number) {
   display: grid;
   place-items: center;
   backdrop-filter: blur(8px);
-}
-.pick span {
-  border: 1.5px solid #fffe;
-  width: 20px;
-  height: 20px;
-}
-.pick svg {
-  width: 14px;
-  height: 14px;
-  stroke-width: 3;
-}
-.chosen .pick span {
-  background: var(--button);
-  border-color: #d8d9ff;
-}
-.peek svg {
   padding: 5px;
   width: 27px;
   height: 27px;
@@ -420,15 +405,11 @@ function click(event: MouseEvent, c: Card, i: number) {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .photo::after,
-  .pick span {
+  .photo::after {
     transition:
       background-color 0.16s,
       border-color 0.16s,
       box-shadow 0.18s;
-  }
-  .pick svg {
-    animation: checked 0.18s var(--motion-out);
   }
   .drag-preview div {
     animation: checked 0.16s var(--motion-out);

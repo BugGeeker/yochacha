@@ -11,6 +11,7 @@ import {
 } from "@yochacha/api-client";
 import {
   Button,
+  CheckBoxField,
   HardDrive,
   Modal,
   TextField,
@@ -183,19 +184,15 @@ function save() {
             $t(user.admin ? "管理员" : user.pending ? "等待首次登录" : "成员")
           }}</small>
         </div>
-        <label
+        <CheckBoxField
           v-if="!user.admin && user.fnosImport !== undefined"
           class="fnos-permission"
-        >
-          <input
-            type="checkbox"
-            :checked="user.fnosImport"
-            :disabled="busy"
-            :aria-label="$t('允许从 fnOS 导入') + ' ' + user.username"
-            @click.prevent="toggleFnos(user)"
-          />
-          <span>{{ $t("允许从 fnOS 导入") }}</span>
-        </label>
+          :model-value="user.fnosImport"
+          :disabled="busy"
+          :aria-label="$t('允许从 fnOS 导入') + ' ' + user.username"
+          :label="$t('允许从 fnOS 导入')"
+          @update:model-value="toggleFnos(user)"
+        />
         <button
           class="icon"
           :aria-label="$t('修改用户名') + ' ' + user.username"
@@ -310,37 +307,7 @@ function save() {
   cursor: pointer;
   margin-right: 12px;
 }
-.fnos-permission input {
-  appearance: none;
-  flex: none;
-  position: relative;
-  background: var(--line);
-  width: 34px;
-  height: 20px;
-  margin: 0;
-  border: 1px solid color-mix(in srgb, var(--muted) 50%, transparent);
-  border-radius: 16px;
-  cursor: pointer;
-}
-.fnos-permission input::before {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  background: var(--fg);
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  transition: transform 0.15s;
-}
-.fnos-permission input:checked {
-  background: var(--button);
-  border-color: var(--accent);
-}
-.fnos-permission input:checked::before {
-  transform: translateX(14px);
-}
-.fnos-permission:has(:checked) {
+.fnos-permission.checked {
   color: var(--accent);
 }
 @media (max-width: 600px) {

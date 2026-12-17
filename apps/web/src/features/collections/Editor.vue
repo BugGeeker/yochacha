@@ -12,7 +12,13 @@ import { computed, ref, onMounted, watch } from "vue";
 import { useAction } from "../../shared/useAction";
 import { type Card, type Creator, type Summary } from "@yochacha/api-client";
 import { collectionLabel, message } from "../../shared/format";
-import { Button, Modal, TextField, TagField } from "@yochacha/ui";
+import {
+  Button,
+  CheckBoxField,
+  Modal,
+  TextField,
+  TagField,
+} from "@yochacha/ui";
 import { checkedTags } from "./checkedTags";
 const props = defineProps<{
   card?: Card;
@@ -162,10 +168,11 @@ function save() {
               count: destination.recipients,
             })
           }}</small>
-          <label
-            ><input type="checkbox" v-model="confirmed" :disabled="busy" />
-            {{ $t("确认加入已共享作品集") }}</label
-          >
+          <CheckBoxField
+            v-model="confirmed"
+            :disabled="busy"
+            :label="$t('确认加入已共享作品集')"
+          />
         </template>
         <footer class="inline">
           <Button

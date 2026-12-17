@@ -157,17 +157,11 @@
   gap: 5px;
 }
 .selection label,
+.selection .yo-checkbox,
 .selected {
   cursor: pointer;
   min-height: 36px;
   white-space: nowrap;
-}
-.selection input {
-  accent-color: var(--button);
-  width: 16px;
-  height: 16px;
-  margin: 0 2px 0 0;
-  cursor: pointer;
 }
 .instructions,
 .selected {

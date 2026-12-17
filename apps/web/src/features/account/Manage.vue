@@ -6,7 +6,7 @@ import ReleaseFooter from "./ReleaseFooter.vue";
 import CdnPanel from "./CdnPanel.vue";
 import BackupPanel from "../backup/BackupPanel.vue";
 import { ref } from "vue";
-import { Button, ArrowLeft } from "@yochacha/ui";
+import { Button, CheckBoxField, ArrowLeft } from "@yochacha/ui";
 import { useAction } from "../../shared/useAction";
 import { type Status } from "@yochacha/api-client";
 import { languages, type Locale } from "../../locale";
@@ -192,19 +192,21 @@ function save() {
             />
             <small>{{ $t("修改时长仅影响后续授权。") }}</small>
           </label> </template
-        ><label v-if="tab === 'storage'" class="choice"
-          ><input
-            type="checkbox"
-            v-model="encrypted"
-            :disabled="status.fixed || status.hasProfileImages"
-          />{{ $t("仅加密媒体文件")
-          }}<small>{{
-            status.fixed
-              ? $t("首次入库后已固定")
-              : status.hasProfileImages
-                ? $t("请先移除所有头像和背景图，再切换存储模式")
-                : $t("切换会结束所有登录会话")
-          }}</small></label
+        ><CheckBoxField
+          v-if="tab === 'storage'"
+          v-model="encrypted"
+          class="choice"
+          :disabled="status.fixed || status.hasProfileImages"
+          ><span
+            >{{ $t("仅加密媒体文件")
+            }}<small>{{
+              status.fixed
+                ? $t("首次入库后已固定")
+                : status.hasProfileImages
+                  ? $t("请先移除所有头像和背景图，再切换存储模式")
+                  : $t("切换会结束所有登录会话")
+            }}</small></span
+          ></CheckBoxField
         >
         <div class="row save-row">
           <small role="status">{{ $t(note) }}</small><Button

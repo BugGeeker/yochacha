@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { SlidersHorizontal } from "@yochacha/ui";
+import { CheckBoxField, SlidersHorizontal } from "@yochacha/ui";
 import type { ImageSettings, VideoSettings } from "@yochacha/api-client";
 import { imageFormats, videoFormats, qualities } from "../../shared/processing";
 import { translate as t } from "../../locale";
@@ -86,18 +86,11 @@ const unchanged = computed(
           />
         </div>
         <div class="quality">
-          <label class="row"
-            >{{ $t("画质") }}
-            <input
-              type="checkbox"
-              :checked="image.quality != null"
-              @change="
-                image.quality = ($event.target as HTMLInputElement).checked
-                  ? 85
-                  : null
-              "
-            />
-          </label>
+          <CheckBoxField
+            :model-value="image.quality != null"
+            :label="$t('画质')"
+            @update:model-value="image.quality = $event ? 85 : null"
+          />
           <div class="row" v-if="image.quality != null">
             <input
               type="range"
@@ -285,20 +278,13 @@ details[open] summary b {
   width: 100%;
   accent-color: var(--accent);
 }
-.fields input[type="checkbox"] {
-  width: 18px;
-  height: 18px;
-  min-height: 0;
-  margin: 0;
-}
 .fields input[type="range"] {
   padding: 0;
   border: 0;
   height: 44px;
   margin: 0;
 }
-.quality label {
-  cursor: pointer;
+.quality :deep(.yo-checkbox) {
   min-height: 44px;
   margin-block: -12px;
 }

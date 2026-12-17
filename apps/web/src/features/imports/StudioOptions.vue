@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick } from "vue";
-import { ChevronRight } from "@yochacha/ui";
+import { CheckBoxField, ChevronRight } from "@yochacha/ui";
 
 const expanded = defineModel<boolean>("expanded", { required: true });
 const recognize = defineModel<boolean>("recognize", { required: true });
@@ -23,10 +23,11 @@ async function toggle(event: MouseEvent) {
     <small v-if="recognize">{{ $t("按目录识别") }}</small>
   </button>
   <template v-if="expanded">
-    <label class="inline">
-      <input type="checkbox" v-model="recognize" />
-      {{ $t("按目录识别厂牌 / 创作者 / 作品集和期号") }}
-    </label>
+    <CheckBoxField
+      v-model="recognize"
+      class="inline"
+      :label="$t('按目录识别厂牌 / 创作者 / 作品集和期号')"
+    />
     <slot />
   </template>
 </template>

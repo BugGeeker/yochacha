@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { probeMessage } from "./probeMessage";
 import { computed, onMounted, onUnmounted, ref } from "vue";
-import { Button, TextField } from "@yochacha/ui";
+import { Button, CheckBoxField, TextField } from "@yochacha/ui";
 import { cdnSettings, saveCdn, type CdnSettings } from "@yochacha/api-client";
 import { useAction } from "../../shared/useAction";
 import {
@@ -266,9 +266,13 @@ const sample = computed(
             </select></label
           >
         </div>
-        <label v-for="[key, label] in flags" :key="key" class="choice"
-          ><input type="checkbox" v-model="config[key]" />{{ $t(label) }}</label
-        >
+        <CheckBoxField
+          v-for="[key, label] in flags"
+          :key="key"
+          v-model="config[key]"
+          class="choice"
+          :label="$t(label)"
+        />
         <details>
           <summary>{{ $t("高级设置") }}</summary>
           <div class="stack">

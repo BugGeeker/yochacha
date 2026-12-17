@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { locale } from "../../locale";
-import { TextField } from "@yochacha/ui";
+import { CheckBoxField, TextField } from "@yochacha/ui";
 import { bytes } from "../../shared/format";
 import type { Preview } from "@yochacha/api-client";
 defineProps<{ plan: Preview; setup?: boolean }>();
@@ -40,10 +40,10 @@ const date = (time: number) =>
       autocomplete="off"
       required
     />
-    <label class="choice"
-      ><input type="checkbox" required v-model="confirm" />{{
-        $t("已核对快照，确认开始全库恢复")
-      }}</label
-    >
+    <CheckBoxField
+      v-model="confirm"
+      class="choice"
+      :label="$t('已核对快照，确认开始全库恢复')"
+    />
   </div>
 </template>
