@@ -1,6 +1,23 @@
-import { uploadAsset, commitImport, type Batch } from "@yochacha/api-client";
+import {
+  ApiError,
+  abortImport,
+  uploadAsset,
+  commitImport,
+  type Batch,
+} from "@yochacha/api-client";
 import type { Ref } from "vue";
 import type { Entry } from "./sources";
+// A concurrent cancellation or a lost commit response can leave no open
+// batch to abort. Close the dialog without retrying the import.
+export async function discardBatch(batch: string) {
+  try {
+    await abortImport({ batch });
+  } catch (e) {
+    if (!(e instanceof ApiError && e.status === 404 && e.code === "missing"))
+      throw e;
+  }
+}
+
 export async function uploadPending(
   batch: Batch,
   entries: Entry[],

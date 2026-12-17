@@ -99,7 +99,14 @@ async function run(encrypted) {
     const preview = await scan();
     assert.equal(preview.total, 3);
     assert.equal(preview.skipped, 1);
-    await a("fnos/scans/" + preview.id + "?offset=0", undefined, "GET", 404);
+    const unavailable = await a(
+      "fnos/scans/" + preview.id + "?offset=0",
+      undefined,
+      "GET",
+      404,
+      { "accept-language": "zh-CN" },
+    );
+    assert.equal(unavailable.message, "扫描结果已失效，请重新选择目录并扫描");
     const start = (scan) => ({
       request: randomUUID(),
       scan: scan.id,
@@ -107,6 +114,13 @@ async function run(encrypted) {
       destinations: [{ folder: "相册", group: "new:测试" }],
       order: scan.items.map((_, i) => i),
     });
+    const mismatch = await b(
+      "fnos/imports",
+      { ...start(preview), destinations: [] },
+      "POST",
+      400,
+    );
+    assert.equal(mismatch.code, "invalid");
     const request = start(preview);
     request.destinations[0].catalog = { albumCategory: "comic" };
     await rename(join(folder, "2.png"), join(dir, "saved"));

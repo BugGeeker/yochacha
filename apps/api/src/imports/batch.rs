@@ -161,8 +161,9 @@ pub(super) async fn prepare(
             sqlx::query("SELECT id FROM collections WHERE owner=? AND id=?")
                 .bind(&u.id)
                 .bind(cid)
-                .fetch_one(&mut **tx)
-                .await?;
+                .fetch_optional(&mut **tx)
+                .await?
+                .ok_or_else(|| super::unavailable("所选作品集不可用，请重新选择"))?;
         } else if !item.group.is_empty() {
             let name = item
                 .group
@@ -171,8 +172,12 @@ pub(super) async fn prepare(
             gallery::title(name)?;
         }
         let meta = item.catalog.clone().unwrap_or_default();
-        crate::collections::categories::validate(tx, &u.id, meta.category.as_deref()).await?;
-        crate::collections::categories::validate(tx, &u.id, meta.album_category.as_deref()).await?;
+        crate::collections::categories::validate(tx, &u.id, meta.category.as_deref())
+            .await
+            .map_err(super::explain_missing("所选分类不可用，请重新选择"))?;
+        crate::collections::categories::validate(tx, &u.id, meta.album_category.as_deref())
+            .await
+            .map_err(super::explain_missing("所选分类不可用，请重新选择"))?;
         if meta
             .publication_year
             .is_some_and(|v| !(1..=9999).contains(&v))
@@ -203,7 +208,12 @@ pub(super) async fn prepare(
         for input in requested {
             let key = input.key();
             if let std::collections::hash_map::Entry::Vacant(e) = people.entry(key.clone()) {
-                e.insert(input.pin(tx, &u.id).await?);
+                e.insert(
+                    input
+                        .pin(tx, &u.id)
+                        .await
+                        .map_err(super::explain_missing("所选创作者不可用，请重新选择"))?,
+                );
             }
             let pinned = &people[&key];
             if !unique.insert(pinned.key()) {
@@ -221,7 +231,9 @@ pub(super) async fn prepare(
         // Pin existing names to their IDs before upload, even if renamed before commit.
         // Leave new names pending so an aborted batch creates no studios.
         if let std::collections::hash_map::Entry::Vacant(entry) = studios.entry(input) {
-            crate::studios::validate(tx, &u.id, input.0, studio_name).await?;
+            crate::studios::validate(tx, &u.id, input.0, studio_name)
+                .await
+                .map_err(super::explain_missing("所选厂牌不可用，请重新选择"))?;
             let sid = if let Some(name) = studio_name {
                 sqlx::query_scalar::<_, String>("SELECT id FROM studios WHERE owner=? AND name=?")
                     .bind(&u.id)

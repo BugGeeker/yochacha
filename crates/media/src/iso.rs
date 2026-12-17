@@ -95,6 +95,100 @@ pub fn simple_avif(mut data: &[u8]) -> bool {
     meta
 }
 
+// Only for the local ravif encoder. It writes one absolute extent per item,
+// primary item 1, and 7-bit property indices. Reject any change in layout.
+pub(super) fn attach_icc(data: &mut Vec<u8>, icc: &[u8]) -> Option<()> {
+    fn child(d: &[u8], mut pos: usize, end: usize, name: &[u8; 4]) -> Option<(usize, usize)> {
+        while pos < end {
+            let (8, size) = bounds(d.get(pos..end)?)? else {
+                return None;
+            };
+            if size < 8 || size > end - pos {
+                return None;
+            }
+            if &d[pos + 4..pos + 8] == name {
+                return Some((pos, pos + size));
+            }
+            pos += size;
+        }
+        None
+    }
+    fn increase(d: &mut [u8], at: usize, n: u32) -> Option<()> {
+        let v = u32::from_be_bytes(d.get(at..at + 4)?.try_into().ok()?);
+        d[at..at + 4].copy_from_slice(&v.checked_add(n)?.to_be_bytes());
+        Some(())
+    }
+    let (meta, end) = child(data, 0, data.len(), b"meta")?;
+    let (mdat, media_end) = child(data, end, data.len(), b"mdat")?;
+    let (loc, le) = child(data, meta + 12, end, b"iloc")?;
+    let (props, pe) = child(data, meta + 12, end, b"iprp")?;
+    let (container, insert) = child(data, props + 8, pe, b"ipco")?;
+    let (assoc, ae) = child(data, insert, pe, b"ipma")?;
+    if le > insert
+        || data.get(loc + 8..loc + 14)? != b"\0\0\0\0\x44\0"
+        || data.get(assoc + 8..assoc + 12)? != [0; 4]
+        || data.get(assoc + 16..assoc + 18)? != [0, 1]
+    {
+        return None;
+    }
+    let count = u16::from_be_bytes(data.get(loc + 14..loc + 16)?.try_into().ok()?) as usize;
+    if !(1..=2).contains(&count) || le != loc + 16 + count * 14 || assoc + 19 > ae {
+        return None;
+    }
+    if data.get(assoc + 12..assoc + 16)? != (count as u32).to_be_bytes()
+        || assoc + 19 + usize::from(data[assoc + 18]) > ae
+    {
+        return None;
+    }
+    let mut index = 1u8;
+    let mut pos = container + 8;
+    while pos < insert {
+        let (8, size) = bounds(data.get(pos..insert)?)? else {
+            return None;
+        };
+        if size < 8 || size > insert - pos || index >= 127 || &data[pos + 4..pos + 8] == b"colr" {
+            return None;
+        }
+        index += 1;
+        pos += size;
+    }
+    let size = u32::try_from(icc.len() + 12).ok()?;
+    // Every extent must still point to the same coded bytes after insertion.
+    let mut next = mdat + 8;
+    for i in 0..count {
+        let item = loc + 16 + i * 14;
+        if data[item + 2..item + 6] != [0, 0, 0, 1] {
+            return None;
+        }
+        let offset = u32::from_be_bytes(data[item + 6..item + 10].try_into().ok()?) as usize;
+        let length = u32::from_be_bytes(data[item + 10..item + 14].try_into().ok()?) as usize;
+        if offset != next || length == 0 {
+            return None;
+        }
+        next = next.checked_add(length)?;
+    }
+    if next != media_end {
+        return None;
+    }
+    for i in 0..count {
+        increase(data, loc + 16 + i * 14 + 6, size + 1)?;
+    }
+    increase(data, meta, size + 1)?;
+    increase(data, props, size + 1)?;
+    increase(data, container, size)?;
+    increase(data, assoc, 1)?;
+    data[assoc + 18] = data[assoc + 18].checked_add(1)?;
+    data.insert(assoc + 19, index);
+    data.splice(
+        insert..insert,
+        size.to_be_bytes()
+            .into_iter()
+            .chain(*b"colrprof")
+            .chain(icc.iter().copied()),
+    );
+    Some(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

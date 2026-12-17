@@ -15,6 +15,22 @@ pub(crate) fn routes() -> OpenApiRouter<App> {
         .routes(routes!(batch::abort))
 }
 
+// Keep the same status and message for absent and inaccessible resources.
+fn unavailable(message: &'static str) -> crate::http::error::Error {
+    crate::http::error::Error(axum::http::StatusCode::NOT_FOUND, message)
+}
+fn explain_missing(
+    message: &'static str,
+) -> impl FnOnce(crate::http::error::Error) -> crate::http::error::Error {
+    move |e| {
+        if e == crate::http::error::missing() {
+            unavailable(message)
+        } else {
+            e
+        }
+    }
+}
+
 // A detached import has media keys for this manifest only. It cannot be
 // presented as a login session or used to unwrap an arbitrary library item.
 enum Access<'a> {

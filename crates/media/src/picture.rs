@@ -1,4 +1,7 @@
-use crate::{Failure, Result};
+use crate::{
+    Failure, Result,
+    color::{Space, classify},
+};
 use image::{
     DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, ImageReader, codecs::avif::AvifEncoder,
 };
@@ -56,21 +59,29 @@ fn preview_webp(
         webp::Encoder::from_rgb(&rgb(img), w, h).encode_simple(false, quality)
     }
     .map_err(|_| Failure::Encode)?;
-    let encoded = if let Some(icc) = profile.filter(|icc| !icc.is_empty() && !alpha) {
-        // RGB JPEG 的色彩配置随图像传给浏览器。仅向本地编码的单帧 VP8 添加 ICCP。
-        if bytes.get(12..16) != Some(b"VP8 ") {
-            return Err(Failure::Verify);
-        }
-        let mut out = b"RIFF\0\0\0\0WEBPVP8X\x0a\0\0\0\x20\0\0\0".to_vec();
-        out.extend_from_slice(&(w - 1).to_le_bytes()[..3]);
-        out.extend_from_slice(&(h - 1).to_le_bytes()[..3]);
+    let encoded = if let Some(icc) = profile.filter(|icc| !icc.is_empty()) {
+        // libwebp already writes VP8X for transparent images.
+        let (mut out, offset) = match bytes.get(12..16) {
+            Some(b"VP8 ") => {
+                let mut header = b"RIFF\0\0\0\0WEBPVP8X\x0a\0\0\0\x20\0\0\0".to_vec();
+                header.extend_from_slice(&(w - 1).to_le_bytes()[..3]);
+                header.extend_from_slice(&(h - 1).to_le_bytes()[..3]);
+                (header, 12)
+            }
+            Some(b"VP8X") if bytes.len() >= 30 => {
+                let mut header = bytes[..30].to_vec();
+                header[20] |= 0x20;
+                (header, 30)
+            }
+            _ => return Err(Failure::Verify),
+        };
         out.extend_from_slice(b"ICCP");
         out.extend_from_slice(&(icc.len() as u32).to_le_bytes());
         out.extend_from_slice(icc);
         if icc.len() % 2 == 1 {
             out.push(0);
         }
-        out.extend_from_slice(&bytes[12..]);
+        out.extend_from_slice(&bytes[offset..]);
         let len = (out.len() - 8) as u32;
         out[4..8].copy_from_slice(&len.to_le_bytes());
         out
@@ -184,15 +195,21 @@ pub fn profile_picture(input: &[u8], background: bool) -> Result<(Vec<u8>, Optio
 }
 
 pub fn thumbnail(input: &[u8]) -> Result<(i64, i64, Vec<u8>)> {
-    let img = decode(input)?.img;
+    let Decoded { img, icc, .. } = decode(input)?;
+    let profile = icc.as_deref().filter(|p| classify(p) == Space::Wide);
     Ok((
         img.width() as i64,
         img.height() as i64,
-        preview_webp(&img, 640, 82., None)?,
+        preview_webp(&img, 640, 82., profile)?,
     ))
 }
 
-fn encode(img: &DynamicImage, fmt: ImageFormat, q: Option<u8>) -> Result<(Vec<u8>, &'static str)> {
+fn encode(
+    img: &DynamicImage,
+    fmt: ImageFormat,
+    q: Option<u8>,
+    profile: Option<&[u8]>,
+) -> Result<(Vec<u8>, &'static str)> {
     let mut bytes = Vec::new();
     let mime = match fmt {
         ImageFormat::Avif => {
@@ -213,15 +230,24 @@ fn encode(img: &DynamicImage, fmt: ImageFormat, q: Option<u8>) -> Result<(Vec<u8
                     image::ExtendedColorType::Rgb8,
                 )?;
             }
+            if let Some(p) = profile {
+                crate::iso::attach_icc(&mut bytes, p).ok_or(Failure::Verify)?;
+            }
             "image/avif"
         }
         ImageFormat::WebP => {
-            bytes = preview_webp(img, u32::MAX, q.unwrap_or(85) as f32, None)?;
+            bytes = preview_webp(img, u32::MAX, q.unwrap_or(85) as f32, profile)?;
             "image/webp"
         }
         ImageFormat::Jpeg => {
-            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, q.unwrap_or(95))
-                .encode_image(img)?;
+            let mut encoder =
+                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, q.unwrap_or(95));
+            if let Some(p) = profile {
+                encoder
+                    .set_icc_profile(p.to_vec())
+                    .map_err(|_| Failure::Encode)?;
+            }
+            encoder.encode_image(img)?;
             "image/jpeg"
         }
         ImageFormat::Png => {
@@ -231,13 +257,19 @@ fn encode(img: &DynamicImage, fmt: ImageFormat, q: Option<u8>) -> Result<(Vec<u8
                 51..=85 => CompressionType::Default,
                 _ => CompressionType::Fast,
             };
-            PngEncoder::new_with_quality(&mut bytes, compression, FilterType::Adaptive)
-                .write_image(
-                    img.as_bytes(),
-                    img.width(),
-                    img.height(),
-                    img.color().into(),
-                )?;
+            let mut encoder =
+                PngEncoder::new_with_quality(&mut bytes, compression, FilterType::Adaptive);
+            if let Some(p) = profile {
+                encoder
+                    .set_icc_profile(p.to_vec())
+                    .map_err(|_| Failure::Encode)?;
+            }
+            encoder.write_image(
+                img.as_bytes(),
+                img.width(),
+                img.height(),
+                img.color().into(),
+            )?;
             "image/png"
         }
         _ => return Err(Failure::Encode),
@@ -278,16 +310,20 @@ fn reading_webp(img: &DynamicImage, bytes: usize) -> Option<Vec<u8>> {
     ((checked.width(), checked.height()) == (w, h)).then(|| encoded.to_vec())
 }
 
-fn ordinary(img: &DynamicImage, icc: &Option<Vec<u8>>, animated: bool) -> bool {
+fn ordinary(img: &DynamicImage, space: Option<Space>, animated: bool) -> bool {
     !animated
-        && icc.is_none()
+        && matches!(space, None | Some(Space::Srgb))
         && img.color().bits_per_pixel() == u16::from(img.color().channel_count()) * 8
 }
 
 /// Backfill only from a verified, static main file.
 pub fn reading_preview(input: &[u8]) -> Option<Vec<u8>> {
     let decoded = decode(input).ok()?;
-    if !ordinary(&decoded.img, &decoded.icc, decoded.animated) {
+    if !ordinary(
+        &decoded.img,
+        decoded.icc.as_deref().map(classify),
+        decoded.animated,
+    ) {
         return None;
     }
     reading_webp(&decoded.img, input.len())
@@ -313,6 +349,7 @@ pub fn picture(
     let height = img.height() as i64;
     let limit = max_width.unwrap_or(img.width()).min(img.width()).max(1);
     // Even a preview shared with a recipient must respect the requested width.
+    let space = icc.as_deref().map(classify);
     let mut result = Picture {
         width,
         height,
@@ -320,15 +357,17 @@ pub fn picture(
             &img,
             limit.min(640),
             82.,
-            icc.as_deref()
-                .filter(|p| format == Some(ImageFormat::Jpeg) && p.len() <= 1 << 20),
+            icc.as_deref().filter(|p| {
+                space == Some(Space::Wide)
+                    || (format == Some(ImageFormat::Jpeg) && p.len() <= 1 << 20)
+            }),
         )?,
         reading: None,
         output: None,
         fallback: None,
     };
     if output == Output::Original && quality.is_none() && limit == img.width() {
-        if !avif_input && ordinary(&img, &icc, animated) {
+        if !avif_input && ordinary(&img, space, animated) {
             result.reading = reading_webp(&img, bytes);
         }
         return Ok(result);
@@ -342,10 +381,18 @@ pub fn picture(
         result.fallback = Some("动画或特殊图片格式，已保留原文件");
         return Ok(result);
     }
-    if icc.is_some() || img.color().bits_per_pixel() > u16::from(img.color().channel_count()) * 8 {
-        result.fallback = Some("含色彩配置或高位深，已保留原文件");
+    if img.color().bits_per_pixel() > u16::from(img.color().channel_count()) * 8 {
+        result.fallback = Some("图片位深超过 8 位，已保留原文件");
         return Ok(result);
     }
+    let profile = match space {
+        Some(Space::Unknown) => {
+            result.fallback = Some("无法识别色彩配置，已保留原文件");
+            return Ok(result);
+        }
+        Some(Space::Wide) => icc.as_deref(),
+        _ => None,
+    };
     let target = match output {
         Output::Original => format.ok_or(Failure::Probe)?,
         Output::Avif => ImageFormat::Avif,
@@ -356,11 +403,11 @@ pub fn picture(
     } else {
         img
     };
-    match encode(&resized, target, quality) {
+    match encode(&resized, target, quality, profile) {
         Ok(data) => {
             result.width = resized.width() as i64;
             result.height = resized.height() as i64;
-            if !avif_input {
+            if !avif_input && profile.is_none() {
                 result.reading = reading_webp(&resized, data.0.len());
             }
             result.output = Some(data)
@@ -373,6 +420,89 @@ pub fn picture(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn profile_policy() {
+        use moxcms::ColorProfile;
+        let img = DynamicImage::new_rgba8(32, 32);
+        for (profile, space) in [
+            (ColorProfile::new_srgb(), Space::Srgb),
+            (ColorProfile::new_adobe_rgb(), Space::Wide),
+            (ColorProfile::new_display_p3(), Space::Wide),
+            (ColorProfile::new_pro_photo_rgb(), Space::Unknown),
+        ] {
+            let icc = profile.encode().unwrap();
+            assert_eq!(classify(&icc), space);
+            let (input, _) = encode(&img, ImageFormat::Png, None, Some(&icc)).unwrap();
+            if space == Space::Wide {
+                let (_, _, thumb) = thumbnail(&input).unwrap();
+                assert_eq!(decode(&thumb).unwrap().icc.as_ref(), Some(&icc));
+                let (jpg, _) = encode(
+                    &DynamicImage::new_rgb8(32, 32),
+                    ImageFormat::Jpeg,
+                    None,
+                    Some(&icc),
+                )
+                .unwrap();
+                let out = picture(jpg, Output::Original, None, Some(85), false).unwrap();
+                assert_eq!(
+                    decode(&out.output.unwrap().0).unwrap().icc.as_ref(),
+                    Some(&icc)
+                );
+            }
+            for format in [Output::Webp, Output::Original, Output::Avif] {
+                let out = picture(input.clone(), format, Some(16), None, false).unwrap();
+                if space == Space::Unknown {
+                    assert_eq!(out.fallback, Some("无法识别色彩配置，已保留原文件"));
+                    assert!(out.output.is_none());
+                    continue;
+                }
+                assert_eq!(out.fallback, None);
+                let (data, _) = out.output.unwrap();
+                if format == Output::Avif {
+                    assert_eq!(
+                        data.windows(8).any(|v| v == b"colrprof"),
+                        space == Space::Wide
+                    );
+                    if space == Space::Wide {
+                        assert!(data.windows(icc.len()).any(|v| v == icc));
+                    }
+                } else {
+                    let decoded = decode(&data).unwrap();
+                    assert_eq!(decoded.img.width(), 16);
+                    assert_eq!(decoded.icc.as_ref(), (space == Space::Wide).then_some(&icc));
+                }
+            }
+        }
+        let mut buf = Cursor::new(Vec::new());
+        DynamicImage::new_rgb16(16, 16)
+            .write_to(&mut buf, ImageFormat::Png)
+            .unwrap();
+        let out = picture(buf.into_inner(), Output::Webp, None, None, false).unwrap();
+        assert_eq!(out.fallback, Some("图片位深超过 8 位，已保留原文件"));
+        assert!(out.output.is_none());
+    }
+
+    #[test]
+    fn avif_profile_preserves_coded_planes() {
+        let profile = moxcms::ColorProfile::new_display_p3().encode().unwrap();
+        for img in [
+            DynamicImage::new_rgb8(16, 16),
+            DynamicImage::new_rgba8(16, 16),
+        ] {
+            let (mut data, _) = encode(&img, ImageFormat::Avif, None, None).unwrap();
+            let mdat = data.windows(4).position(|v| v == b"mdat").unwrap();
+            let media = data[mdat..].to_vec();
+            let mut invalid = data.clone();
+            let loc = invalid.windows(4).position(|v| v == b"iloc").unwrap();
+            invalid[loc + 18] ^= 1;
+            assert!(crate::iso::attach_icc(&mut invalid, &profile).is_none());
+            crate::iso::attach_icc(&mut data, &profile).unwrap();
+            assert!(data.ends_with(&media));
+            assert!(!crate::simple_avif(&data));
+            assert!(crate::iso::attach_icc(&mut data, &profile).is_none());
+        }
+    }
+
     fn png() -> Vec<u8> {
         let mut buf = Cursor::new(Vec::new());
         DynamicImage::new_rgba8(80, 120)
@@ -394,9 +524,11 @@ mod tests {
         assert!(reading_webp(&photo, 65535).is_none());
         assert!(reading_webp(&DynamicImage::new_rgb8(1279, 300), 100_000).is_none());
         assert!(reading_webp(&DynamicImage::new_rgb8(1280, 5121), 100_000).is_none());
-        assert!(!ordinary(&photo, &None, true));
-        assert!(!ordinary(&photo, &Some(vec![1]), false));
-        assert!(!ordinary(&DynamicImage::new_rgb16(1280, 800), &None, false));
+        assert!(!ordinary(&photo, None, true));
+        assert!(!ordinary(&photo, Some(Space::Unknown), false));
+        assert!(!ordinary(&photo, Some(Space::Wide), false));
+        assert!(ordinary(&photo, Some(Space::Srgb), false));
+        assert!(!ordinary(&DynamicImage::new_rgb16(1280, 800), None, false));
         let cache = reading_webp(&photo, 100_000).unwrap();
         let image = image::load_from_memory(&cache).unwrap();
         assert_eq!((image.width(), image.height()), (960, 600));

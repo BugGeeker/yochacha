@@ -24,8 +24,8 @@ import { computed, ref, shallowRef, onUnmounted, watch } from "vue";
 import { useAction } from "../../shared/useAction";
 import { type Creator, type Summary } from "@yochacha/api-client";
 import { readDrop, walk, type Source, type Entry } from "./sources";
-import { uploadPending } from "./queue";
-import { beginImport, abortImport, type Batch } from "@yochacha/api-client";
+import { discardBatch, uploadPending } from "./queue";
+import { beginImport, type Batch } from "@yochacha/api-client";
 export function useImport(creator = "", collection = "", studio = "") {
   const studios = ref<Studio[]>([]);
   const recognize = ref(false);
@@ -491,7 +491,7 @@ export function useImport(creator = "", collection = "", studio = "") {
   }
   function discard(fn: () => void) {
     void run(async () => {
-      if (batch.value) await abortImport({ batch: batch.value.id });
+      if (batch.value) await discardBatch(batch.value.id);
       fn();
     });
   }

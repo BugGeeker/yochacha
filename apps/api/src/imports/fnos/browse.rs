@@ -141,7 +141,7 @@ pub(super) fn get(app: &App, u: &User, epoch: i64, id: &str) -> Result<Arc<Scan>
         .get(id)
         .filter(|s| s.owner == u.id && s.epoch == epoch && s.expires > now())
         .cloned()
-        .ok_or_else(missing)
+        .ok_or_else(|| super::super::unavailable("扫描结果已失效，请重新选择目录并扫描"))
 }
 fn collect(
     paths: &Roots,
@@ -317,7 +317,9 @@ pub(super) async fn read(
         .take(1000)
         .any(|i| !roots.contains_key(&i.source.root))
     {
-        return Err(missing());
+        return Err(super::super::unavailable(
+            "请在 fnOS 应用设置中添加允许访问的路径",
+        ));
     }
     recheck(&app, &u, epoch).await?;
     Ok(scan.page(id, q.offset))

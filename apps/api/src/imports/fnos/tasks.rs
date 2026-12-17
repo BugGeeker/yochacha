@@ -116,14 +116,20 @@ pub(super) async fn start(
     for indexes in req.order.chunks(5000) {
         let mut items = Vec::new();
         for &n in indexes {
-            let f = scan.items.get(n).ok_or_else(missing)?;
-            if !seen.insert(n) || !roots.contains_key(&f.source.root) {
-                return Err(bad("请求参数无效"));
+            let f = scan
+                .items
+                .get(n)
+                .ok_or_else(|| bad("导入列表与扫描结果不匹配，请重新扫描"))?;
+            if !seen.insert(n) {
+                return Err(bad("导入列表与扫描结果不匹配，请重新扫描"));
+            }
+            if !roots.contains_key(&f.source.root) {
+                return Err(bad("请在 fnOS 应用设置中添加允许访问的路径"));
             }
             let d = individual
                 .get(&n)
                 .or_else(|| dest.get(&f.folder))
-                .ok_or_else(missing)?;
+                .ok_or_else(|| bad("导入列表与扫描结果不匹配，请重新扫描"))?;
             items.push(Item {
                 name: f.name.clone(),
                 kind: f.kind.clone(),

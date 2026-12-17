@@ -16,7 +16,11 @@ use std::collections::HashMap;
     responses((status = 200, body = Success))
 )]
 pub(super) async fn commit(State(app): State<App>, u: User, Path(batch): Path<String>) -> Reply {
-    finish(&app, super::Access::Local(&u), &batch, None).await
+    finish(&app, super::Access::Local(&u), &batch, None)
+        .await
+        .map_err(super::explain_missing(
+            "提交失败，请检查导入批次和目标作品集",
+        ))
 }
 
 #[derive(serde::Deserialize, utoipa::ToSchema)]
@@ -39,7 +43,11 @@ pub(super) async fn review(
     Path(batch): Path<String>,
     axum::Json(review): axum::Json<AudienceReview>,
 ) -> Reply {
-    finish(&app, super::Access::Local(&u), &batch, Some(review)).await
+    finish(&app, super::Access::Local(&u), &batch, Some(review))
+        .await
+        .map_err(super::explain_missing(
+            "提交失败，请检查导入批次和目标作品集",
+        ))
 }
 
 pub(super) async fn finish(

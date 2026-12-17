@@ -49,7 +49,11 @@ pub(super) async fn upload(
     Path((batch, a)): Path<(String, String)>,
     body: Body,
 ) -> Reply {
-    receive(&app, super::Access::Local(&u), &batch, &a, body, None).await
+    receive(&app, super::Access::Local(&u), &batch, &a, body, None)
+        .await
+        .map_err(super::explain_missing(
+            "导入批次或待上传文件不可用，请检查导入记录",
+        ))
 }
 pub(super) async fn receive(
     app: &App,
