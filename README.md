@@ -20,6 +20,7 @@
   <a href="#快速开始">快速开始</a> ·
   <a href="deploy/install.md">部署升级</a> ·
   <a href="deploy/usage.md">使用指南</a> ·
+  <a href="#让-ai-给创作者和厂牌配图">AI 配图</a> ·
   <a href="#交流与反馈">交流反馈</a>
 </p>
 
@@ -90,6 +91,10 @@ docker compose up -d --wait --pull always
 | 图包 | [分组标签](deploy/usage.md#创作者与各期作品) · [阅读与封面](deploy/usage.md#阅读与封面) · [打包下载](deploy/usage.md#下载作品集与所选作品) |
 | 媒体 | [导入格式](deploy/usage.md#选择导入格式) · [转码性能](deploy/usage.md#调整转码性能) · [缓存预加载](deploy/usage.md#阅读缓存与预加载) |
 | 管理 | [账号安全](deploy/usage.md#登录与账号安全) · [备份与恢复](deploy/backup.md) · [CDN 加速](deploy/cdn/README.md) |
+
+## 让 AI 给创作者和厂牌配图
+
+把 [配图技能（SKILL.md）](skills/yochacha-creator-photos/SKILL.md) 发给 AI，按提示提供登录信息，它会自动登录并补齐头像和背景图。
 
 ## 从源码开发
 
