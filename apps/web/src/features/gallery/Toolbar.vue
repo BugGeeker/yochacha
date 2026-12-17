@@ -3,11 +3,14 @@ import { watch, ref, onMounted, onUnmounted } from "vue";
 import {
   Button,
   EyeOff,
+  Image,
+  ImageOff,
   PanelLeft,
   ArrowLeft,
   Search,
   Upload,
 } from "@yochacha/ui";
+import { imagesHidden, toggleImagesHidden } from "../../shared/imageVisibility";
 import type { Mode } from "./useGalleryRoute";
 const props = defineProps<{
   cid: string;
@@ -102,6 +105,15 @@ defineExpose({
     </div>
     <div class="inline">
       <slot name="reading-tools" />
+      <button
+        class="icon"
+        :title="$t(imagesHidden ? '显示图片' : '隐藏图片')"
+        :aria-label="$t(imagesHidden ? '显示图片' : '隐藏图片')"
+        :aria-pressed="imagesHidden"
+        @click="toggleImagesHidden"
+      >
+        <ImageOff v-if="imagesHidden" /><Image v-else />
+      </button>
       <button
         class="icon"
         :title="$t('快速隐藏 (Shift + Esc)')"

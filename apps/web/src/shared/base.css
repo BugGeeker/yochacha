@@ -56,3 +56,11 @@ hr {
   min-width: 0;
   text-align: left;
 }
+html.images-hidden img,
+html.images-hidden .tone-image {
+  filter: blur(24px);
+}
+html.images-hidden .profile-avatar img,
+html.images-hidden .brand img {
+  filter: none;
+}
