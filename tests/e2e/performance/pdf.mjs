@@ -139,7 +139,8 @@ try {
   });
   assert(ranges > 0);
   if (compact) assert(rangeBytes < bytes.length);
-  await reader.getByLabel("阅读模式").selectOption("double");
+  await reader.getByRole("combobox", { name: "阅读模式" }).click();
+  await page.getByRole("option", { name: "双页", exact: true }).click();
   await reader.getByLabel("下一页", { exact: true }).click();
   await rendered(2);
   await rendered(3);

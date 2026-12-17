@@ -158,7 +158,7 @@ function keyboard(e: KeyboardEvent) {
   }
   if (
     e.target instanceof HTMLInputElement ||
-    e.target instanceof HTMLSelectElement
+    (e.target instanceof Element && e.target.closest('[role="combobox"]'))
   )
     return;
   if (e.key === "ArrowLeft" || e.key === "ArrowRight")

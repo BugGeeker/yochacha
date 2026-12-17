@@ -149,14 +149,20 @@ function commitPage(e: Event) {
         <div class="picker wide" @pointerdown="panel = null">
           <component :is="layouts[mode].icon" />
           <SelectField
+            portal-target="dialog.viewer"
             :label="$t('阅读模式')"
             :options="modeOptions"
             v-model="mode"
           />
         </div>
       </template>
-      <div class="picker" :class="{ wide: total > 1 }" @pointerdown="panel = null">
+      <div
+        class="picker"
+        :class="{ wide: total > 1 }"
+        @pointerdown="panel = null"
+      >
         <SelectField
+          portal-target="dialog.viewer"
           :label="$t('缩放')"
           :options="zoomOptions"
           :model-value="String(zoom)"
@@ -209,6 +215,7 @@ function commitPage(e: Event) {
         <div class="setting picker">
           <span>{{ $t("缩放") }}</span>
           <SelectField
+            portal-target="dialog.viewer"
             :label="$t('缩放')"
             :options="zoomOptions"
             :model-value="String(zoom)"

@@ -134,7 +134,7 @@ test("整集和编辑多选都交给浏览器下载，取消不丢失选择或�
     await size(1024);
     await expect(name).toHaveValue("草稿标题");
     expect((await a("collections/" + cid)).title).toBe("四季");
-    await page.getByLabel("全选", { exact: true }).check();
+    await page.getByRole("checkbox", { name: "全选", exact: true }).check();
     await dl.click();
     await expect(dialog).toContainText("3 项作品");
     await dialog.getByRole("button", { name: "取消", exact: true }).click();

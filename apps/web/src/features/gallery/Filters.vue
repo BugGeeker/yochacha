@@ -84,7 +84,9 @@ function setStudio(value: string) {
       :label="t"
       @update:model-value="toggleTag(t, $event)"
     />
-    <small v-if="!props.tags.length">{{ $t("编辑作品或作品集时可添加标签") }}</small>
+    <small v-if="!props.tags.length">{{
+      $t("编辑作品或作品集时可添加标签")
+    }}</small>
     <CheckBoxField
       v-if="props.mode === 'assets'"
       v-model="include"

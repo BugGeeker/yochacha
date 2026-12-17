@@ -181,7 +181,9 @@ const unchanged = computed(
           <SelectField
             :label="$t('最大分辨率')"
             :options="resolutionOptions"
-            :model-value="video.resolution ? String(video.resolution) : emptyValue"
+            :model-value="
+              video.resolution ? String(video.resolution) : emptyValue
+            "
             @update:model-value="setResolution"
           />
         </div>

@@ -120,7 +120,7 @@ test("fnOS 导入表单在不同窗口宽度下保留创作者输入空间和可
             el.querySelector(selector).getBoundingClientRect();
           const author = box(".creator-anchor input"),
             anchor = box(".creator-anchor"),
-            group = box("article select"),
+            group = box('article [role="combobox"][aria-label="分组方式"]'),
             title = box("article input");
           return {
             width: author.width,

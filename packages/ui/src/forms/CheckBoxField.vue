@@ -77,7 +77,9 @@ function click() {
 .yo-checkbox.partial .yo-checkbox-box {
   background: var(--button);
   border-color: var(--button);
-  box-shadow: 0 1px 3px #0003, inset 0 1px #ffffff20;
+  box-shadow:
+    0 1px 3px #0003,
+    inset 0 1px #ffffff20;
 }
 @media (prefers-reduced-motion: no-preference) {
   .yo-checkbox-box {

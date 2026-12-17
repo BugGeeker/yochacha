@@ -20,9 +20,7 @@ const categoryOptions = computed(() => [
       props.filter ? "全部类别" : props.inherit ? "沿用作品集" : "未分类",
     ),
   },
-  ...(props.filter
-    ? [{ value: "none", label: translate("未分类") }]
-    : []),
+  ...(props.filter ? [{ value: "none", label: translate("未分类") }] : []),
   ...presets.map((item) => ({
     value: item.id,
     label: translate(item.name),

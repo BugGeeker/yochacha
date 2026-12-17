@@ -70,7 +70,10 @@ test("从设置下载加密归档并通过浏览器恢复至空库", async ({ pa
     expect(uploads).toBe(1);
     await field("快照中的管理员用户名").fill(login.username);
     await field("快照中的管理员密码").fill(login.password);
-    await page.getByLabel("已核对快照，确认开始全库恢复").check();
+    await expect(button("开始整库恢复")).toBeDisabled();
+    await page
+      .getByRole("checkbox", { name: "已核对快照，确认开始全库恢复" })
+      .check();
     await button("开始整库恢复").click();
     await expect(button("登录")).toBeVisible({ timeout: 25000 });
     await field("用户名").fill(login.username);

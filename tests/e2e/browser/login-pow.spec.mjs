@@ -549,7 +549,7 @@ test("手机登录选项支持五种语言、窄屏和不可用的本地存储",
       }
     }
     await page.setViewportSize({ width: 320, height: 360 });
-    await expect(choice.locator("input")).not.toBeChecked();
+    await expect(choice).not.toBeChecked();
     await field(page, "用户名").fill(login.username);
     await field(page, "密码").fill(login.password);
     await choice.click();

@@ -229,7 +229,7 @@ test("共享匹配需要确认，可以改成私有单件并按类别筛选", as
     });
     const submit = modal.getByRole("button", { name: "导入 1 项" });
     await expect(submit).toBeDisabled();
-    await modal.getByLabel(/确认加入已共享作品集/).check();
+    await modal.getByRole("checkbox", { name: /确认加入已共享作品集/ }).check();
     await expect(submit).toBeEnabled();
     await modal.getByText("仅自己可见").click();
     await modal.locator("summary").click();
@@ -267,7 +267,7 @@ test("共享匹配需要确认，可以改成私有单件并按类别筛选", as
     await page.getByRole("option", { name: /Almanac/ }).click();
     const save = modal.getByRole("button", { name: "保存", exact: true });
     await expect(save).toBeDisabled();
-    await modal.getByLabel("确认加入已共享作品集").check();
+    await modal.getByRole("checkbox", { name: "确认加入已共享作品集" }).check();
     await save.click();
     await expect(modal).toHaveCount(0);
     expect((await a("collections/" + c.id)).items).toHaveLength(1);
@@ -309,7 +309,9 @@ test("共享名单变化时只重新确认，不重复上传 PDF", async ({ page
       mimeType: "application/pdf",
       buffer: pdf(1),
     });
-    const approval = modal.getByLabel(/确认加入已共享作品集/);
+    const approval = modal.getByRole("checkbox", {
+      name: /确认加入已共享作品集/,
+    });
     await approval.check();
     await a(path + "/" + original.id, undefined, "DELETE");
     await shareWith("second");
@@ -362,7 +364,10 @@ test("阅读栏在窄屏和横屏对齐，换文件沿用模式，重新打开�
     const zoom = r.getByRole("combobox", { name: "缩放" });
     const pick = async (control, label) => {
       await control.click();
-      await page.getByRole("option", { name: label, exact: true }).click();
+      await page
+        .locator("dialog.viewer")
+        .getByRole("option", { name: label, exact: true })
+        .click();
     };
     const checkBar = async (width, height) => {
       await page.setViewportSize({ width, height });
@@ -412,6 +417,9 @@ test("阅读栏在窄屏和横屏对齐，换文件沿用模式，重新打开�
     await expect(mode).toBeHidden();
     await settings.click();
     await expect(cover).toHaveAttribute("aria-checked", "true");
+    await pick(zoom, "125%");
+    await expect(zoom).toContainText("125%");
+    await pick(zoom, "100%");
     await checkBar(740, 320);
     expect(
       await r

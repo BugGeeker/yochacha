@@ -63,8 +63,7 @@ const modeOptions = computed(() => [
   })),
   ...props.albums.map((a) => ({
     value: "existing:" + a.id,
-    label:
-      collectionLabel(a) + (a.recipients ? " · " + t("已共享") : ""),
+    label: collectionLabel(a) + (a.recipients ? " · " + t("已共享") : ""),
   })),
 ]);
 function setMode(row: Work, mode: string) {

@@ -16,7 +16,8 @@ import RestorePreview from "./RestorePreview.vue";
 import { computed, ref, watch } from "vue";
 import {
   Button,
-  CheckBoxField, SelectField,
+  CheckBoxField,
+  SelectField,
   TextField,
   Meter,
   RefreshCw,
@@ -289,9 +290,7 @@ function remove(id: string) {
               @change="choose"
           /></label>
           <div v-if="available.length || server" class="field">
-            <span>{{
-              server ? $t("服务器归档") : $t("已上传的备份")
-            }}</span>
+            <span>{{ server ? $t("服务器归档") : $t("已上传的备份") }}</span>
             <SelectField
               :label="server ? $t('服务器归档') : $t('已上传的备份')"
               :options="sourceOptions"

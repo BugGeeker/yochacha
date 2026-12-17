@@ -16,11 +16,12 @@ const props = defineProps<{
   label: string;
   options: readonly { value: T; label: string; disabled?: boolean }[];
   disabled?: boolean;
+  portalTarget?: string;
 }>();
 const model = defineModel<T>({ required: true });
 function update(value: unknown) {
   const next = props.options.find((option) => option.value === value);
-  if (next) model.value = next.value;
+  if (next && !next.disabled && !props.disabled) model.value = next.value;
 }
 </script>
 <template>
@@ -32,7 +33,7 @@ function update(value: unknown) {
     <SelectTrigger class="yo-select-trigger" :aria-label="label"
       ><SelectValue /><SelectIcon as-child><ChevronDown /></SelectIcon
     ></SelectTrigger>
-    <SelectPortal>
+    <SelectPortal :to="portalTarget">
       <SelectContent
         position="popper"
         align="end"
