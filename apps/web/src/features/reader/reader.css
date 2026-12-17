@@ -29,6 +29,13 @@
 .read-image {
   cursor: zoom-in;
 }
+/* Give stationary, visible photos their own paint layer on iOS. Do not
+   keep a compositing layer for each retained full-resolution image. */
+@supports (-webkit-touch-callout: none) {
+  .read-image[aria-busy="false"] img[decoding="sync"] {
+    transform: translateZ(0);
+  }
+}
 .reader .video-expand {
   position: absolute;
   inset: 8px auto auto 8px;

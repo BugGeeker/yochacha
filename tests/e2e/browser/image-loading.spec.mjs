@@ -388,3 +388,133 @@ test("连续阅读三档宽度、位置、按用户保存与自适应选图", as
     await s.close();
   }
 });
+
+test.describe("高像素密度触屏回滑", () => {
+  test.use({ deviceScaleFactor: 3, hasTouch: true });
+
+  test("快速反向滚动漏掉交叉通知时，停手后自行补绘可见图片", async ({
+    page,
+  }) => {
+    const s = await server(0);
+    try {
+      const { url, items } = await album(s, page, 19);
+      const target = items[10].id;
+      // 模拟最后一帧没有收到预加载和可见区域通知，其他元素照常更新。
+      await page.addInitScript((id) => {
+        window.IntersectionObserver = class extends IntersectionObserver {
+          constructor(callback, options) {
+            super(
+              (entries, observer) =>
+                callback(
+                  entries.filter((e) => e.target.dataset.reading !== id),
+                  observer,
+                ),
+              options,
+            );
+          }
+        };
+      }, target);
+      await page.goto(url);
+      const articles = page.locator(".reader article");
+      await expect(articles).toHaveCount(items.length);
+      await articles.evaluateAll(async (rows) => {
+        for (const index of [4, 9, 14, 16, 12, 6, 3, 7, 12, 10]) {
+          await new Promise(requestAnimationFrame);
+          rows[index].scrollIntoView({ block: "center" });
+        }
+      });
+      const row = page.locator("#read-" + target);
+      await expect(row).toBeInViewport();
+      await expect(row.locator(".read-image")).toHaveAttribute(
+        "aria-busy",
+        "false",
+      );
+      await expect(row.locator("img")).toHaveJSProperty("naturalWidth", 1600);
+      // 直接检查视口的截图，元素截图会自动滚动并可能掩盖漏绘。
+      const pixels = await page.screenshot({
+        scale: "css",
+        clip: { x: 110, y: 355, width: 170, height: 125 },
+      });
+      const painted = await page.evaluate(async (png) => {
+        const image = new Image();
+        image.src = "data:image/png;base64," + png;
+        await image.decode();
+        const ctx = document.createElement("canvas").getContext("2d");
+        ctx.drawImage(image, 0, 0);
+        const { data } = ctx.getImageData(0, 0, image.width, image.height);
+        let bright = 0;
+        for (let i = 0; i < data.length; i += 4)
+          if (Math.max(data[i], data[i + 1], data[i + 2]) > 150) bright++;
+        return bright / (data.length / 4);
+      }, pixels.toString("base64"));
+      expect(painted).toBeGreaterThan(0.2);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test("回滑时复用已加载的节点，解码失效才重试并保留预览", async ({ page }) => {
+    const s = await server(0);
+    const retry = Promise.withResolvers();
+    try {
+      const { url, items } = await album(s, page, 12);
+      let requests = 0;
+      await page.route("**/variants/" + items[0].mainImage, async (route) => {
+        if (++requests === 2) await retry.promise;
+        await route.continue();
+      });
+      await page.goto(url);
+      const first = page
+        .locator(".reader article")
+        .first()
+        .locator(".read-image");
+      const main = first.locator("img:not(.read-preview)");
+      await expect(first).toHaveAttribute("aria-busy", "false");
+      await expect(main).toHaveAttribute("decoding", "sync");
+      const image = await main.elementHandle();
+      const trip = async () => {
+        await page.evaluate(() => scrollTo(0, 2200));
+        await expect(first).not.toBeInViewport();
+        await page.evaluate(() => scrollTo(0, 0));
+        await expect(first).toBeInViewport();
+      };
+      await image.evaluate((img) => {
+        const decode = img.decode.bind(img);
+        let rejectOld;
+        img.decode = () => {
+          if (!rejectOld) {
+            img.dataset.checked = "pending";
+            return new Promise((_, reject) => (rejectOld = reject));
+          }
+          return decode().then(() => {
+            rejectOld(new DOMException("过期的解码", "EncodingError"));
+            img.dataset.checked = "yes";
+          });
+        };
+      });
+      await trip();
+      await expect(main).toHaveAttribute("data-checked", "pending");
+      await trip();
+      await expect(main).toHaveAttribute("data-checked", "yes");
+      expect(await image.evaluate((img) => img.isConnected)).toBe(true);
+      expect(requests).toBe(1);
+      await image.evaluate((img) => {
+        img.decode = () =>
+          Promise.reject(new DOMException("解码失败", "EncodingError"));
+      });
+      await trip();
+      await expect(first.locator(".read-preview")).toHaveJSProperty(
+        "naturalWidth",
+        640,
+      );
+      await expect.poll(() => requests).toBe(2);
+      retry.resolve();
+      await expect(first).toHaveAttribute("aria-busy", "false");
+      await expect(main).toHaveJSProperty("naturalWidth", 1600);
+      expect(requests).toBe(2);
+    } finally {
+      retry.resolve();
+      await s.close();
+    }
+  });
+});

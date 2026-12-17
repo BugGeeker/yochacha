@@ -22,6 +22,7 @@ const props = defineProps<{
   paused: boolean;
   near: boolean;
   visible: boolean;
+  settled: boolean;
   pixels: number;
 }>();
 const emit = defineEmits<{
@@ -77,6 +78,11 @@ function ready(url: string) {
   if (url !== src.value) return;
   decoded.value = url;
   photo.value = "ready";
+}
+function retryDecode(url: string) {
+  if (url !== src.value || decoded.value !== url) return;
+  decoded.value = "";
+  photo.value = "preview";
 }
 watch(
   [src, () => props.visible, photo],
@@ -341,8 +347,10 @@ onBeforeUnmount(releaseVideo);
       :retries="attempt ? 0 : 3"
       :alt="card.title"
       wait-for-decode
+      :settled="settled && source === src"
       @load="loaded"
       @decoded="ready(source)"
+      @decode-error="retryDecode(source)"
       @error="source === src && fallback()"
     />
   </button>

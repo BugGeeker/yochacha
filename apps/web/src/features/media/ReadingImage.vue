@@ -11,10 +11,11 @@ const props = defineProps<{
   group?: ThumbnailGroup;
   tone?: SkinTone;
   waitForDecode?: boolean;
+  settled?: boolean;
   // Direct streams have no cached bytes to inspect for an animation header.
   originalFormat?: string | null;
 }>();
-const emit = defineEmits<{ error: []; decoded: [] }>();
+const emit = defineEmits<{ error: []; decoded: []; decodeError: [] }>();
 const { url, failed, blob } = useReadingImage(
   () => props.src,
   () => props.direct,
@@ -24,20 +25,40 @@ const { url, failed, blob } = useReadingImage(
 );
 // Let native load listeners account for the image immediately, even if
 // decoding spans a scroll. Only retire the preview once pixels are ready.
-async function decode(event: Event) {
-  if (!props.waitForDecode) return;
-  const img = event.target as HTMLImageElement;
+const image = ref<HTMLImageElement>();
+let generation = 0;
+async function decode() {
+  const img = image.value;
+  if (!props.waitForDecode || !img?.complete || !img.naturalWidth) return;
+  // A decode started before the fling can finish after the visible retry.
+  const ticket = ++generation;
   const source = url.value;
-  const current = () => img.isConnected && source === url.value;
+  const current = () =>
+    ticket === generation &&
+    img === image.value &&
+    img.isConnected &&
+    source === url.value;
   try {
     await img.decode();
   } catch {
     // A source change or unmount can also interrupt decoding.
-    if (current()) failed();
+    if (current()) {
+      emit("decodeError");
+      failed();
+    }
     return;
   }
   if (current()) emit("decoded");
 }
+// A retained node may have lost its decoded bitmap while offscreen.
+if (props.waitForDecode)
+  watch(
+    () => props.settled,
+    (settled) => {
+      if (settled) void decode();
+    },
+    { flush: "post" },
+  );
 const staticImage = ref(false);
 watch(
   [
@@ -66,9 +87,10 @@ watch(
 <template>
   <img
     v-if="url"
+    ref="image"
     v-tone-image="staticImage ? tone : undefined"
     :src="url"
-    decoding="async"
+    :decoding="settled ? 'sync' : 'async'"
     @load="decode"
     @error="failed"
   />

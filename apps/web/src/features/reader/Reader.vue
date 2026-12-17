@@ -22,12 +22,13 @@ const emit = defineEmits<{
   previous: [];
   progress: [index: number, fraction: number];
 }>();
-const { near, visible, recentVideos, root, tail, times, sizes } = useViewport(
-  props,
-  () => emit("load"),
-  () => emit("previous"),
-  (i, f) => emit("progress", i, f),
-);
+const { near, visible, settled, recentVideos, root, tail, times, sizes } =
+  useViewport(
+    props,
+    () => emit("load"),
+    () => emit("previous"),
+    (i, f) => emit("progress", i, f),
+  );
 const pixels = ref(0);
 defineExpose({ pixels });
 function measure() {
@@ -65,6 +66,7 @@ const { idle, remember } = useRetainedImages(
         idle.has(item.id),
         recentVideos.has(item.id),
         visible.has(item.id),
+        settled.has(item.id),
         covered,
         sizes.get(item.id),
       ]"
@@ -87,6 +89,7 @@ const { idle, remember } = useRetainedImages(
           :key="item.grant ?? item.id"
           :near="near.has(item.id)"
           :visible="!covered && visible.has(item.id)"
+          :settled="!covered && settled.has(item.id)"
           :pixels="pixels"
           :card="item"
           :time="times.get(item.id) ?? 0"
