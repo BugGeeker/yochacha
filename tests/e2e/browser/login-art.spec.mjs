@@ -32,6 +32,11 @@ test("登录插画按屏宽和动态偏好加载，视频失败仍可登录", as
 
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 1280, height: 800 });
+    const form = page.locator("form.credentials");
+    await expect(form).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(form).toHaveCSS("border-top-width", "0px");
+    await expect(form).toHaveCSS("box-shadow", "none");
+    await expect(form).toHaveCSS("padding-inline-start", "0px");
     const cover = page.locator(".album-frame img");
     await cover.evaluate((img) => img.decode());
     expect(requests).toEqual(["webp"]);

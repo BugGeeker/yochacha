@@ -8,6 +8,16 @@ const shot = async (page, name) => {
   if (process.env.YO_LAYOUT)
     await page.screenshot({ path: join(process.env.YO_LAYOUT, name + ".png") });
 };
+async function expectUnframedTile(tile) {
+  await expect(tile).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(tile).toHaveCSS("box-shadow", "none");
+  await expect(tile.locator(".row")).toHaveCSS("padding-inline-start", "0px");
+  const preview = tile.locator(".preview");
+  await expect(preview).toHaveCSS("border-radius", "11px");
+  expect(
+    await preview.evaluate((el) => getComputedStyle(el, "::after").content),
+  ).toBe("none");
+}
 test("从加密初始化到浏览、锁定与恢复访问", async ({ page, browser }) => {
   const s = await server(4496);
   const dir = await mkdtemp(join(tmpdir(), "yo-upload-"));
@@ -76,6 +86,7 @@ test("从加密初始化到浏览、锁定与恢复访问", async ({ page, brows
     await input("创作者").press("Enter");
     await click("导入 25 项");
     await expect(page.locator(".tile")).toHaveCount(2);
+    await expectUnframedTile(page.locator(".tile").filter({ hasText: "习作" }));
     await click("创作者");
     await expect(page).toHaveURL(/\/creators$/);
     await page.getByRole("link", { name: /画室甲/ }).click();
@@ -111,6 +122,7 @@ test("从加密初始化到浏览、锁定与恢复访问", async ({ page, brows
     await click("缩略图");
     await expect(page).toHaveURL(/view=grid/);
     await expect(page.locator(".preview").first()).toBeVisible();
+    await expectUnframedTile(page.locator(".tile").first());
     const start = Date.now();
     await page.locator(".preview").first().click();
     await expect(page.locator(".frame img")).toHaveJSProperty("complete", true);
@@ -143,6 +155,7 @@ test("从加密初始化到浏览、锁定与恢复访问", async ({ page, brows
     await click("关闭预览");
     await click("全部媒体");
     await expect(page.locator(".tile").first()).toBeVisible();
+    await expectUnframedTile(page.locator(".tile").first());
     const ids = new Set();
     for (let i = 0; i < 15; i++) {
       await page.evaluate((y) => window.scrollTo(0, y), i * 400);

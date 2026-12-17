@@ -32,6 +32,14 @@ test("管理员设置页展示缓存的正式版，五语可读且动效只播�
     const release = footer.locator(".release");
     await page.goto(s.base + "/settings");
     await expect(project).toHaveAttribute("href", repo);
+    const form = page.locator("form.preferences");
+    await expect(form).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(form).toHaveCSS("border-top-width", "0px");
+    await expect(form).toHaveCSS("padding-inline-start", "0px");
+    await expect(page.locator(".settings-tabs")).toHaveCSS(
+      "box-shadow",
+      "none",
+    );
     await expect(footer).toContainText("v" + status.version);
     await expect(release).toHaveCount(0);
 

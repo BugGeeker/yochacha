@@ -73,7 +73,7 @@ function unavailable(event: Event) {
   padding: 16px 18px;
   border-radius: var(--radius-card);
   background: var(--surface-card);
-  box-shadow: inset 0 0 0 1px var(--line);
+  box-shadow: inset 0 0 0 1px #ffffff0c;
   color: inherit;
   text-decoration: none;
   transition: background-color 0.18s;

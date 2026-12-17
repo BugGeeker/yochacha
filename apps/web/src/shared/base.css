@@ -28,8 +28,8 @@ hr {
 }
 .choice {
   padding: 13px;
-  border-radius: var(--radius-card);
-  background: var(--surface-card);
+  border-radius: 10px;
+  background: #ffffff04;
   border: 1px solid var(--line);
   gap: 12px;
 }

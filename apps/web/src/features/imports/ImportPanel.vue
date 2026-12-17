@@ -315,7 +315,6 @@ defineExpose({ accept });
   align-items: center;
   padding: 14px 16px;
   background: var(--surface-card);
-  box-shadow: inset 0 0 0 1px var(--line);
   border-radius: var(--radius-card);
 }
 .source-info svg {

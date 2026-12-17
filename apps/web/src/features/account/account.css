@@ -24,16 +24,6 @@
   margin: auto;
   gap: 19px;
 }
-@media (min-width: 871px) {
-  .credentials {
-    width: min(100%, 418px);
-    padding: clamp(22px, 2.3vw, 30px);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-dialog);
-    background: var(--surface-card);
-    box-shadow: var(--glass-shadow);
-  }
-}
 .credentials h1 {
   font-size: 28px;
   letter-spacing: -0.04em;

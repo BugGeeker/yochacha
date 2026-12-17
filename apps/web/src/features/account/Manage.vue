@@ -246,44 +246,38 @@ function save() {
 }
 .settings-tabs {
   display: flex;
-  gap: 2px;
-  padding: 4px;
+  gap: 20px;
   overflow: auto;
   scrollbar-width: none;
-  border-radius: var(--radius-pill);
-  background: var(--glass);
-  box-shadow:
-    inset 0 0 0 1px var(--glass-edge),
-    var(--glass-shadow);
+  border-bottom: 1px solid var(--line);
 }
 .settings-tabs button {
-  flex: 1 0 auto;
-  border-radius: var(--radius-pill);
+  flex: none;
   min-height: 44px;
   color: var(--muted);
   position: relative;
-  padding: 0 12px;
+  padding: 0 3px;
   white-space: nowrap;
   font-size: 14px;
   font-weight: 500;
   outline-offset: -2px;
 }
-.settings-tabs button:hover {
-  background: var(--surface-hover);
-}
 .settings-tabs button[aria-pressed="true"] {
-  background: var(--surface-selected);
   color: var(--fg);
+}
+.settings-tabs button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
 }
 .narrow {
   display: none;
 }
 .preferences {
   gap: 0;
-  background: var(--surface-card);
-  border-radius: var(--radius-menu);
-  border: 1px solid var(--line);
-  padding: 0 clamp(12px, 2vw, 22px) 18px;
 }
 .setting {
   display: grid;
@@ -309,8 +303,8 @@ function save() {
   height: var(--form-control-height);
   padding: 0 11px;
   font-size: 15px;
-  background: var(--surface-input);
-  border-color: var(--glass-edge);
+  background: #ffffff05;
+  border-color: var(--line);
   font-variant-numeric: tabular-nums;
 }
 .save-row {
@@ -352,10 +346,10 @@ function save() {
   }
   .settings-tabs {
     justify-content: space-between;
-    gap: 2px;
+    gap: 8px;
   }
   .settings-tabs button {
-    padding-inline: 5px;
+    flex: 1 0 auto;
     font-size: 13px;
   }
   .wide {
@@ -393,6 +387,9 @@ function save() {
   }
 }
 @media (max-width: 380px) {
+  .settings-tabs {
+    gap: 2px;
+  }
   .settings-tabs button {
     font-size: 12px;
     padding-inline: 2px;

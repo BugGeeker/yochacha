@@ -118,6 +118,14 @@ test("灯箱跟手预览、松手翻页、边界回弹与缩放互斥", async ({
       await expect.poll(left).toBe(0);
     };
     await at(1);
+    const header = page.locator(".viewer > header");
+    await expect(header).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(header).toHaveCSS("border-bottom-width", "0px");
+    for (const action of [".prev", ".next"]) {
+      const arrow = page.locator(".viewer " + action);
+      await expect(arrow).toHaveCSS("backdrop-filter", "none");
+      await expect(arrow).toHaveCSS("box-shadow", "none");
+    }
     await page
       .locator(".viewer")
       .evaluate((el) =>
