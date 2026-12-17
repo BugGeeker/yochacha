@@ -16,7 +16,7 @@ import RestorePreview from "./RestorePreview.vue";
 import { computed, ref, watch } from "vue";
 import {
   Button,
-  SelectField,
+  CheckBoxField, SelectField,
   TextField,
   Meter,
   RefreshCw,
@@ -145,6 +145,7 @@ function submit() {
       archiveKey.value = "";
       if (mode.value === "stream") download(result.taskId);
     } else if (plan.value) {
+      if (!confirm.value) return;
       const id = plan.value.id;
       await startRestore(
         {
@@ -299,11 +300,11 @@ function remove(id: string) {
             />
           </div>
         </template>
-        <label class="choice"
-          ><input type="checkbox" v-model="protect" />{{
-            restore ? $t("备份包已加密") : $t("使用独立密码加密完整备份")
-          }}</label
-        >
+        <CheckBoxField
+          v-model="protect"
+          class="choice"
+          :label="restore ? $t('备份包已加密') : $t('使用独立密码加密完整备份')"
+        />
         <TextField
           v-if="protect"
           v-model="archiveKey"
@@ -330,7 +331,7 @@ function remove(id: string) {
           variant="primary"
           type="submit"
           :loading="busy"
-          :disabled="!!plan?.shortfall"
+          :disabled="!!plan?.shortfall || (restore && !!plan && !confirm)"
           ><component :is="restore ? Upload : Download" />{{
             restore
               ? plan

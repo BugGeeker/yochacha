@@ -24,6 +24,7 @@ import PasswordHint from "./PasswordHint.vue";
 import {
   Mark,
   Button,
+  CheckBoxField,
   TextField,
   SelectField,
   ArrowRight,
@@ -303,7 +304,10 @@ function submit(event: SubmitEvent) {
           v-if="['setup', 'change_password', 'recover'].includes(mode)"
           :password="password"
         />
-        <label v-if="mode === 'setup'" class="choice"
+        <CheckBoxField
+          v-if="mode === 'setup'"
+          v-model="encrypted"
+          class="choice"
           ><LockKeyhole /><span
             >{{ $t("加密媒体文件")
             }}<small
@@ -316,26 +320,25 @@ function submit(event: SubmitEvent) {
               }}
               {{ $t("首次入库后固定。") }}</small
             ></span
-          ><input type="checkbox" v-model="encrypted"
-        /></label>
+          ></CheckBoxField
+        >
         <template v-if="mode === 'backup'"
           ><code class="secret">{{ key }}</code
           ><small>{{
             $t("若同时遗失密码与恢复密钥，管理员也无法找回加密内容。")
           }}</small></template
         >
-        <label v-if="mode === 'login'" class="remember-choice">
-          <input
-            v-model="rememberMe"
-            type="checkbox"
-            :disabled="busy"
-            aria-describedby="remember-hint"
-          />
-          {{ $t("记住我") }}
-          <span id="remember-hint" hidden>{{
-            $t("保持登录 7 天。勾选后，每次使用自动续期 1 年。")
-          }}</span>
-        </label>
+        <CheckBoxField
+          v-if="mode === 'login'"
+          v-model="rememberMe"
+          class="remember-choice"
+          :disabled="busy"
+          :label="$t('记住我')"
+          aria-describedby="remember-hint"
+        />
+        <span v-if="mode === 'login'" id="remember-hint" hidden>{{
+          $t("保持登录 7 天。勾选后，每次使用自动续期 1 年。")
+        }}</span>
         <p v-if="notice && mode === 'login'" role="status">{{ $t(notice) }}</p>
         <p v-else-if="renamed && mode === 'login' && !error" role="status">
           {{ $t("用户名已更新，请用新用户名和原密码登录。") }}

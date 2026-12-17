@@ -6,7 +6,7 @@ import {
 } from "@yochacha/api-client";
 
 import { ref } from "vue";
-import { Button, TextField, Modal } from "@yochacha/ui";
+import { Button, CheckBoxField, TextField, Modal } from "@yochacha/ui";
 import { useAction } from "../../shared/useAction";
 import PasswordHint from "./PasswordHint.vue";
 
@@ -169,15 +169,14 @@ function save() {
             required
             v-model="repeat"
           />
-          <label v-if="encrypted" class="choice">
-            <input type="checkbox" v-model="rotate" />
+          <CheckBoxField v-if="encrypted" v-model="rotate" class="choice">
             <span
               >{{ $t("同时更换恢复密钥")
               }}<small>{{
                 $t("需先备份并回填新密钥。验证成功后，旧密钥失效。")
               }}</small></span
             >
-          </label>
+          </CheckBoxField>
         </template>
       </template>
       <small>{{

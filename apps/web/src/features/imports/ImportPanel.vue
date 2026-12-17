@@ -5,6 +5,7 @@ import FnosFilePicker from "../../shared/fnos/FnosFilePicker.vue";
 import {
   HardDrive,
   Button,
+  CheckBoxField,
   CloudUpload,
   FileImage,
   FolderOpen,
@@ -222,15 +223,15 @@ defineExpose({ accept });
             }}</template>
           </p>
           <div v-if="!request || (reviewing && ready)" class="inline">
-            <label
-              ><input type="checkbox" v-model="confirmed" :disabled="busy" />
+            <CheckBoxField v-model="confirmed" :disabled="busy">
               {{ $t("确认加入已共享作品集") }} ·
               {{
                 shared
                   .map((a) => a.title + " (" + a.recipients + ")")
                   .join("、")
-              }}</label
-            ><Button :disabled="busy" @click="keepPrivate">{{
+              }}
+            </CheckBoxField>
+            <Button :disabled="busy" @click="keepPrivate">{{
               $t("仅自己可见")
             }}</Button>
           </div>

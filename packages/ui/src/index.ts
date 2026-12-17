@@ -83,5 +83,6 @@ export {
 } from "./feedback/VideoPlayButton.vue";
 export { default as BackToTop } from "./feedback/BackToTop.vue";
 export { default as TagField } from "./forms/TagField.vue";
+export { default as CheckBoxField } from "./forms/CheckBoxField.vue";
 export { default as SelectField } from "./forms/SelectField.vue";
 export { mergeTags } from "./forms/tags";

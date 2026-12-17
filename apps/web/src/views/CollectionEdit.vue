@@ -25,6 +25,7 @@ import {
   TextField,
   TagField,
   SelectField,
+  CheckBoxField,
   ArrowLeft,
   ArrowUp,
   ArrowDown,
@@ -455,15 +456,13 @@ watch(panel, async (next) => {
           </div>
           <div v-else-if="items.length" class="row selection">
             <div class="inline">
-              <label class="inline"
-                ><input
-                  type="checkbox"
-                  :checked="all"
-                  :indeterminate="!!count && !all"
-                  @change="toggleAll"
-                  :disabled="locked"
-                />{{ $t("全选") }}</label
-              >
+              <CheckBoxField
+                :model-value="all"
+                :indeterminate="!!count && !all"
+                :disabled="locked"
+                :label="$t('全选')"
+                @update:model-value="toggleAll"
+              />
               <button v-if="count" class="inline selected" @click="clear">
                 {{ $t("已选 {count} 项", { count }) }}<X />
               </button>

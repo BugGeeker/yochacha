@@ -11,7 +11,7 @@ import {
   Button,
   Modal,
   ArrowLeft,
-  Check,
+  CheckBoxField,
   Film,
   Folder,
   FolderOpen,
@@ -208,15 +208,13 @@ onUnmounted(() => controller?.abort());
             directory: entry.directory,
           }"
         >
-          <label v-if="selectable(entry)">
-            <input
-              type="checkbox"
-              :aria-label="entry.name"
-              :checked="selected.has(key(entry))"
-              @change="toggle(entry)"
-            />
-            <Check aria-hidden="true" />
-          </label>
+          <CheckBoxField
+            v-if="selectable(entry)"
+            class="entry-check"
+            :model-value="selected.has(key(entry))"
+            :aria-label="entry.name"
+            @update:model-value="toggle(entry)"
+          />
           <button
             :title="entry.name"
             :aria-label="entry.name"

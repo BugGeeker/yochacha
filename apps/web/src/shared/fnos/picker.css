@@ -17,8 +17,7 @@
 nav,
 nav button,
 .entry,
-.entry button,
-.entry label {
+.entry > button {
   display: flex;
   align-items: center;
   min-width: 0;
@@ -66,7 +65,7 @@ nav > svg {
   width: 14px;
 }
 nav button:focus-visible,
-.entry button:focus-visible {
+.entry > button:focus-visible {
   outline-offset: -3px;
 }
 svg,
@@ -107,63 +106,36 @@ small {
   border-radius: 9px;
   transition: background 0.14s;
 }
-.entry label {
-  position: relative;
-  cursor: pointer;
+.entry .entry-check {
   justify-content: center;
   align-self: stretch;
   width: 44px;
   flex: none;
 }
-.entry input {
-  appearance: none;
-  margin: 0;
-  width: 18px;
-  height: 18px;
-  border-radius: 5px;
-  background: transparent;
-  border: 1.5px solid var(--muted);
-  cursor: pointer;
-}
-.entry input:checked {
-  background: var(--accent);
-  border-color: var(--accent);
-}
-.entry label svg {
-  position: absolute;
-  width: 14px;
-  color: var(--panel);
-  pointer-events: none;
-  stroke-width: 3;
-  visibility: hidden;
-}
-.entry label :checked + svg {
-  visibility: visible;
-}
-.entry button {
+.entry > button:not(.entry-check) {
   flex: 1;
   gap: 10px;
   min-height: 50px;
   text-align: left;
   padding: 9px 12px 9px 2px;
 }
-.entry button:first-child {
+.entry > button:not(.entry-check):first-child {
   padding-left: 12px;
 }
-.entry span {
+.entry > button:not(.entry-check) > span {
   min-width: 0;
   flex: 1;
   overflow-wrap: anywhere;
   line-height: 1.45;
 }
-.entry svg {
+.entry > button:not(.entry-check) svg {
   color: var(--muted);
 }
-.entry svg:first-child {
+.entry > button:not(.entry-check) > svg:first-child {
   width: 19px;
   height: 19px;
 }
-.directory button > svg:first-child {
+.directory > button:not(.entry-check) > svg:first-child {
   color: var(--accent);
   fill: color-mix(in srgb, var(--accent) 16%, transparent);
 }
@@ -213,7 +185,7 @@ small {
   .pagination :deep(.btn) {
     padding-inline: 10px;
   }
-  .entry button {
+  .entry > button:not(.entry-check) {
     padding-right: 8px;
     gap: 8px;
   }

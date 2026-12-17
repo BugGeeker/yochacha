@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import CategoryField from "../../shared/CategoryField.vue";
-import { Button, SelectField, X } from "@yochacha/ui";
+import { Button, CheckBoxField, SelectField, X } from "@yochacha/ui";
 import { computed } from "vue";
 import type { Studio } from "@yochacha/api-client";
 import { translate } from "../../locale";
@@ -20,6 +20,11 @@ function setIssue(event: Event) {
   if (input.validity.valid) issue.value = input.value;
 }
 const selected = defineModel<string[]>("selected", { required: true });
+function toggleTag(tag: string, checked: boolean) {
+  selected.value = checked
+    ? [...selected.value, tag]
+    : selected.value.filter((t) => t !== tag);
+}
 const include = defineModel<boolean>("include", { required: true });
 const emptyValue = "\u0000";
 const formatOptions = computed(() => [
@@ -72,17 +77,19 @@ function setStudio(value: string) {
         :placeholder="$t('期号')"
       />
     </template>
-    <label v-for="tag in props.tags" :key="tag"
-      ><input type="checkbox" v-model="selected" :value="tag" />{{ tag }}</label
-    >
-    <small v-if="!props.tags.length">{{
-      $t("编辑作品或作品集时可添加标签")
-    }}</small>
-    <label v-if="props.mode === 'assets'"
-      ><input type="checkbox" v-model="include" />{{
-        $t("关联作品集标签")
-      }}</label
-    >
+    <CheckBoxField
+      v-for="t in props.tags"
+      :key="t"
+      :model-value="selected.includes(t)"
+      :label="t"
+      @update:model-value="toggleTag(t, $event)"
+    />
+    <small v-if="!props.tags.length">{{ $t("编辑作品或作品集时可添加标签") }}</small>
+    <CheckBoxField
+      v-if="props.mode === 'assets'"
+      v-model="include"
+      :label="$t('关联作品集标签')"
+    />
     <Button
       variant="ghost"
       v-if="
@@ -121,5 +128,8 @@ function setStudio(value: string) {
 }
 .chips input[type="number"] {
   width: 9em;
+}
+.chips :deep(.yo-checkbox) {
+  font-size: 13px;
 }
 </style>

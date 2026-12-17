@@ -33,15 +33,29 @@ hr {
   border: 1px solid var(--line);
   gap: 12px;
 }
-.choice span {
+.choice.yo-checkbox {
+  display: flex;
+  gap: 12px;
+  padding: 13px;
+  border-radius: 10px;
+  background: #ffffff04;
+  border: 1px solid var(--line);
+  text-align: left;
+  white-space: normal;
+}
+.choice.yo-checkbox .yo-checkbox-label {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .choice small {
   display: block;
   margin-top: 3px;
   font-size: 12px;
 }
-.choice svg,
+.choice .yo-checkbox-label svg,
 .center > svg {
   color: var(--accent);
 }
