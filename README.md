@@ -120,7 +120,7 @@ pnpm test:dev
 pnpm test:restore
 ```
 
-构建流程、验收清单与签名要求见[发布手册](deploy/release.md)。
+构建流程、验收清单与签名要求见[发布手册](deploy/release.md)。各版本变化见[更新日志](CHANGELOG.md)。
 
 </details>
 
