@@ -1,8 +1,14 @@
 <script setup lang="ts">
 import { probeMessage } from "./probeMessage";
 import { computed, onMounted, onUnmounted, ref } from "vue";
-import { Button, TextField } from "@yochacha/ui";
-import { cdnSettings, saveCdn, type CdnSettings } from "@yochacha/api-client";
+import { Button, SelectField, TextField } from "@yochacha/ui";
+import {
+  cdnSettings,
+  saveCdn,
+  type CdnSettings,
+  type Provider,
+} from "@yochacha/api-client";
+import { translate as t } from "../../locale";
 import { useAction } from "../../shared/useAction";
 import {
   readyWorker,
@@ -20,6 +26,30 @@ const password = ref(""),
   results = ref<ProbeResult[]>([]),
   proof = ref<number[]>();
 const dirty = computed(() => JSON.stringify(config.value) !== saved.value);
+const providerOptions = computed<
+  { value: Provider; label: string; disabled?: boolean }[]
+>(() => [
+  { value: "hmac", label: t("通用 / 自托管 · HMAC-SHA256") },
+  { value: "cloudflare", label: "Cloudflare Workers · HMAC-SHA256" },
+  { value: "aliyun", label: t("阿里云 CDN · 方式 A") },
+  {
+    value: "cloudfront",
+    label:
+      "CloudFront · " + (state.value?.cloudfront_id || t("需部署 RSA 密钥")),
+    disabled: !state.value?.cloudfront_id,
+  },
+  { value: "tencent", label: t("腾讯云 CDN · Type A") },
+]);
+const siteOptions = computed(() =>
+  (state.value?.sites ?? []).map((site) => ({ value: site, label: site })),
+);
+const blockOptions = [1, 2, 4, 8, 16].map((n) => ({
+  value: String(n),
+  label: String(n),
+}));
+function setBlocks(value: string) {
+  if (config.value) config.value.blocks = Number(value);
+}
 const flags = [
   ["images", "图片"],
   ["videos", "视频"],
@@ -213,20 +243,15 @@ const sample = computed(
             "仅可选择部署时允许的地址。媒体服务商能看到访问时间、IP 和文件大小。主站必须独立提供 HTTPS。",
           )
         }}</small>
-        <label class="field"
-          >{{ $t("服务商")
-          }}<select v-model="config.provider" :disabled="config.enabled">
-            <option value="hmac">
-              {{ $t("通用 / 自托管 · HMAC-SHA256") }}
-            </option>
-            <option value="cloudflare">Cloudflare Workers · HMAC-SHA256</option>
-            <option value="aliyun">{{ $t("阿里云 CDN · 方式 A") }}</option>
-            <option value="cloudfront" :disabled="!state.cloudfront_id">
-              CloudFront · {{ state.cloudfront_id || $t("需部署 RSA 密钥") }}
-            </option>
-            <option value="tencent">{{ $t("腾讯云 CDN · Type A") }}</option>
-          </select></label
-        >
+        <div class="field">
+          <span>{{ $t("服务商") }}</span>
+          <SelectField
+            :label="$t('服务商')"
+            :options="providerOptions"
+            v-model="config.provider"
+            :disabled="config.enabled"
+          />
+        </div>
         <small v-if="config.provider === 'cloudflare'">{{
           $t("请先确认套餐允许视频与大文件分发，使用随附的 Worker 脚本。")
         }}</small>
@@ -253,18 +278,24 @@ const sample = computed(
           /></label>
         </div>
         <div v-else class="inline">
-          <label class="field"
-            >{{ $t("加速地址")
-            }}<select v-model="config.edge" :disabled="config.enabled">
-              <option v-for="s in state.sites" :key="s">{{ s }}</option>
-            </select></label
-          >
-          <label class="field"
-            >{{ $t("回源地址")
-            }}<select v-model="config.origin" :disabled="config.enabled">
-              <option v-for="s in state.sites" :key="s">{{ s }}</option>
-            </select></label
-          >
+          <div class="field">
+            <span>{{ $t("加速地址") }}</span>
+            <SelectField
+              :label="$t('加速地址')"
+              :options="siteOptions"
+              v-model="config.edge"
+              :disabled="config.enabled"
+            />
+          </div>
+          <div class="field">
+            <span>{{ $t("回源地址") }}</span>
+            <SelectField
+              :label="$t('回源地址')"
+              :options="siteOptions"
+              v-model="config.origin"
+              :disabled="config.enabled"
+            />
+          </div>
         </div>
         <label v-for="[key, label] in flags" :key="key" class="choice"
           ><input type="checkbox" v-model="config[key]" />{{ $t(label) }}</label
@@ -277,12 +308,15 @@ const sample = computed(
               v-model="config.header"
               :label="$t('回源头名称（Yochacha- 或 X-CDN- 开头）')"
             />
-            <label class="field"
-              >{{ $t("每片大小（MiB）")
-              }}<select v-model.number="config.blocks">
-                <option v-for="n in [1, 2, 4, 8, 16]" :key="n">{{ n }}</option>
-              </select></label
-            >
+            <div class="field">
+              <span>{{ $t("每片大小（MiB）") }}</span>
+              <SelectField
+                :label="$t('每片大小（MiB）')"
+                :options="blockOptions"
+                :model-value="String(config.blocks)"
+                @update:model-value="setBlocks"
+              />
+            </div>
             <label class="field"
               >{{ $t("签名有效期（秒）")
               }}<input
@@ -507,9 +541,6 @@ code,
 p,
 small {
   overflow-wrap: anywhere;
-}
-select {
-  max-width: 100%;
 }
 .inline {
   flex-wrap: wrap;

@@ -203,7 +203,7 @@ test("同页预览、选图、成组排序、批量移出和追加作品", async
         mimeType: "image/png",
         buffer: image,
       });
-    await expect(field("分组方式")).toHaveValue("existing:" + cid);
+    await expect(field("分组方式")).toContainText("早春");
     await button("导入 1 项").click();
     await expect(cards).toHaveCount(9);
     await field("全选").check();

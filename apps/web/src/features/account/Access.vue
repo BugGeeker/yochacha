@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import CompactSelect from "../../shared/CompactSelect.vue";
 import {
   ApiError,
   setup,
@@ -9,7 +8,7 @@ import {
   recover as recoverAccount,
 } from "@yochacha/api-client";
 
-import { languages, locale } from "../../locale";
+import { languages, locale, type Locale } from "../../locale";
 import {
   ref,
   computed,
@@ -26,6 +25,7 @@ import {
   Mark,
   Button,
   TextField,
+  SelectField,
   ArrowRight,
   LockKeyhole,
   KeyRound,
@@ -36,6 +36,10 @@ import { type Status } from "@yochacha/api-client";
 const SetupRestoreDialog = defineAsyncComponent(
   () => import("./SetupRestoreDialog.vue"),
 );
+const languageOptions = Object.entries(languages).map(([value, label]) => ({
+  value: value as Locale,
+  label,
+}));
 const props = defineProps<{
   status: Status;
   renamed: boolean;
@@ -221,13 +225,12 @@ function submit(event: SubmitEvent) {
   <main class="access">
     <section class="front">
       <header class="row">
-        <Mark /><CompactSelect :text="languages[locale]"
-          ><select :aria-label="$t('语言')" v-model="locale">
-            <option v-for="(name, key) in languages" :key="key" :value="key">
-              {{ name }}
-            </option>
-          </select></CompactSelect
-        >
+        <Mark />
+        <SelectField
+          :label="$t('语言')"
+          :options="languageOptions"
+          v-model="locale"
+        />
       </header>
       <div
         class="stack"

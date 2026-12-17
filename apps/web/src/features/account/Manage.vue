@@ -1,15 +1,14 @@
 <script setup lang="ts">
-import CompactSelect from "../../shared/CompactSelect.vue";
 import { updateSettings } from "@yochacha/api-client";
 import Members from "./Members.vue";
 import ReleaseFooter from "./ReleaseFooter.vue";
 import CdnPanel from "./CdnPanel.vue";
 import BackupPanel from "../backup/BackupPanel.vue";
-import { ref } from "vue";
-import { Button, ArrowLeft } from "@yochacha/ui";
+import { computed, ref } from "vue";
+import { Button, ArrowLeft, SelectField } from "@yochacha/ui";
 import { useAction } from "../../shared/useAction";
-import { type Status } from "@yochacha/api-client";
-import { languages, type Locale } from "../../locale";
+import { type Performance, type Status } from "@yochacha/api-client";
+import { languages, translate, type Locale } from "../../locale";
 import { useRouter } from "vue-router";
 const router = useRouter();
 function back() {
@@ -45,13 +44,41 @@ const modes = {
   fast: "高性能",
   custom: "自定义",
 } as const;
-const performance = ref(props.status.performance ?? "auto");
+const languageOptions = Object.entries(languages).map(([value, label]) => ({
+  value: value as Locale,
+  label,
+}));
+const videoPositionOptions = computed<
+  { value: "first" | "last"; label: string }[]
+>(() => [
+  { value: "first", label: translate("视频在前") },
+  { value: "last", label: translate("视频在后") },
+]);
+const performanceOptions = computed(() =>
+  (Object.entries(modes) as [Performance, string][]).map(([value, label]) => ({
+    value,
+    label: translate(label),
+  })),
+);
+const performance = ref<Performance>(props.status.performance ?? "auto");
 const workers = ref(props.status.workers ?? 2);
 const videoPosition = ref(props.status.videoPosition ?? "first"),
   backupRetentionDays = ref(props.status.backupRetentionDays ?? 7),
   hours = ref(props.status.hours ?? 24),
   encrypted = ref(props.status.encrypted ?? true),
   note = ref("");
+function setLocale(value: Locale) {
+  siteLocale.value = value;
+  note.value = "";
+}
+function setVideoPosition(value: "first" | "last") {
+  videoPosition.value = value;
+  note.value = "";
+}
+function setPerformance(value: Performance) {
+  performance.value = value;
+  note.value = "";
+}
 function save() {
   void run(async () => {
     await updateSettings({
@@ -110,35 +137,25 @@ function save() {
         @input="note = ''"
       >
         <template v-if="tab === 'general'">
-          <label class="setting">
+          <div class="setting">
             <span>{{ $t("默认语言") }}</span>
-            <CompactSelect :text="languages[siteLocale]">
-              <select v-model="siteLocale" :aria-label="$t('默认语言')">
-                <option
-                  v-for="(name, key) in languages"
-                  :key="key"
-                  :value="key"
-                >
-                  {{ name }}
-                </option>
-              </select>
-            </CompactSelect>
-          </label>
-          <label class="setting">
+            <SelectField
+              :label="$t('默认语言')"
+              :options="languageOptions"
+              :model-value="siteLocale"
+              @update:model-value="setLocale"
+            />
+          </div>
+          <div class="setting">
             <span>{{ $t("作品集内视频位置") }}</span>
-            <CompactSelect
-              :text="$t(videoPosition === 'first' ? '视频在前' : '视频在后')"
-            >
-              <select
-                :aria-label="$t('作品集内视频位置')"
-                v-model="videoPosition"
-              >
-                <option value="first">{{ $t("视频在前") }}</option>
-                <option value="last">{{ $t("视频在后") }}</option>
-              </select>
-            </CompactSelect>
+            <SelectField
+              :label="$t('作品集内视频位置')"
+              :options="videoPositionOptions"
+              :model-value="videoPosition"
+              @update:model-value="setVideoPosition"
+            />
             <small>{{ $t("适用于所有成员，保留单独编排的顺序。") }}</small>
-          </label>
+          </div>
           <label class="setting">
             <span>{{ $t("临时备份保留天数") }}</span>
             <input
@@ -150,19 +167,18 @@ function save() {
               v-model.number="backupRetentionDays"
             />
           </label>
-          <label class="setting">
+          <div class="setting">
             <span>{{ $t("转码性能") }}</span>
-            <CompactSelect :text="$t(modes[performance])">
-              <select :aria-label="$t('转码性能')" v-model="performance">
-                <option v-for="(label, key) in modes" :key="key" :value="key">
-                  {{ $t(label) }}
-                </option>
-              </select>
-            </CompactSelect>
+            <SelectField
+              :label="$t('转码性能')"
+              :options="performanceOptions"
+              :model-value="performance"
+              @update:model-value="setPerformance"
+            />
             <small>{{
               $t("所有成员共用。视频占用更多资源，内存不足时会减少并发。")
             }}</small>
-          </label>
+          </div>
           <label class="setting" v-if="performance === 'custom'">
             <span>{{ $t("并发上限") }}</span>
             <input
@@ -295,8 +311,9 @@ function save() {
   line-height: 1.55;
   padding-bottom: 4px;
 }
-.setting .compact-select :deep(span) {
-  line-height: calc(var(--form-control-height) - 2px);
+.setting :deep(.yo-select-trigger) {
+  width: 100%;
+  min-height: var(--form-control-height);
   font-size: 14px;
 }
 .setting input[type="number"] {
@@ -331,7 +348,7 @@ function save() {
   .setting small {
     grid-column: 1;
   }
-  .setting .compact-select,
+  .setting :deep(.yo-select-trigger),
   .setting input {
     grid-column: 2;
     grid-row: 1/3;

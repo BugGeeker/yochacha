@@ -68,14 +68,14 @@ test("跨厂牌同名目录分开入库，创作者全览与厂牌筛选共享�
     await page.locator(".studio-bar .scope").click();
     await expect(tiles).toHaveCount(3);
     await button("筛选").click();
+    await page.getByLabel("厂牌", { exact: true }).click();
     await page
-      .getByLabel("厂牌", { exact: true })
-      .selectOption({ label: "未指定厂牌" });
+      .getByRole("option", { name: "未指定厂牌", exact: true })
+      .click();
     await expect(tiles).toHaveCount(1);
     await expect(tiles).toContainText("日常");
-    await page
-      .getByLabel("厂牌", { exact: true })
-      .selectOption({ label: "秀人" });
+    await page.getByLabel("厂牌", { exact: true }).click();
+    await page.getByRole("option", { name: "秀人", exact: true }).click();
     await expect(tiles).toContainText(title);
     await button(title).click();
     await expect(page.locator(".byline")).toContainText("秀人");
@@ -142,7 +142,10 @@ test("从更多资料创建厂牌、同号提示、改名和按期号筛选", as
     await button("筛选").click();
     // Changing studio before the debounce fires should preserve the issue.
     await field("期号").fill("1");
-    await field("厂牌").selectOption({ label: "全部厂牌" });
+    await field("厂牌").click();
+    await page
+      .getByRole("option", { name: "全部厂牌", exact: true })
+      .click();
     await expect(page).not.toHaveURL(/studio=/);
     await expect(field("期号")).toHaveValue("1", { timeout: 2000 });
     await expect(tiles).toHaveCount(1);
@@ -151,12 +154,15 @@ test("从更多资料创建厂牌、同号提示、改名和按期号筛选", as
     await expect(tiles).toContainText("首期");
     await expect(tiles).toContainText("新名字");
     await button("筛选").click();
-    await field("厂牌").selectOption({ label: "未指定厂牌" });
+    await field("厂牌").click();
+    await page
+      .getByRole("option", { name: "未指定厂牌", exact: true })
+      .click();
     await expect(tiles).toHaveCount(0);
     await button("清空").click();
     await expect(tiles).toHaveCount(2);
     await expect(field("期号")).toHaveValue("");
-    await expect(field("厂牌")).toHaveValue("");
+    await expect(field("厂牌")).toContainText("全部厂牌");
   } finally {
     await s.close();
   }

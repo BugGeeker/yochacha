@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { SlidersHorizontal } from "@yochacha/ui";
-import type { ImageSettings, VideoSettings } from "@yochacha/api-client";
+import { SelectField, SlidersHorizontal } from "@yochacha/ui";
+import type {
+  ImageSettings,
+  Quality,
+  VideoSettings,
+} from "@yochacha/api-client";
 import { imageFormats, videoFormats, qualities } from "../../shared/processing";
 import { translate as t } from "../../locale";
 defineProps<{
@@ -13,20 +17,50 @@ defineProps<{
 const image = defineModel<ImageSettings>("image", { required: true });
 const video = defineModel<VideoSettings>("video", { required: true });
 const widths = [1280, 1920, 2560, 3840];
+const resolutions = [2160, 1440, 1080, 720];
+const emptyValue = "\u0000";
 const custom = ref(
   !!image.value.maxWidth && !widths.includes(image.value.maxWidth),
 );
 const widthMode = computed({
-  get: () => (custom.value ? "custom" : String(image.value.maxWidth ?? "")),
+  get: () =>
+    custom.value
+      ? "custom"
+      : image.value.maxWidth
+        ? String(image.value.maxWidth)
+        : emptyValue,
   set: (v: string) => {
-    custom.value = v === "custom";
+    const value = v === emptyValue ? "" : v;
+    custom.value = value === "custom";
     image.value.maxWidth = custom.value
       ? (image.value.maxWidth ?? 2048)
-      : v
-        ? Number(v)
+      : value
+        ? Number(value)
         : null;
   },
 });
+const widthOptions = computed(() => [
+  { value: emptyValue, label: t("不限宽度") },
+  ...widths.map((w) => ({ value: String(w), label: `${w} px` })),
+  { value: "custom", label: t("自定义") },
+]);
+const resolutionOptions = computed(() => [
+  { value: emptyValue, label: t("原分辨率") },
+  ...resolutions.map((r) => ({ value: String(r), label: `${r}p` })),
+]);
+const qualityOptions = computed(() => [
+  { value: emptyValue, label: t("自动") },
+  ...Object.entries(qualities).map(([value, label]) => ({
+    value,
+    label: t(label),
+  })),
+]);
+function setResolution(value: string) {
+  video.value.resolution = value === emptyValue ? null : Number(value);
+}
+function setQuality(value: string) {
+  video.value.quality = value === emptyValue ? null : (value as Quality);
+}
 const unchanged = computed(
   () =>
     image.value.format === "original" &&
@@ -62,16 +96,15 @@ const unchanged = computed(
       </summary>
       <div class="fields">
         <div class="width">
-          <label
-            >{{ $t("最大宽度") }}
-            <select v-model="widthMode">
-              <option value="">{{ $t("不限宽度") }}</option>
-              <option v-for="w in widths" :key="w" :value="String(w)">
-                {{ w }} px
-              </option>
-              <option value="custom">{{ $t("自定义") }}</option>
-            </select> </label
-          ><input
+          <div class="field-stack">
+            <span>{{ $t("最大宽度") }}</span>
+            <SelectField
+              :label="$t('最大宽度')"
+              :options="widthOptions"
+              v-model="widthMode"
+            />
+          </div>
+          <input
             v-if="custom"
             type="number"
             inputmode="numeric"
@@ -150,24 +183,24 @@ const unchanged = computed(
         ><b><SlidersHorizontal aria-hidden="true" />{{ $t("调整") }}</b>
       </summary>
       <div class="fields">
-        <label
-          >{{ $t("最大分辨率") }}
-          <select v-model="video.resolution">
-            <option :value="null">{{ $t("原分辨率") }}</option>
-            <option v-for="r in [2160, 1440, 1080, 720]" :key="r" :value="r">
-              {{ r }}p
-            </option>
-          </select>
-        </label>
-        <label
-          >{{ $t("画质") }}
-          <select v-model="video.quality">
-            <option :value="null">{{ $t("自动") }}</option>
-            <option v-for="(label, key) in qualities" :key="key" :value="key">
-              {{ $t(label) }}
-            </option>
-          </select>
-        </label>
+        <div class="field-stack">
+          <span>{{ $t("最大分辨率") }}</span>
+          <SelectField
+            :label="$t('最大分辨率')"
+            :options="resolutionOptions"
+            :model-value="video.resolution ? String(video.resolution) : emptyValue"
+            @update:model-value="setResolution"
+          />
+        </div>
+        <div class="field-stack">
+          <span>{{ $t("画质") }}</span>
+          <SelectField
+            :label="$t('画质')"
+            :options="qualityOptions"
+            :model-value="video.quality || emptyValue"
+            @update:model-value="setQuality"
+          />
+        </div>
       </div>
     </details>
     <small v-if="video.format !== 'original' && !video.quality">{{
@@ -273,6 +306,7 @@ details[open] summary b {
 }
 .width,
 .fields label:not(.row),
+.field-stack,
 .quality {
   display: grid;
   gap: 6px;
@@ -280,10 +314,18 @@ details[open] summary b {
   min-width: 0;
 }
 .fields input,
-.fields select {
+.fields select,
+.fields :deep(.yo-select-trigger) {
   min-width: 0;
   width: 100%;
   accent-color: var(--accent);
+}
+.fields :deep(.yo-select-trigger) {
+  min-height: var(--form-control-height);
+}
+.fields :deep(.yo-select-trigger span) {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .fields input[type="checkbox"] {
   width: 18px;
@@ -318,7 +360,8 @@ output {
     margin: -10px 0 -6px;
   }
   .fields select,
-  .fields input {
+  .fields input,
+  .fields :deep(.yo-select-trigger) {
     font-size: 16px;
   }
 }

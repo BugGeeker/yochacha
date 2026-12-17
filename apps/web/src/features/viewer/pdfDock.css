@@ -178,17 +178,25 @@ button:focus-visible,
   padding: 0 12px;
   white-space: nowrap;
 }
-.picker .lucide-chevron-down {
-  height: 14px;
-  width: 14px;
+.picker :deep(.yo-select-trigger) {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  min-height: 44px;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  gap: 7px;
 }
-.picker select {
-  position: absolute;
-  inset: 0;
-  height: 100%;
-  width: 100%;
-  opacity: 0;
-  font-size: 16px;
+.picker :deep(.yo-select-trigger:hover),
+.picker :deep(.yo-select-trigger[data-state="open"]) {
+  background: transparent;
+  border-color: transparent;
+}
+.picker :deep(.yo-select-trigger svg) {
+  width: 14px;
+  height: 14px;
+  color: inherit;
 }
 .overlays {
   position: absolute;
@@ -261,7 +269,7 @@ button:focus-visible,
   height: 1px;
   background: #ffffff20;
 }
-.setting.picker span {
+.setting.picker > span {
   margin-right: auto;
 }
 .toggle {
@@ -376,8 +384,8 @@ button:focus-visible,
   }
 }
 @media (forced-colors: active) {
-  .picker select {
-    opacity: 1;
+  .picker :deep(.yo-select-trigger) {
+    border: 1px solid ButtonText;
   }
   .toggle,
   .modes button[aria-pressed="true"] {

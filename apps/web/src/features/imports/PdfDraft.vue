@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { ChevronRight } from "@yochacha/ui";
+import { ChevronRight, SelectField } from "@yochacha/ui";
 import type { Summary } from "@yochacha/api-client";
 import CategoryField from "../../shared/CategoryField.vue";
 import { collectionLabel, bytes } from "../../shared/format";
+import { translate as t } from "../../locale";
 import type { FolderRow } from "./folders";
 import { work, suggestions, type Work, type Volume } from "./pdfDraft";
 import PdfCover from "./PdfCover.vue";
@@ -51,6 +52,24 @@ function destination(w: Work) {
     props.albums.find((a) => w.mode === "existing:" + a.id)?.title ??
     props.folders.find((f) => w.mode === "folder:" + f.id)?.group.title
   );
+}
+const ungrouped = "none";
+const modeOptions = computed(() => [
+  { value: ungrouped, label: t("不分组") },
+  { value: "new", label: t("新建作品集") },
+  ...props.folders.map((f) => ({
+    value: "folder:" + f.id,
+    label: t("跟随文件夹") + " · " + (f.name || f.group.title),
+  })),
+  ...props.albums.map((a) => ({
+    value: "existing:" + a.id,
+    label:
+      collectionLabel(a) + (a.recipients ? " · " + t("已共享") : ""),
+  })),
+]);
+function setMode(row: Work, mode: string) {
+  row.mode = mode === ungrouped ? "" : mode;
+  row.edited = true;
 }
 </script>
 <template>
@@ -115,17 +134,12 @@ function destination(w: Work) {
       </summary>
       <div v-if="opened.has(w.id)" class="detail">
         <div class="line">
-          <select v-model="w.mode" :aria-label="$t('分组方式')">
-            <option value="">{{ $t("不分组") }}</option>
-            <option value="new">{{ $t("新建作品集") }}</option>
-            <option v-for="f in folders" :key="f.id" :value="'folder:' + f.id">
-              {{ $t("跟随文件夹") }} · {{ f.name || f.group.title }}
-            </option>
-            <option v-for="a in albums" :key="a.id" :value="'existing:' + a.id">
-              {{ collectionLabel(a)
-              }}{{ a.recipients ? " · " + $t("已共享") : "" }}
-            </option>
-          </select>
+          <SelectField
+            :label="$t('分组方式')"
+            :options="modeOptions"
+            :model-value="w.mode || ungrouped"
+            @update:model-value="(mode) => setMode(w, mode)"
+          />
           <button v-if="w.items.length > 1" @click="split(w)">
             {{ $t("拆为单件") }}
           </button>
@@ -288,10 +302,15 @@ details,
   flex-wrap: wrap;
 }
 .line > input,
-.line > select {
+.line > :deep(.yo-select-trigger) {
   flex: 2;
   min-width: 9em;
   width: 0;
+  min-height: var(--form-control-height);
+}
+.line > :deep(.yo-select-trigger span) {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .line > input[type="number"] {
   min-width: 6em;
@@ -300,7 +319,7 @@ details,
 .unit {
   padding-top: 12px;
 }
-button {
+button:not(.yo-select-trigger) {
   border-radius: 9px;
   padding: 7px 10px;
   cursor: pointer;
@@ -313,7 +332,7 @@ button[aria-pressed="true"],
   background: #a489fb36;
   color: inherit;
 }
-button:disabled {
+button:not(.yo-select-trigger):disabled {
   opacity: 0.4;
 }
 </style>

@@ -38,23 +38,20 @@ test("混合导入按内容识别、移动端参数校验和偏好回填", async
     await button("H.264").click();
     const sections = page.locator(".options");
     await sections.first().locator("summary").click();
-    await sections.first().locator("select").selectOption("custom");
+    const choose = (scope, name) =>
+      scope.getByRole("combobox", { name, exact: true }).click();
+    await choose(sections.first(), "最大宽度");
+    await page.getByRole("option", { name: "自定义", exact: true }).click();
     const width = page.getByLabel("自定义宽度");
     await width.fill("0");
     await expect(button("导入 2 项")).toBeDisabled();
     await width.fill("300");
     await sections.first().getByRole("checkbox").check();
     await sections.last().locator("summary").click();
-    await sections
-      .last()
-      .locator("select")
-      .first()
-      .selectOption({ label: "1080p" });
-    await sections
-      .last()
-      .locator("select")
-      .last()
-      .selectOption({ label: "高画质" });
+    await choose(sections.last(), "最大分辨率");
+    await page.getByRole("option", { name: "1080p", exact: true }).click();
+    await choose(sections.last(), "画质");
+    await page.getByRole("option", { name: "高画质", exact: true }).click();
     const modal = page.getByRole("dialog");
     for (const width of [1280, 430, 375, 320]) {
       await page.setViewportSize({ width, height: width > 500 ? 940 : 680 });
@@ -118,7 +115,8 @@ test("混合导入按内容识别、移动端参数校验和偏好回填", async
     await sections.first().locator("summary").click();
     await sections.first().getByRole("checkbox").uncheck();
     await expect(modal.getByText(/不重复压缩/)).toBeVisible();
-    await page.getByLabel("分组方式").selectOption("existing:" + album.id);
+    await page.getByLabel("分组方式").click();
+    await page.getByRole("option", { name: /公开测试/ }).click();
     await page.setViewportSize({ width: 320, height: 660 });
     await expect(modal.locator(".audience")).toContainText(/已共享给\s*1\s*人/);
     await expect(modal.locator(".audience")).toBeInViewport();

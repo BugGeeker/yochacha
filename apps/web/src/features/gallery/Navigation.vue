@@ -6,21 +6,35 @@ import {
   skinToneError,
   type SkinTone,
 } from "../../skinTone";
-import CompactSelect from "../../shared/CompactSelect.vue";
-import { locale, languages, saveLocale } from "../../locale";
+import {
+  locale,
+  languages,
+  saveLocale,
+  translate,
+  type Locale,
+} from "../../locale";
 const expanded = ref(false),
   failure = ref("");
-function selectSkinTone(event: Event) {
-  const select = event.target as HTMLSelectElement;
-  void chooseSkinTone(select.value as SkinTone);
+const languageOptions = computed(() =>
+  Object.entries(languages).map(([value, label]) => ({
+    value: value as Locale,
+    label,
+  })),
+);
+const skinToneOptions = computed(() =>
+  Object.entries(skinTones).map(([value, label]) => ({
+    value: value as SkinTone,
+    label: translate(label),
+  })),
+);
+function selectSkinTone(value: SkinTone) {
+  void chooseSkinTone(value);
 }
-async function selectLanguage(event: Event) {
-  const input = event.target as HTMLSelectElement;
+async function selectLanguage(value: Locale) {
   try {
-    await saveLocale(input.value);
+    await saveLocale(value);
     failure.value = "";
   } catch {
-    input.value = locale.value;
     failure.value = "保存失败";
   }
 }
@@ -35,6 +49,7 @@ import {
   ShieldCheck,
   HardDrive,
   LogOut,
+  SelectField,
 } from "@yochacha/ui";
 import type { Account, Status, Card } from "@yochacha/api-client";
 import type { Mode } from "./useGalleryRoute";
@@ -112,34 +127,24 @@ const visibleLinks = computed(() =>
         >
           <KeyRound />{{ $t("账号安全") }}
         </button>
-        <label class="row preference"
-          >{{ $t("语言")
-          }}<CompactSelect :text="languages[locale]"
-            ><select
-              :aria-label="$t('语言')"
-              :value="locale"
-              @change="selectLanguage"
-            >
-              <option v-for="(name, key) in languages" :key="key" :value="key">
-                {{ name }}
-              </option>
-            </select></CompactSelect
-          ></label
-        >
-        <label class="row preference skin-tone">
+        <div class="row preference">
+          {{ $t("语言") }}
+          <SelectField
+            :label="$t('语言')"
+            :options="languageOptions"
+            :model-value="locale"
+            @update:model-value="selectLanguage"
+          />
+        </div>
+        <div class="row preference skin-tone">
           {{ $t("肤色优化") }}
-          <CompactSelect :text="$t(skinTones[skinTone])">
-            <select
-              :aria-label="$t('肤色优化')"
-              :value="skinTone"
-              @change="selectSkinTone"
-            >
-              <option v-for="(name, key) in skinTones" :key="key" :value="key">
-                {{ $t(name) }}
-              </option>
-            </select>
-          </CompactSelect>
-        </label>
+          <SelectField
+            :label="$t('肤色优化')"
+            :options="skinToneOptions"
+            :model-value="skinTone"
+            @update:model-value="selectSkinTone"
+          />
+        </div>
         <small v-if="skinToneError" role="alert">{{ $t("保存失败") }}</small>
         <small v-if="failure" role="alert">{{ $t(failure) }}</small>
         <button
@@ -225,7 +230,7 @@ const visibleLinks = computed(() =>
   gap: 0 6px;
   min-height: 44px;
 }
-.profile .compact-select {
+.profile :deep(.yo-select-trigger) {
   width: var(--control);
   max-width: 100%;
   margin-left: auto;

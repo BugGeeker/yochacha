@@ -51,10 +51,8 @@ test("按作品预览 PDF，选择类别、采纳署名并跨设备阅读", asyn
     await dlg.getByText("撤销").click();
     const row = dlg.locator("details").filter({ hasText: "Seasons" }).first();
     await row.locator("summary").click();
-    await row
-      .getByLabel("藏品类别", { exact: true })
-      .first()
-      .selectOption("comic");
+    await row.getByLabel("藏品类别", { exact: true }).first().click();
+    await page.getByRole("option", { name: "漫画", exact: true }).click();
     await row
       .locator(".unit")
       .first()
@@ -134,7 +132,7 @@ test("按作品预览 PDF，选择类别、采纳署名并跨设备阅读", asyn
       await expect(second.getByLabel("跳转到页")).toHaveValue("4");
       await expect(
         second.getByRole("combobox", { name: "阅读模式" }),
-      ).toHaveValue("single");
+      ).toContainText("单页");
       const options = second.getByRole("button", { name: "阅读设置" });
       await options.click();
       await expect(
@@ -235,7 +233,8 @@ test("共享匹配需要确认，可以改成私有单件并按类别筛选", as
     await expect(submit).toBeEnabled();
     await modal.getByText("仅自己可见").click();
     await modal.locator("summary").click();
-    await modal.getByLabel("藏品类别", { exact: true }).selectOption("comic");
+    await modal.getByLabel("藏品类别", { exact: true }).click();
+    await page.getByRole("option", { name: "漫画", exact: true }).click();
     await submit.click();
     await expect(modal).toHaveCount(0);
     await expect
@@ -250,8 +249,10 @@ test("共享匹配需要确认，可以改成私有单件并按类别筛选", as
       .getByRole("button", { name: "筛选", exact: true })
       .first()
       .click();
-    await page.getByLabel("藏品类别", { exact: true }).selectOption("comic");
-    await page.getByLabel("文件格式", { exact: true }).selectOption("pdf");
+    await page.getByLabel("藏品类别", { exact: true }).click();
+    await page.getByRole("option", { name: "漫画", exact: true }).click();
+    await page.getByLabel("文件格式", { exact: true }).click();
+    await page.getByRole("option", { name: "PDF", exact: true }).click();
     await expect(page).toHaveURL(/filter=/);
     await page.getByText("按分卷", { exact: true }).click();
     await expect(page).toHaveURL(/media\?/);
@@ -262,7 +263,8 @@ test("共享匹配需要确认，可以改成私有单件并按类别筛选", as
     await page.goto(s.base + "/media?view=grid");
     await page.getByRole("button", { name: "更多操作" }).first().click();
     await page.getByRole("menuitem", { name: "作品详情" }).click();
-    await modal.getByLabel("同时加入作品集").selectOption(c.id);
+    await modal.getByLabel("同时加入作品集").click();
+    await page.getByRole("option", { name: /Almanac/ }).click();
     const save = modal.getByRole("button", { name: "保存", exact: true });
     await expect(save).toBeDisabled();
     await modal.getByLabel("确认加入已共享作品集").check();
@@ -358,6 +360,10 @@ test("阅读栏在窄屏和横屏对齐，换文件沿用模式，重新打开�
     const settings = r.getByRole("button", { name: "阅读设置" });
     const mode = r.getByRole("combobox", { name: "阅读模式" });
     const zoom = r.getByRole("combobox", { name: "缩放" });
+    const pick = async (control, label) => {
+      await control.click();
+      await page.getByRole("option", { name: label, exact: true }).click();
+    };
     const checkBar = async (width, height) => {
       await page.setViewportSize({ width, height });
       const metrics = await r.evaluate((root) => {
@@ -392,16 +398,16 @@ test("阅读栏在窄屏和横屏对齐，换文件沿用模式，重新打开�
     };
     await open(first);
     await checkBar(1200, 800);
-    await mode.selectOption("double");
-    await zoom.selectOption("1.25");
+    await pick(mode, "双页");
+    await pick(zoom, "125%");
     await settings.click();
     const cover = r.getByRole("switch", { name: "封面独立" });
     await cover.click();
     await expect(r.locator(".paired")).toHaveCount(1);
     await r.getByLabel("关闭预览").click();
     await open(second);
-    await expect(mode).toHaveValue("double");
-    await expect(zoom).toHaveValue("1");
+    await expect(mode).toContainText("双页");
+    await expect(zoom).toContainText("100%");
     await checkBar(320, 640);
     await expect(mode).toBeHidden();
     await settings.click();
@@ -427,13 +433,13 @@ test("阅读栏在窄屏和横屏对齐，换文件沿用模式，重新打开�
     await expect(settings).toBeVisible();
     await open(first);
     await checkBar(1024, 768);
-    await expect(mode).toHaveValue("double");
-    await expect(zoom).toHaveValue("1.25");
+    await expect(mode).toContainText("双页");
+    await expect(zoom).toContainText("125%");
     await expect(r.locator(".paired")).toBeVisible();
     await open(third);
-    await expect(mode).toHaveValue("scroll");
+    await expect(mode).toContainText("连续滚动");
     // At 300% this document exceeds browser limits on CSS element heights.
-    await zoom.selectOption("3");
+    await pick(zoom, "300%");
     const jump = r.getByLabel("跳转到页");
     const onPage = async (n) => {
       const canvas = r.locator(`canvas[aria-label="${n}"]`);
@@ -448,10 +454,10 @@ test("阅读栏在窄屏和横屏对齐，换文件沿用模式，重新打开�
     await onPage(11999);
     await page.keyboard.press("Home");
     await onPage(1);
-    await zoom.selectOption("1");
-    await mode.selectOption("single");
+    await pick(zoom, "100%");
+    await pick(mode, "单页");
     await page.reload();
-    await expect(mode).toHaveValue("single");
+    await expect(mode).toContainText("单页");
     await checkBar(320, 640);
     await jump.fill("12000");
     await jump.press("Enter");

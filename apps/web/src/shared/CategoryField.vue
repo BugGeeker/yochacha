@@ -6,11 +6,35 @@ import {
   deleteCategory,
 } from "@yochacha/api-client";
 import { categories, presets } from "./categories";
+import { SelectField } from "@yochacha/ui";
 import { translate } from "../locale";
 import { message } from "./format";
 const rows = inject(categories)!;
 const model = defineModel<string>({ default: "" });
-defineProps<{ filter?: boolean; inherit?: boolean }>();
+const props = defineProps<{ filter?: boolean; inherit?: boolean }>();
+const emptyValue = "\u0000";
+const categoryOptions = computed(() => [
+  {
+    value: emptyValue,
+    label: translate(
+      props.filter ? "全部类别" : props.inherit ? "沿用作品集" : "未分类",
+    ),
+  },
+  ...(props.filter
+    ? [{ value: "none", label: translate("未分类") }]
+    : []),
+  ...presets.map((item) => ({
+    value: item.id,
+    label: translate(item.name),
+  })),
+  ...rows.value.map((row) => ({ value: row.id, label: row.name })),
+]);
+const layoutOptions = computed(() =>
+  presets.map((item) => ({ value: item.id, label: translate(item.layout) })),
+);
+function setCategory(value: string) {
+  model.value = value === emptyValue ? "" : value;
+}
 const current = computed(() => rows.value.find((r) => r.id === model.value));
 const editing = ref("");
 function edit() {
@@ -59,36 +83,31 @@ async function update(remove: boolean) {
 </script>
 <template>
   <div class="category-field">
-    <select
-      v-model="model"
-      :aria-label="$t('藏品类别')"
+    <SelectField
+      :label="$t('藏品类别')"
+      :options="categoryOptions"
+      :model-value="model || emptyValue"
       :disabled="busy || adding"
-    >
-      <option value="">
-        {{ $t(filter ? "全部类别" : inherit ? "沿用作品集" : "未分类") }}
-      </option>
-      <option v-if="filter" value="none">{{ $t("未分类") }}</option>
-      <option v-for="item in presets" :key="item.id" :value="item.id">
-        {{ $t(item.name) }}
-      </option>
-      <option v-for="row in rows" :key="row.id" :value="row.id">
-        {{ row.name }}
-      </option>
-    </select>
+      @update:model-value="setCategory"
+    />
     <button
       type="button"
-      v-if="!filter && !adding"
+      v-if="!props.filter && !adding"
       :aria-label="$t('自定义类别')"
       :title="$t('自定义类别')"
       @click="adding = true"
     >
       ＋
     </button>
-    <button type="button" v-if="filter && current && !adding" @click="edit">
+    <button
+      type="button"
+      v-if="props.filter && current && !adding"
+      @click="edit"
+    >
       {{ $t("编辑") }}
     </button>
     <button
-      v-if="filter && current && !adding"
+      v-if="props.filter && current && !adding"
       type="button"
       :disabled="busy"
       @click="update(true)"
@@ -103,11 +122,11 @@ async function update(remove: boolean) {
         :aria-label="$t('类别名称')"
         @keydown.enter.prevent="name.trim() && update(false)"
       />
-      <select v-model="layout" :aria-label="$t('展示方式')">
-        <option v-for="item in presets" :key="item.id" :value="item.id">
-          {{ $t(item.layout) }}
-        </option>
-      </select>
+      <SelectField
+        :label="$t('展示方式')"
+        :options="layoutOptions"
+        v-model="layout"
+      />
       <button
         type="button"
         :disabled="busy || !name.trim()"
@@ -136,14 +155,19 @@ async function update(remove: boolean) {
   align-items: center;
   flex-wrap: wrap;
 }
-.category-field select,
+.category-field :deep(.yo-select-trigger),
 .category-field input {
   width: auto;
   max-width: 100%;
   flex: 1;
   min-width: 7.5em;
+  min-height: var(--form-control-height);
 }
-.category-field button {
+.category-field :deep(.yo-select-trigger span) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.category-field > button:not(.yo-select-trigger) {
   min-width: 36px;
   min-height: 36px;
   border: 1px solid #8885;

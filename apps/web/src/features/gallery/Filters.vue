@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import CategoryField from "../../shared/CategoryField.vue";
+import { Button, SelectField, X } from "@yochacha/ui";
+import { computed } from "vue";
+import type { Studio } from "@yochacha/api-client";
+import { translate } from "../../locale";
+import type { Mode } from "./useGalleryRoute";
 const category = defineModel<string>("category", { required: true }),
   format = defineModel<string>("format", { required: true });
-import { Button, X } from "@yochacha/ui";
-import type { Studio } from "@yochacha/api-client";
-import type { Mode } from "./useGalleryRoute";
-defineProps<{
+const props = defineProps<{
   tags: string[];
   mode: Mode;
   studios: Studio[];
@@ -19,29 +21,45 @@ function setIssue(event: Event) {
 }
 const selected = defineModel<string[]>("selected", { required: true });
 const include = defineModel<boolean>("include", { required: true });
+const emptyValue = "\u0000";
+const formatOptions = computed(() => [
+  { value: emptyValue, label: translate("全部格式") },
+  { value: "pdf", label: "PDF" },
+  { value: "image", label: translate("图片") },
+  { value: "video", label: translate("视频") },
+]);
+const studioOptions = computed(() => [
+  { value: emptyValue, label: translate("全部厂牌") },
+  { value: "none", label: translate("未指定厂牌") },
+  ...props.studios.map((studio) => ({
+    value: studio.id,
+    label: studio.name,
+  })),
+]);
+function setFormat(value: string) {
+  format.value = value === emptyValue ? "" : value;
+}
+function setStudio(value: string) {
+  emit("studio", value === emptyValue ? "" : value);
+}
 </script>
 <template>
   <div class="chips inline">
     <CategoryField v-model="category" filter />
-    <select v-model="format" :aria-label="$t('文件格式')">
-      <option value="">{{ $t("全部格式") }}</option>
-      <option value="pdf">PDF</option>
-      <option value="image">{{ $t("图片") }}</option>
-      <option value="video">{{ $t("视频") }}</option>
-    </select>
-    <template v-if="mode !== 'assets'">
-      <select
-        v-if="studios.length || studioKey"
-        :value="studioKey"
-        :aria-label="$t('厂牌')"
-        @change="emit('studio', ($event.target as HTMLSelectElement).value)"
-      >
-        <option value="">{{ $t("全部厂牌") }}</option>
-        <option value="none">{{ $t("未指定厂牌") }}</option>
-        <option v-for="s in studios" :key="s.id" :value="s.id">
-          {{ s.name }}
-        </option>
-      </select>
+    <SelectField
+      :label="$t('文件格式')"
+      :options="formatOptions"
+      :model-value="format || emptyValue"
+      @update:model-value="setFormat"
+    />
+    <template v-if="props.mode !== 'assets'">
+      <SelectField
+        v-if="props.studios.length || props.studioKey"
+        :label="$t('厂牌')"
+        :options="studioOptions"
+        :model-value="props.studioKey || emptyValue"
+        @update:model-value="setStudio"
+      />
       <input
         type="number"
         :value="issue"
@@ -54,11 +72,13 @@ const include = defineModel<boolean>("include", { required: true });
         :placeholder="$t('期号')"
       />
     </template>
-    <label v-for="t in tags" :key="t"
-      ><input type="checkbox" v-model="selected" :value="t" />{{ t }}</label
+    <label v-for="tag in props.tags" :key="tag"
+      ><input type="checkbox" v-model="selected" :value="tag" />{{ tag }}</label
     >
-    <small v-if="!tags.length">{{ $t("编辑作品或作品集时可添加标签") }}</small>
-    <label v-if="mode === 'assets'"
+    <small v-if="!props.tags.length">{{
+      $t("编辑作品或作品集时可添加标签")
+    }}</small>
+    <label v-if="props.mode === 'assets'"
       ><input type="checkbox" v-model="include" />{{
         $t("关联作品集标签")
       }}</label
@@ -66,7 +86,12 @@ const include = defineModel<boolean>("include", { required: true });
     <Button
       variant="ghost"
       v-if="
-        category || format || selected.length || issue || include || studioKey
+        category ||
+        format ||
+        selected.length ||
+        issue ||
+        include ||
+        props.studioKey
       "
       @click="
         selected = [];
@@ -74,16 +99,25 @@ const include = defineModel<boolean>("include", { required: true });
         format = '';
         issue = '';
         include = false;
-        if (studioKey) emit('studio', '');
+        if (props.studioKey) emit('studio', '');
       "
       ><X />{{ $t("清空") }}</Button
     >
   </div>
 </template>
 <style scoped>
-.chips select {
+.chips > :deep(.yo-select-trigger),
+.chips input[type="number"] {
+  min-height: var(--form-control-height);
+}
+.chips > :deep(.yo-select-trigger) {
   width: auto;
   max-width: 100%;
+  min-width: 0;
+}
+.chips > :deep(.yo-select-trigger span) {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .chips input[type="number"] {
   width: 9em;
