@@ -3,6 +3,7 @@ import { createApp } from "vue";
 import App from "./App.vue";
 import { router } from "./app/router";
 import { installInputMode } from "./app/input";
+import "./shared/imageVisibility";
 installInputMode();
 const app = createApp(App).use(router);
 app.config.globalProperties.$t = translate;

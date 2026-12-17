@@ -16,6 +16,7 @@ export {
   ArrowLeftRight,
   LockKeyhole,
   EyeOff,
+  ImageOff,
   Upload,
   Plus,
   Image,
