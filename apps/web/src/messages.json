@@ -1,4 +1,28 @@
 {
+  "当前浏览器不支持此页面，请升级浏览器或改用最新版 Chrome。": [
+    "目前的瀏覽器不支援此頁面，請更新瀏覽器或改用最新版 Chrome。",
+    "Your browser doesn't support this page. Update your browser or use the latest version of Chrome.",
+    "このブラウザーではページを表示できません。ブラウザーを更新するか、最新版の Chrome をご利用ください。",
+    "현재 브라우저는 이 페이지를 지원하지 않습니다. 브라우저를 업데이트하거나 최신 버전의 Chrome을 사용해 주세요."
+  ],
+  "页面加载失败，请刷新重试。": [
+    "頁面載入失敗，請重新整理後再試。",
+    "The page couldn't load. Refresh to try again.",
+    "ページを読み込めませんでした。再読み込みしてください。",
+    "페이지를 불러오지 못했습니다. 새로 고침 후 다시 시도해 주세요."
+  ],
+  "加载时间较长，请继续等待或刷新页面。": [
+    "載入時間較長，請繼續等候或重新整理頁面。",
+    "Loading is taking longer than usual. Keep waiting or refresh the page.",
+    "読み込みに時間がかかっています。このまま待つか、ページを再読み込みしてください。",
+    "페이지 로딩이 지연되고 있습니다. 잠시 더 기다리거나 페이지를 새로 고쳐 주세요."
+  ],
+  "页面仍在加载。请稍候或刷新页面，并确认已启用 JavaScript。": [
+    "頁面仍在載入。請稍候或重新整理頁面，並確認已啟用 JavaScript。",
+    "The page is still loading. Please wait or refresh the page and make sure JavaScript is enabled.",
+    "ページを読み込んでいます。しばらく待つか再読み込みして、JavaScript が有効になっていることを確認してください。",
+    "페이지를 불러오는 중입니다. 잠시 기다리거나 페이지를 새로 고치고 JavaScript가 활성화되어 있는지 확인해 주세요."
+  ],
   "记住我": ["記住我", "Remember me", "ログイン状態を保持", "로그인 유지"],
   "保持登录 7 天。勾选后，每次使用自动续期 1 年。": [
     "保持登入 7 天。勾選後，每次使用自動續期 1 年。",

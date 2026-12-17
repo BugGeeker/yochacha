@@ -1,0 +1,60 @@
+<style>
+  /* Visible by default, even when scripts and the application CSS are unavailable. */
+  #startup {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 2147483647;
+    overflow: auto;
+    padding: 0 24px;
+    background: #101113;
+    color: #f5f5f7;
+    font:
+      16px/1.6 system-ui,
+      sans-serif;
+    text-align: center;
+  }
+  /* A visibility delay, with no motion even in reduced-motion mode. */
+  #startup:not([data-state]) {
+    animation: startup-delay %%delay%%ms step-end !important;
+  }
+  @keyframes startup-delay {
+    from {
+      visibility: hidden;
+    }
+    to {
+      visibility: visible;
+    }
+  }
+  #startup section {
+    max-width: 30em;
+    margin: 32vh auto 2em;
+  }
+  #startup h1 {
+    font:
+      600 22px/1.4 system-ui,
+      sans-serif;
+    margin: 0 0 12px;
+  }
+  #startup p {
+    color: #ceced6;
+    margin: 8px 0;
+  }
+  #startup a {
+    display: inline-block;
+    margin-top: 10px;
+    padding: 8px 16px;
+    color: #c2bfff;
+    text-decoration: underline;
+  }
+</style>
+<div id="startup" role="status" aria-live="polite">
+  <section>
+    <h1>Yochacha</h1>
+    <p data-message lang="zh-CN">%%zh%%</p>
+    <p data-translation lang="en">%%en%%</p>
+    <a href="">%%reload%%</a>
+  </section>
+</div>

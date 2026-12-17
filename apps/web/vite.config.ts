@@ -2,8 +2,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
+import { startup } from "./vite.startup";
 export default defineConfig({
   plugins: [
+    startup(),
     vue(),
     tailwindcss(),
     {
