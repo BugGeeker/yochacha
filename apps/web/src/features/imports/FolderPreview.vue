@@ -7,6 +7,7 @@ import {
   CreatorField,
   ChevronRight,
   Folder,
+  PencilLine,
   SelectField,
   Trash2,
 } from "@yochacha/ui";
@@ -27,7 +28,11 @@ const props = defineProps<{
   studios: Studio[];
   studio?: string;
 }>();
-defineEmits<{ remove: [id: string]; assign: [name: string] }>();
+const emit = defineEmits<{
+  toggleFolder: [path: string];
+  remove: [id: string];
+  assign: [name: string];
+}>();
 const recognize = defineModel<boolean>("recognize", { required: true });
 const showStudios = ref(!!props.studio);
 const batchName = ref(props.studio ?? "");
@@ -70,7 +75,33 @@ function duplicate(g: Destination) {
 const pageSize = 10;
 const start = ref(0),
   expanded = ref("");
-const compact = computed(() => props.folders.length > 4);
+const editing = ref("");
+function expand(id: string) {
+  editing.value = "";
+  expanded.value = expanded.value === id ? "" : id;
+}
+function edit(id: string) {
+  expanded.value = id;
+  editing.value = editing.value === id ? "" : id;
+}
+const compact = computed(
+  () =>
+    props.folders.length > 4 ||
+    props.folders.some((row) => row.children.length || row.parent),
+);
+async function toggleFolder(path: string) {
+  emit("toggleFolder", path);
+  await nextTick();
+  const index = props.folders.findIndex(
+    (row) =>
+      row.name === path || row.children.some((child) => child.path === path),
+  );
+  if (index >= 0) {
+    start.value = Math.floor(index / pageSize) * pageSize;
+    editing.value = "";
+    expanded.value = props.folders[index]!.id;
+  }
+}
 const visible = computed(() =>
   props.folders.slice(start.value, start.value + pageSize),
 );
@@ -116,6 +147,7 @@ const top = ref<HTMLElement>();
 async function move(step: number) {
   start.value += step * pageSize;
   expanded.value = "";
+  editing.value = "";
   await nextTick();
   top.value?.scrollIntoView({ block: "start" });
 }
@@ -140,13 +172,16 @@ async function move(step: number) {
         }}</Button>
       </div>
     </StudioOptions>
-    <article v-for="{ id, name, images, videos, group } in visible" :key="id">
+    <article
+      v-for="{ id, name, images, videos, group, children, parent } in visible"
+      :key="id"
+    >
       <div class="row">
         <button
           v-if="compact"
           class="expand"
           :aria-expanded="expanded === id"
-          @click="expanded = expanded === id ? '' : id"
+          @click="expand(id)"
         >
           <ChevronRight />
           <span
@@ -166,15 +201,57 @@ async function move(step: number) {
           <small>{{ $t("{count} 项", { count: images + videos }) }}</small>
         </div>
         <button
+          v-if="children.length || parent"
+          class="inline edit"
+          :aria-expanded="editing === id"
+          :aria-label="$t('编辑')"
+          :title="$t('编辑')"
+          @click="edit(id)"
+        >
+          <PencilLine aria-hidden="true" />
+        </button>
+        <button
           class="inline remove"
           :disabled="busy"
           :aria-label="$t('从列表移除')"
           @click="$emit('remove', id)"
         >
-          <Trash2 aria-hidden="true" />{{ $t("移除") }}
+          <Trash2 aria-hidden="true" /><template v-if="!compact">{{
+            $t("移除")
+          }}</template>
         </button>
       </div>
       <template v-if="!compact || expanded === id">
+        <div v-if="parent" class="subfolder">
+          <span>{{ name.slice(parent.name.length + 1) }}</span>
+          <button type="button" :disabled="busy" @click="toggleFolder(name)">
+            {{ $t("并回父目录") }}
+          </button>
+        </div>
+        <div v-if="children.length" class="children">
+          <div class="subfolder" v-for="child in children" :key="child.path">
+            <span
+              >{{ child.path.slice(name.length + 1) }}
+              <small>{{
+                $t("{count} 项", { count: child.count })
+              }}</small></span
+            >
+            <button
+              type="button"
+              :disabled="busy"
+              @click="toggleFolder(child.path)"
+            >
+              {{ $t("单独导入") }}
+            </button>
+          </div>
+        </div>
+      </template>
+      <template
+        v-if="
+          !compact ||
+          (expanded === id && (editing === id || (!parent && !children.length)))
+        "
+      >
         <small v-if="compact && name" class="source">{{ name }}</small>
         <div class="form-grid">
           <div class="entry">
@@ -265,15 +342,58 @@ async function move(step: number) {
         $t("下一页")
       }}</Button>
     </div>
-    <small v-if="folders.length > 1">{{
-      $t(
-        "本批将新建 {count} 个作品集。同厂牌、创作者、标题和期号的目录会合并。",
-        { count: groups.size },
-      )
+    <small v-if="folders.length > 1 && groups.size" aria-live="polite">{{
+      $t("本批将新建 {count} 个作品集", { count: groups.size })
     }}</small>
   </section>
 </template>
 <style scoped>
+.children {
+  margin-left: 8px;
+  padding-left: 16px;
+  border-left: 1px solid var(--line);
+}
+.subfolder {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.subfolder span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.subfolder small {
+  margin-left: 6px;
+  white-space: nowrap;
+}
+.subfolder button {
+  flex: none;
+  color: var(--accent);
+  font-size: 13px;
+  min-height: 36px;
+}
+.subfolder button:hover {
+  text-decoration: underline;
+}
+.edit,
+.expand ~ .remove {
+  color: var(--muted);
+  min-height: 36px;
+  min-width: 36px;
+  justify-content: center;
+}
+.edit:hover,
+.edit[aria-expanded="true"] {
+  color: var(--accent);
+}
+.edit svg {
+  height: 16px;
+  width: 16px;
+}
+.source {
+  overflow-wrap: anywhere;
+}
 .notice {
   color: var(--accent);
 }
@@ -404,6 +524,8 @@ article b {
     padding-top: 6px;
     gap: 8px;
   }
+  .edit,
+  .subfolder button,
   .remove {
     min-height: 44px;
   }

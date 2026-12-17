@@ -33,11 +33,19 @@ export function useImport(creator = "", collection = "", studio = "") {
   const batchStudio = ref(studio);
   function assignStudio(name: string) {
     batchStudio.value = name.trim();
-    for (const row of folders.value) row.group.studio = batchStudio.value;
+    for (const row of folders.value) {
+      row.group.studio = batchStudio.value;
+      if (row.parent) row.parent.group.studio = batchStudio.value;
+    }
   }
   watch(recognize, (enabled) => {
-    for (const row of folders.value)
-      toggleRecognition(row, creator, batchStudio.value, enabled);
+    const seen = new Set<string>();
+    for (const row of folders.value) {
+      const owner = row.parent ?? row;
+      if (seen.has(owner.name)) continue;
+      seen.add(owner.name);
+      toggleRecognition(owner, creator, batchStudio.value, enabled);
+    }
   });
   const { run, error, busy } = useAction();
   const invalidFile = ref("");
@@ -110,8 +118,8 @@ export function useImport(creator = "", collection = "", studio = "") {
   const confirmed = ref(false);
   const entries = shallowRef<Entry[]>([]);
   const plan = ref(groupFiles([], creator, collection));
-  function setEntries(files: Entry[]) {
-    plan.value = groupFiles(
+  function setEntries(files: Entry[], toggle?: string) {
+    const next = groupFiles(
       files.filter((e) => e.kind !== "pdf"),
       creator,
       collection,
@@ -119,7 +127,25 @@ export function useImport(creator = "", collection = "", studio = "") {
       locale.value,
       batchStudio.value,
       recognize.value,
+      toggle,
     );
+    // A split or rejoin can retire a row selected in the PDF editor.
+    // Keep that explicit choice linked to the surviving source.
+    if (toggle) {
+      const before = plan.value.bySource.get(toggle);
+      const after = next.bySource.get(toggle);
+      if (
+        before &&
+        after &&
+        !next.folders.some((row) => row.id === before.id)
+      ) {
+        for (const work of works.value) {
+          if (work.mode === "folder:" + before.id)
+            work.mode = "folder:" + after.id;
+        }
+      }
+    }
+    plan.value = next;
     works.value = arrange(
       files,
       plan.value.folders,
@@ -157,6 +183,9 @@ export function useImport(creator = "", collection = "", studio = "") {
       entries.value.filter((e) => sourceKey(e) !== sourceKey(v.entry)),
     );
     if (!entries.value.length) releaseScan();
+  }
+  function toggleFolder(path: string) {
+    if (!busy.value && !request.value) setEntries(entries.value, path);
   }
   function remove(id: string) {
     if (busy.value || request.value) return;
@@ -339,6 +368,7 @@ export function useImport(creator = "", collection = "", studio = "") {
           ...destinations.get(g),
           catalog: {
             albumCategory: g.mode === "new" ? g.category : undefined,
+            key: g.mode === "new" ? g.splitKey : undefined,
             audience: audience(g.mode),
           },
           group: g.mode === "new" ? "new:" + g.title.trim() : g.mode,
@@ -587,6 +617,7 @@ export function useImport(creator = "", collection = "", studio = "") {
     busy,
     error,
     folders,
+    toggleFolder,
     remove,
     done,
     unreadable,

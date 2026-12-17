@@ -64,3 +64,32 @@ it("orders the same issue in different years newest first", () => {
     [2025, 5],
   ]);
 });
+
+it("子目录合并、拆出及并回时，同名 PDF 始终指向对应的媒体行", () => {
+  const root = "甲/NO.014",
+    folder = root + "/特报-集合";
+  const image = (folder: string): Entry => ({
+    folder,
+    kind: "image",
+    format: "PNG",
+    file: new File([""], "photo.png"),
+  });
+  const entries = [image(root), image(folder)];
+  const pdf = document("特报-集合", folder);
+  let plan = groupFiles(entries);
+  for (const count of [1, 2, 1]) {
+    expect(plan.folders).toHaveLength(count);
+    const works = arrange([...entries, pdf], plan.folders, []);
+    expect(works[0]!.mode).toBe("folder:" + plan.bySource.get(folder)!.id);
+    plan = groupFiles(
+      entries,
+      "",
+      "",
+      plan.folders,
+      undefined,
+      "",
+      false,
+      folder,
+    );
+  }
+});

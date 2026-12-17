@@ -68,6 +68,8 @@ test("FPK 成员开关、未授权提示、跨目录混选和后台任务", asyn
     const img = fixture();
     await mkdir(join(root, "[青]春"));
     await writeFile(join(root, "[青]春", "01.png"), img);
+    await mkdir(join(root, "[青]春", "特报-集合"));
+    await writeFile(join(root, "[青]春", "特报-集合", "02.png"), img);
     await writeFile(join(root, "cover.png"), img);
     await writeFile(join(root, "Book 01.pdf"), pdf(1));
     await writeFile(join(root, "Book 02.pdf"), pdf(1));
@@ -116,15 +118,18 @@ test("FPK 成员开关、未授权提示、跨目录混选和后台任务", asyn
     await book.locator("summary").click();
     await book.getByLabel("作品集名称").fill("Edited");
     await book.getByRole("button", { name: "移除" }).last().click();
-    await expect(button("导入 3 项")).toBeEnabled({ timeout: 3000 });
+    await expect(button("导入 4 项")).toBeEnabled({ timeout: 3000 });
     await expect(book.getByLabel("作品集名称")).toHaveValue("Edited");
-    await button("导入 3 项").click();
+    await button("导入 4 项").click();
     await expect(page.getByRole("dialog", { name: "导入作品" })).toHaveCount(0);
     await page.setViewportSize({ width: 1200, height: 840 });
     await button("处理任务").click();
     await expect(page.getByText("所有任务已完成")).toBeVisible();
     await button("历史记录").click();
     await expect(page.locator(".nas")).toContainText("已提交");
+    const spring = (await a("collections")).items.find((c) => c.title === "春");
+    expect(spring.author).toBe("青");
+    expect((await a("collections/" + spring.id)).items).toHaveLength(2);
     const books = (await a("gallery?view=assets&format=pdf")).items;
     expect(books.map((v) => v.title)).toEqual(["Book 01"]);
     expect((await a("collections")).items.map((v) => v.title)).toContain(

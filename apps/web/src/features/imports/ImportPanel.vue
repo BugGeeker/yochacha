@@ -66,6 +66,7 @@ const {
   busy,
   error,
   folders,
+  toggleFolder,
   remove,
   done,
   skipped,
@@ -192,6 +193,7 @@ defineExpose({ accept });
             v-model:recognize="recognize"
             @assign="assignStudio"
             :busy="busy"
+            @toggle-folder="toggleFolder"
             @remove="remove"
           />
         </template>
@@ -200,11 +202,18 @@ defineExpose({ accept });
           :value="(100 * done) / entries.length"
           :label="done + ' / ' + entries.length + '　' + current"
         />
-        <small v-if="(images || videos) && !request && !scan">{{
-          $t(
-            "提交后记住设置。仅保留处理后的文件，无法安全转换时保留原文件并提示。请自行备份原件。",
-          )
-        }}</small>
+        <small
+          v-if="
+            !request &&
+            !scan &&
+            ((images &&
+              (image.format !== 'original' ||
+                image.maxWidth ||
+                image.quality)) ||
+              (videos && video.format !== 'original'))
+          "
+          >{{ $t("请备份原件。转换成功后仅保留处理后的文件。") }}</small
+        >
         <Button v-if="!ready && error" @click="load">{{ $t("重试") }}</Button>
         <p role="alert" class="error" v-if="error">
           {{ $t(error, { name: invalidFile }) }}

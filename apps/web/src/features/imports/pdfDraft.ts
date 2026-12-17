@@ -65,6 +65,12 @@ export function arrange(
   collection = "",
   previous: Work[] = [],
 ) {
+  // A grouped preview row represents multiple original directories.
+  const bySource = new Map<string, FolderRow>();
+  for (const folder of folders) {
+    if (folder.name) bySource.set(folder.name, folder);
+    for (const child of folder.children) bySource.set(child.path, folder);
+  }
   const saved = new Map(
     previous.flatMap((w) =>
       w.items.map((v) => [sourceKey(v.entry), v] as const),
@@ -116,21 +122,19 @@ export function arrange(
       works.push(row);
     } else
       for (const item of list) {
-        const folder = folders.find(
-          (f) =>
-            f.name &&
-            f.name === item.entry.folder &&
-            [f.group.title, f.name.split("/").at(-1)!].some(
-              (s) => clean(s) === item.title,
-            ),
-        );
+        const folder = bySource.get(item.entry.folder);
+        const follows =
+          folder &&
+          [folder.group.title, item.entry.folder.split("/").at(-1)!].some(
+            (s) => clean(s) === item.title,
+          );
         works.push(
           work(
             [item],
             item.title,
             collection
               ? "existing:" + collection
-              : folder
+              : follows
                 ? "folder:" + folder.id
                 : "",
           ),

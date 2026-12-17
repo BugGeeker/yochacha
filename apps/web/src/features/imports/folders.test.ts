@@ -177,3 +177,240 @@ it("识别普通目录下的图包和视频，保留预选厂牌与手工修改"
     issue: "",
   });
 });
+
+it("按完整路径合并任意名称的子目录，与文件顺序无关", () => {
+  const first = "甲/海岸";
+  const extra = first + "/特报-集合";
+  const files = [
+    file(extra, "video"),
+    file(first + "/原片/第 1 天"),
+    file(first),
+    file(first + "/花絮"),
+    file(extra),
+    file("甲/海岸二"),
+    file("甲/海岸二/特报-集合"),
+    file("乙/海岸"),
+    file("乙/海岸/花絮"),
+  ];
+  for (const entries of [files, files.slice().reverse()]) {
+    const { folders, bySource } = groupFiles(entries);
+    expect(folders).toHaveLength(3);
+    expect(bySource.get(extra)).toBe(bySource.get(first));
+    expect(bySource.get(first)).toMatchObject({
+      images: 4,
+      videos: 1,
+      group: { creator: "甲", title: "海岸" },
+    });
+    expect(bySource.get(first)!.children).toContainEqual({
+      path: extra,
+      count: 2,
+    });
+    expect(bySource.get("甲/海岸二/特报-集合")!.group.title).toBe("海岸二");
+    expect(bySource.get("乙/海岸/花絮")!.group.creator).toBe("乙");
+  }
+});
+
+it("父目录只含子目录时保留各期边界，并支持任意子目录名", () => {
+  for (const parent of [
+    "甲/NO.014 海岸",
+    "甲/Vol.014 海岸",
+    "甲/第 14 期 海岸",
+    "[甲]海岸",
+    "甲/海岸",
+  ]) {
+    const entries = [
+      file(parent + "/图片"),
+      file(parent + "/特报-集合", "video"),
+      file(parent + "/视频", "video"),
+      file("甲/NO.015/自定义"),
+    ];
+    const { bySource, folders } = groupFiles(entries);
+    expect(folders).toHaveLength(2);
+    expect(bySource.get(entries[1]!.folder)).toMatchObject({
+      name: parent,
+      images: 1,
+      videos: 2,
+      group: { creator: "甲" },
+    });
+    expect(bySource.get("甲/NO.015/自定义")!.group.title).toBe("NO.015");
+  }
+  const library = groupFiles([
+    file("作者/图片"),
+    file("作者/NO.014"),
+    file("作者/NO.015"),
+  ]);
+  expect(library.folders).toHaveLength(3);
+});
+
+it("只拆出所选路径，重算保留手动编辑，并回时使用最新父目标", () => {
+  const parent = "厂牌/甲/Vol.012 海岸";
+  const child = parent + "/特报-集合";
+  const entries = [file(parent), file(child, "video"), file(parent + "/花絮")];
+  const first = groupFiles(entries);
+  Object.assign(first.folders[0]!.group, { title: "改名", others: ["乙"] });
+  const split = groupFiles(
+    entries,
+    "",
+    "",
+    first.folders,
+    undefined,
+    "",
+    false,
+    child,
+  );
+  expect(split.folders).toHaveLength(2);
+  expect(split.bySource.get(child)!.group).toMatchObject({
+    mode: "new",
+    title: "改名 · 特报-集合",
+    creator: "甲",
+    others: ["乙"],
+    issue: "",
+  });
+  expect(split.bySource.get(parent)!.images).toBe(2);
+  split.bySource.get(child)!.group.title = "单独标题";
+  for (const row of split.folders) toggleRecognition(row, "", "", true);
+  const next = groupFiles(
+    [...entries, file(child)],
+    "",
+    "",
+    split.folders,
+    undefined,
+    "",
+    true,
+  );
+  expect(next.bySource.get(child)).toMatchObject({
+    images: 1,
+    videos: 1,
+    group: { title: "单独标题", issue: "" },
+  });
+  expect(next.bySource.get(parent)!.group).toMatchObject({
+    title: "改名",
+    studio: "厂牌",
+    issue: "12",
+  });
+  next.bySource.get(parent)!.group.mode = "existing:123";
+  const restored = groupFiles(
+    entries,
+    "",
+    "",
+    next.folders,
+    undefined,
+    "",
+    true,
+    child,
+  );
+  expect(restored.folders).toHaveLength(1);
+  expect(restored.bySource.get(child)!.group.mode).toBe("existing:123");
+});
+it("拆出最后一个子目录时不会创建空作品集，可恢复父目标", () => {
+  const child = "甲/NO.014/特报-集合",
+    entries = [file(child, "video")];
+  const grouped = groupFiles(entries, "", "abc");
+  const split = groupFiles(
+    entries,
+    "",
+    "abc",
+    grouped.folders,
+    undefined,
+    "",
+    false,
+    child,
+  );
+  expect(split.folders).toHaveLength(1);
+  expect(split.folders[0]!.group.mode).toBe("new");
+  expect(
+    groupFiles(
+      entries,
+      "",
+      "abc",
+      split.folders,
+      undefined,
+      "",
+      false,
+      child,
+    ).bySource.get(child)!.group.mode,
+  ).toBe("existing:abc");
+});
+
+it("单独选择作品根目录时可合并媒体子目录，作者封面不吞并不同期", () => {
+  const album = groupFiles([
+    file("海岸/图片"),
+    file("海岸/视频", "video"),
+    file("海岸/自定义"),
+  ]);
+  expect(album.folders).toMatchObject([{ name: "海岸", images: 2, videos: 1 }]);
+  const library = groupFiles([
+    file("作者"),
+    file("作者/NO.014/特报-集合"),
+    file("作者/NO.015/花絮"),
+  ]);
+  expect(library.folders.map((row) => row.name)).toEqual([
+    "作者",
+    "作者/NO.014",
+    "作者/NO.015",
+  ]);
+});
+
+it("上层图库或作者目录散放的封面不会吞并明确的作品集", () => {
+  const files = [
+    file("图库"),
+    file("图库/作者"),
+    file("图库/作者/NO.014/特报-集合"),
+    file("图库/另一位/Vol.15/图片"),
+    file("图库/[甲]海岸/幕后/第一天"),
+  ];
+  const { bySource, folders } = groupFiles(files);
+  expect(folders).toHaveLength(5);
+  expect(bySource.get(files[2]!.folder)!.group).toMatchObject({
+    creator: "作者",
+    title: "NO.014",
+  });
+  expect(bySource.get(files[3]!.folder)!.group).toMatchObject({
+    creator: "另一位",
+    title: "Vol.15",
+  });
+  expect(bySource.get(files[4]!.folder)!.group).toMatchObject({
+    creator: "甲",
+    title: "海岸",
+  });
+});
+
+it("拆出子目录时保留其后代，单独拆出的后代可独立并回", () => {
+  const root = "甲/NO.014",
+    child = root + "/特报-集合",
+    nested = child + "/拍摄/上午";
+  const entries = [file(nested), file(root), file(child, "video")];
+  const toggle = (previous: ReturnType<typeof groupFiles>, path: string) =>
+    groupFiles(entries, "", "", previous.folders, undefined, "", false, path);
+  const split = toggle(groupFiles(entries), child);
+  expect(split.bySource.get(nested)).toBe(split.bySource.get(child));
+  const deep = toggle(split, nested);
+  expect(deep.folders).toHaveLength(3);
+  const back = toggle(deep, nested);
+  expect(back.bySource.get(nested)).toBe(back.bySource.get(child));
+  expect(toggle(back, child).folders).toHaveLength(1);
+});
+
+it("同名和超长子目录拆出后不会与父级或彼此重新合并", () => {
+  const root = "甲/NO.014",
+    a = root + "/a",
+    b = root + "/特" + "长".repeat(165);
+  const entries = [file(root), file(a), file(b)];
+  let plan = groupFiles(entries);
+  for (const path of [a, b])
+    plan = groupFiles(
+      entries,
+      "",
+      "",
+      plan.folders,
+      undefined,
+      "",
+      false,
+      path,
+    );
+  expect(
+    new TextEncoder().encode(plan.bySource.get(b)!.group.title).length,
+  ).toBeLessThanOrEqual(500);
+  for (const row of plan.folders) row.group.title = "同名";
+  expect(new Set(plan.folders.map((row) => groupKey(row.group))).size).toBe(3);
+});
