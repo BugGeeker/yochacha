@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FpkIpv6Alert from "./FpkIpv6Alert.vue";
 import { updateSettings } from "@yochacha/api-client";
 import Members from "./Members.vue";
 import ReleaseFooter from "./ReleaseFooter.vue";
@@ -140,6 +141,7 @@ function save() {
           }}</span>
         </button>
       </nav>
+      <FpkIpv6Alert v-if="tab === 'general'" :status="status" />
       <CdnPanel
         v-if="tab === 'cdn' && status.user?.admin"
         :encrypted="!!status.encrypted"

@@ -1,4 +1,16 @@
 {
+  "未开启 IPv6 监听，无法通过 IPv6 直连私匣": [
+    "未開啟 IPv6 監聽，無法透過 IPv6 直接連線至私匣",
+    "IPv6 listening is off. You can’t connect directly to Yochacha over IPv6.",
+    "IPv6 の待ち受けが無効なため、IPv6 で私匣に直接接続できません",
+    "IPv6 수신이 꺼져 있어 IPv6로 Yochacha에 직접 연결할 수 없습니다"
+  ],
+  "请前往飞牛应用中心 → Yochacha 私匣 → 应用设置，勾选「监听 IPv6 网络」并保存。": [
+    "請前往飛牛應用中心 → Yochacha 私匣 → 應用設定，勾選「监听 IPv6 网络」並儲存。",
+    "In fnOS App Center → Yochacha → App Settings, select “Listen on IPv6” and save.",
+    "fnOS アプリセンター → Yochacha 私匣 → アプリ設定で「监听 IPv6 网络」にチェックを入れて保存してください。",
+    "fnOS 앱 센터 → Yochacha → 앱 설정에서 “IPv6 네트워크 수신”을 선택하고 저장하세요."
+  ],
   "作品集内容或共享范围已变化，请重新核对。": [
     "作品集內容或分享範圍已變更，請重新核對。",
     "The collection or its sharing settings changed. Review the changes before continuing.",

@@ -36,6 +36,7 @@ async function run(encrypted) {
   await symlink(dir, join(folder, "link"));
   Object.assign(process.env, {
     YOCHACHA_FPK: "1",
+    YOCHACHA_FPK_IPV6: encrypted ? "1" : "0",
     TRIM_APPDEST: dir,
     TRIM_API_TOKEN: "",
     TRIM_DATA_ACCESSIBLE_PATHS: dir,
@@ -60,6 +61,8 @@ async function run(encrypted) {
     await b("me/password", { password: member.password });
     await b("sessions", member);
     await init(b, member);
+    assert.equal((await a("status")).fpkIpv6Requested, encrypted);
+    assert.equal((await b("status")).fpkIpv6Requested, undefined);
     const id = (await a("admin/users")).items.find((u) => !u.admin).id;
     const set = (enabled) =>
       a(

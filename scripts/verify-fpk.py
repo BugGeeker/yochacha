@@ -75,6 +75,10 @@ def check_payload(files, version, platform):
     port = "${wizard_port}"
     for step in ("install", "config", "upgrade"):
         items = json.loads(files["wizard/" + step])[0]["items"]
+        ipv6, = [item for item in items if item.get("field") == "wizard_listen_ipv6"]
+        require(ipv6["type"] == "checkbox" and ipv6["initValue"] == ""
+                and [opt["value"] for opt in ipv6["options"]] == ["1"],
+                "IPv6 must be opt-in in " + step)
         field, = [item for item in items if item.get("field") == "wizard_port"]
         require(field["type"] == "text" and field["initValue"] == "4380"
                 and any(rule.get("required") for rule in field["rules"]), "Invalid port field")

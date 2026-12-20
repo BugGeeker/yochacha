@@ -109,6 +109,9 @@ pub(crate) struct Status {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     fnos_import: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    fpk_ipv6_requested: Option<bool>,
     setup: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     site_locale: Option<String>,
@@ -199,6 +202,8 @@ pub(super) async fn status(
     let admin = ready.is_some_and(|u| u.admin);
     let member = ready.is_some();
     Ok(Json(Status {
+        fpk_ipv6_requested: (admin && std::env::var("YOCHACHA_FPK").as_deref() == Ok("1"))
+            .then(|| std::env::var("YOCHACHA_FPK_IPV6").as_deref() == Ok("1")),
         fnos_import: (member && crate::imports::fnos::enabled())
             .then(|| admin || preferences.as_ref().is_some_and(|r| r.get("fnos_import"))),
         performance: admin.then(|| row.get("performance")),

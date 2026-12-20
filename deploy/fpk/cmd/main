@@ -5,6 +5,7 @@ app=${TRIM_APPDEST:?}
 var=${TRIM_PKGVAR:?}
 pidfile="$var/yochacha.pid"
 portfile="$var/yochacha.port"
+listenfile="$var/yochacha.listen"
 pid=
 fail() {
     echo "$1" >&2
@@ -35,7 +36,7 @@ stop_service() {
         done
         if running; then return 1; fi
     fi
-    rm -f "$pidfile" "$portfile"
+    rm -f "$pidfile" "$portfile" "$listenfile"
 }
 case "$1" in
     status) running && [[ $(cat "$portfile" 2>/dev/null) == "$port" ]] && healthy || exit 3; exit 0 ;;
@@ -54,22 +55,28 @@ if (( EUID == 0 )) || [[ $(id -un) != yochacha ]]; then
     echo "Start Yochacha as its package user." >&2
     exit 1
 fi
+# Keep the user's choice even when the system only supports IPv4.
+case "${wizard_listen_ipv6:-}" in
+    1|'["1"]'|'[1]') export YOCHACHA_FPK_IPV6=1 ;;
+    *) export YOCHACHA_FPK_IPV6=0 ;;
+esac
 # Linux dual-stack wildcard accepts IPv4 and IPv6 on the same socket.
 export YOCHACHA_BIND="0.0.0.0:$port"
-if [[ -r /proc/net/if_inet6 ]] &&
+if [[ $YOCHACHA_FPK_IPV6 == 1 && -r /proc/net/if_inet6 ]] &&
     [[ $(cat /proc/sys/net/ipv6/bindv6only 2>/dev/null) == 0 ]] &&
     [[ $(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null) == 0 ]]; then
     export YOCHACHA_BIND="[::]:$port"
 fi
+listen_state="$YOCHACHA_FPK_IPV6 $YOCHACHA_BIND"
 if running; then
-    # A matching PID alone does not tell us whether the port has changed.
     if [[ $(cat "$portfile" 2>/dev/null) == "$port" ]]; then
-        healthy
-        exit
-    fi
-    # Config callbacks do not necessarily pass through fnOS's start-time check.
-    # Keep the existing process alive if another listener owns the requested port.
-    if awk -v suffix="$(printf ':%04X$' "$port")" '$4 == "0A" && $2 ~ suffix {found=1} END {exit !found}' /proc/net/tcp*; then
+        # Our own listener occupies this port during a family-only change.
+        if [[ $(cat "$listenfile" 2>/dev/null) == "$listen_state" ]]; then
+            healthy
+            exit
+        fi
+    # Keep the current service running if the new port is occupied.
+    elif awk -v suffix="$(printf ':%04X$' "$port")" '$4 == "0A" && $2 ~ suffix {found=1} END {exit !found}' /proc/net/tcp*; then
         fail "端口 $port 已被占用。私匣仍在原端口运行，请在配置向导中选择其他端口。"
     fi
     stop_service || fail "停止私匣失败，请检查应用状态后重试。"
@@ -86,6 +93,7 @@ echo "$pid" > "$pidfile"
 for ((i=0; i<150; i++)); do
     kill -0 "$pid" 2>/dev/null || break
     if running && healthy && running; then
+        echo "$listen_state" > "$listenfile"
         echo "$port" > "$portfile"
         exit 0
     fi

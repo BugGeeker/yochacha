@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FpkIpv6Alert from "../features/account/FpkIpv6Alert.vue";
 import { provideCategories } from "../shared/categories";
 import CollectionDownload from "../features/collections/CollectionDownload.vue";
 import { usePendingCovers } from "../composables/usePendingCovers";
@@ -384,6 +385,11 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
           '--reading-width': desktop && reading ? width + 'px' : undefined,
         }"
       >
+        <FpkIpv6Alert
+          class="network-notice"
+          v-if="route.name === 'collections'"
+          :status="status"
+        />
         <GalleryHeading
           v-if="album || mode === 'assets'"
           :album="album"
@@ -832,6 +838,9 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
 </template>
 
 <style scoped>
+.network-notice {
+  margin-bottom: 20px;
+}
 .merge-bar {
   position: sticky;
   top: 65px;

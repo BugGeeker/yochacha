@@ -2235,6 +2235,7 @@ export interface components {
             encrypted?: boolean;
             fixed?: boolean;
             fnosImport?: boolean;
+            fpkIpv6Requested?: boolean;
             hasProfileImages?: boolean;
             /** Format: int64 */
             hours?: number;

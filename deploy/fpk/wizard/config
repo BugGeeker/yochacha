@@ -1,6 +1,6 @@
 [
   {
-    "stepTitle": "私匣访问端口",
+    "stepTitle": "私匣网络设置",
     "items": [
       {
         "type": "text",
@@ -18,6 +18,19 @@
       {
         "type": "tips",
         "helpText": "默认使用 4380。请选择未被占用的端口，使用 http://NAS地址:端口/ 访问。修改端口会重启正在运行的私匣，请先完成上传，并同步更新反向代理和防火墙设置。"
+      },
+      {
+        "type": "checkbox",
+        "field": "wizard_listen_ipv6",
+        "label": "网络监听",
+        "initValue": "",
+        "options": [
+          { "label": "监听 IPv6 网络", "value": "1" }
+        ]
+      },
+      {
+        "type": "tips",
+        "helpText": "建议勾选「监听 IPv6 网络」。关闭后仅能通过 IPv4 直连私匣。更改此选项将重启正在运行的服务，请先完成上传。"
       }
     ]
   }

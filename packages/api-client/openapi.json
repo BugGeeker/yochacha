@@ -3552,6 +3552,9 @@
           "fnosImport": {
             "type": "boolean"
           },
+          "fpkIpv6Requested": {
+            "type": "boolean"
+          },
           "hasProfileImages": {
             "type": "boolean"
           },
