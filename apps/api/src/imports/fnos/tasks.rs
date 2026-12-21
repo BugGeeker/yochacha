@@ -35,6 +35,7 @@ pub(super) struct FnosImport {
     scan: String,
     request: String,
     processing: Processing,
+    title: Option<String>,
     destinations: Vec<FnosDestination>,
     order: Vec<usize>,
 }
@@ -97,6 +98,21 @@ pub(super) async fn start(
         return Ok(Json(Id { id }));
     }
     let scan = browse::get(&app, &u, epoch, &req.scan)?;
+    let title = req.title.clone().or_else(|| {
+        let mut names = std::collections::BTreeSet::new();
+        for &n in &req.order {
+            if let Some(name) = scan
+                .items
+                .get(n)
+                .and_then(|f| f.folder.split('/').next())
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+            {
+                names.insert(name.to_owned());
+            }
+        }
+        (!names.is_empty()).then(|| names.into_iter().collect::<Vec<_>>().join("、"))
+    });
     let individual: HashMap<_, _> = req
         .destinations
         .iter()
@@ -132,6 +148,7 @@ pub(super) async fn start(
                 .ok_or_else(|| bad("导入列表与扫描结果不匹配，请重新扫描"))?;
             items.push(Item {
                 name: f.name.clone(),
+                path: Some(f.source.path.clone()),
                 kind: f.kind.clone(),
                 group: d.group.clone(),
                 creator: String::new(),
@@ -148,6 +165,7 @@ pub(super) async fn start(
             Begin {
                 request: id(),
                 processing: req.processing.clone(),
+                title: title.clone(),
                 items,
             },
             Some(&task),

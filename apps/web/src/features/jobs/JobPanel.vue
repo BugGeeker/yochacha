@@ -69,6 +69,10 @@ const text = {
   failed: "未完成",
   done: "已完成",
 };
+function folderPath(path: string) {
+  const end = path.lastIndexOf("/");
+  return end > 0 ? path.slice(0, end) : "";
+}
 function resume(id: string, asset: { id: string; name: string }, event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
@@ -346,7 +350,16 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
           </div>
           <article v-for="j in data.items" :key="j.id" class="job">
             <div class="row">
-              <strong>{{ j.title }}</strong><small
+              <span class="job-name">
+                <strong>{{ j.title }}</strong>
+                <small
+                  v-if="folderPath(j.path)"
+                  class="path"
+                  :title="folderPath(j.path)"
+                  >{{ folderPath(j.path) }}</small
+                >
+              </span>
+              <small
                 :class="{
                   notice: j.state === 'failed' || j.state === 'waiting',
                 }"

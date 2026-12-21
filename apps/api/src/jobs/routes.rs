@@ -22,6 +22,7 @@ enum JobState {
 struct Job {
     id: String,
     title: String,
+    path: String,
     batch: String,
     expires: i64,
     state: JobState,
@@ -102,12 +103,12 @@ pub(super) async fn list(
             FROM jobs j CROSS JOIN assets a ON a.id=j.asset
             WHERE j.state!='done' AND a.owner=? GROUP BY a.batch
         ), page AS (
-            SELECT active.*, i.created, count(*) OVER() groups_count
+            SELECT active.*, i.created, i.title batch_title, count(*) OVER() groups_count
             FROM active JOIN imports i ON i.id=active.batch
             ORDER BY (attention>0) DESC,i.created DESC,batch LIMIT ? OFFSET ?
         )
         SELECT page.*,
-          (SELECT name FROM assets WHERE batch=page.batch ORDER BY position LIMIT 1) title,
+          coalesce(nullif(page.batch_title,''), (SELECT name FROM assets WHERE batch=page.batch ORDER BY position LIMIT 1)) title,
           (SELECT count(*) FROM assets WHERE batch=page.batch) total
         FROM page ORDER BY (attention>0) DESC,created DESC,batch",
         )
@@ -163,7 +164,8 @@ pub(super) async fn list(
     };
     let rows=sqlx::query(sqlx::AssertSqlSafe(format!("WITH page AS (
         SELECT a.id,a.title,a.batch,i.expires,j.state,j.progress,j.error,j.attempt,a.original_size,
-               j.notice,j.updated,j.rowid seq,{priority} priority
+               j.notice,j.updated,j.rowid seq,{priority} priority,
+               coalesce(nullif(a.path,''),a.name) path
         FROM jobs j JOIN assets a ON j.asset=a.id JOIN imports i ON a.batch=i.id
         WHERE a.owner=?1 AND {scope} AND (NOT ?3 OR j.notice IS NOT NULL)
         ORDER BY {order} LIMIT ?4 OFFSET ?5
@@ -180,6 +182,7 @@ pub(super) async fn list(
         .map(|r| Job {
             id: r.get("id"),
             title: r.get("title"),
+            path: r.get("path"),
             batch: r.get("batch"),
             expires: r.get("expires"),
             state: r.get("state"),

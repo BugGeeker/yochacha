@@ -2,7 +2,7 @@ use crate::state::Tx;
 #[cfg(test)]
 use sqlx::{Row, SqlitePool};
 
-pub(crate) const SCHEMA: i64 = 23;
+pub(crate) const SCHEMA: i64 = 25;
 pub(crate) async fn migrate(
     tx: &mut Tx<'_>,
 ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -40,6 +40,8 @@ pub(crate) async fn migrate_to(
         include_str!("../../migrations/021_privacy_action.sql"),
         include_str!("../../migrations/022_collection_organize.sql"),
         include_str!("../../migrations/023_clean_import_titles.sql"),
+        include_str!("../../migrations/024_import_titles.sql"),
+        include_str!("../../migrations/025_asset_paths.sql"),
     ];
     if !(0..=SCHEMA).contains(&target) || !(0..=target).contains(&version) {
         return Err("数据库版本较新".into());

@@ -58,6 +58,7 @@ pub(super) struct CatalogInput {
 pub(super) struct Item {
     pub(super) catalog: Option<CatalogInput>,
     pub(super) name: String,
+    pub(super) path: Option<String>,
     pub(super) kind: String,
     #[serde(default)]
     pub(super) group: String,
@@ -75,7 +76,44 @@ pub(super) struct Item {
 pub(super) struct Begin {
     pub(super) processing: Processing,
     pub(super) request: String,
+    pub(super) title: Option<String>,
     pub(super) items: Vec<Item>,
+}
+
+fn batch_title(value: Option<&str>) -> Option<String> {
+    let value: String = value?.chars().filter(|c| !c.is_control()).collect();
+    let value = value.trim();
+    if value.is_empty() {
+        return None;
+    }
+    let mut end = value.len().min(500);
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    let value = value[..end].trim_end();
+    (!value.is_empty()).then(|| value.to_owned())
+}
+
+fn asset_path(value: Option<&str>, name: &str) -> String {
+    let value: String = value
+        .unwrap_or(name)
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
+    let value = value.trim();
+    if value.is_empty() {
+        return name.to_owned();
+    }
+    let mut end = value.len().min(4096);
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    let value = value[..end].trim_end();
+    if value.is_empty() {
+        name.to_owned()
+    } else {
+        value.to_owned()
+    }
 }
 
 #[utoipa::path(
@@ -136,16 +174,18 @@ pub(super) async fn prepare(
         });
     }
     let batch = id();
+    let title = batch_title(req.title.as_deref());
     sqlx::query("UPDATE import_clock SET revision=revision+1")
         .execute(&mut **tx)
         .await?;
-    sqlx::query("INSERT INTO imports(id,owner,request,created,processing,fnos_task,revision) SELECT ?,?,?,?,?,?,revision FROM import_clock")
+    sqlx::query("INSERT INTO imports(id,owner,request,created,processing,fnos_task,revision,title) SELECT ?,?,?,?,?,?,revision,? FROM import_clock")
         .bind(&batch)
         .bind(&u.id)
         .bind(req.request)
         .bind(now())
         .bind(settings.encode()?)
         .bind(task)
+        .bind(title)
         .execute(&mut **tx)
         .await?;
     let mut items = Vec::new();
@@ -257,8 +297,8 @@ pub(super) async fn prepare(
         };
         sqlx::query(
             "INSERT INTO assets(id,owner,batch,name,title,kind,grouping,position,wrapped,created,
-             pending_creators,pending_studio_id,pending_studio,pending_issue,category,pending_album_category,pending_key,pending_cover,pending_audience,author,edition,publication_year,pending_manual)
-             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,nullif(?,''),nullif(?,''),?,?,?,?,?,?,?)",
+             pending_creators,pending_studio_id,pending_studio,pending_issue,category,pending_album_category,pending_key,pending_cover,pending_audience,author,edition,publication_year,pending_manual,path)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,nullif(?,''),nullif(?,''),?,?,?,?,?,?,?,?)",
         )
         .bind(&a)
         .bind(&u.id)
@@ -276,6 +316,7 @@ pub(super) async fn prepare(
         .bind(item.issue)
         .bind(meta.category).bind(meta.album_category).bind(meta.key).bind(meta.cover.unwrap_or(false)).bind(meta.audience)
         .bind(meta.author.unwrap_or_default().trim()).bind(meta.edition).bind(meta.publication_year).bind(meta.manual.unwrap_or(false))
+        .bind(asset_path(item.path.as_deref(), name))
         .execute(&mut **tx)
         .await?;
         items.push(a)
@@ -383,4 +424,32 @@ pub(super) async fn incomplete(
         total,
         items: batches,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{asset_path, batch_title};
+
+    #[test]
+    fn batch_title_trims_and_bounds_folder_names() {
+        assert_eq!(batch_title(None), None);
+        assert_eq!(batch_title(Some(" \n\t ")), None);
+        assert_eq!(batch_title(Some(" 相册\n ")), Some("相册".into()));
+        let long = "海".repeat(200);
+        assert_eq!(batch_title(Some(&long)).unwrap().len(), 498);
+    }
+
+    #[test]
+    fn asset_path_falls_back_to_filename() {
+        assert_eq!(asset_path(None, "1.png"), "1.png");
+        assert_eq!(asset_path(Some(" \n "), "1.png"), "1.png");
+        assert_eq!(
+            asset_path(Some("相册/sub/1.png"), "1.png"),
+            "相册/sub/1.png"
+        );
+        assert_eq!(
+            asset_path(Some("相册\n/sub/1.png"), "1.png"),
+            "相册/sub/1.png"
+        );
+    }
 }

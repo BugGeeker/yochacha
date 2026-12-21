@@ -2,7 +2,12 @@ import { arrange, sourceKey, type Volume, type Work } from "./pdfDraft";
 import { message } from "../../shared/format";
 import { locale } from "../../locale";
 import { creditResolver, studioInput } from "../../shared/studio";
-import { groupFiles, groupCredits, toggleRecognition } from "./folders";
+import {
+  batchTitle,
+  groupFiles,
+  groupCredits,
+  toggleRecognition,
+} from "./folders";
 import { inspectFiles, formatCounts } from "./formats";
 import {
   ApiError,
@@ -336,6 +341,7 @@ export function useImport(creator = "", collection = "", studio = "") {
     await run(async () => {
       if (!scan.value && entries.value.length > 5000)
         throw Error("每批最多导入 5000 项，请分批选择");
+      const title = batchTitle(entries.value, locale.value);
       const credits = creditResolver(creators.value);
       const destinations = new Map(
         folders.value.map(({ group: g }) => {
@@ -426,6 +432,7 @@ export function useImport(creator = "", collection = "", studio = "") {
         const body = {
           scan: scan.value,
           processing: processing.value,
+          ...(title ? { title } : {}),
           destinations: [
             ...Array.from(plan.value.bySource.keys(), (folder) => ({
               folder,
@@ -463,6 +470,7 @@ export function useImport(creator = "", collection = "", studio = "") {
         }
         return {
           name: file.name,
+          path: folder ? folder + "/" + file.name : file.name,
           ...(kind === "pdf"
             ? pdfs[i - original.length]!.destination
             : target(folder)),
@@ -479,6 +487,7 @@ export function useImport(creator = "", collection = "", studio = "") {
             body: {
               request: request.value,
               processing: processing.value,
+              ...(title ? { title } : {}),
               items,
             },
           },
