@@ -56,11 +56,12 @@ async fn forget_batch(app: &App, ids: &[&str]) -> Result<()> {
         return Ok(());
     }
     let mut query = sqlx::QueryBuilder::new("DELETE FROM staging WHERE id IN (");
-    let mut separated = query.separated(",");
-    for id in ids {
-        separated.push_bind(*id);
+    {
+        let mut separated = query.separated(",");
+        for id in ids {
+            separated.push_bind(*id);
+        }
     }
-    drop(separated);
     query.push(")");
     query.build().execute(&app.db).await?;
     Ok(())
