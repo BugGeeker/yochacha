@@ -16,6 +16,7 @@ impl From<Failure> for Error {
                 Failure::Encode => "转码失败，请检查编码器",
                 Failure::Probe => "无法探测媒体，请检查格式及 FFmpeg 版本",
                 Failure::Image(_) => "图片无法解码",
+                Failure::ImageTooLarge => "图片尺寸过大，超出处理上限",
                 Failure::Storage(_) => "媒体写入失败",
                 Failure::Verify => "输出验证失败，已保留原件",
             },

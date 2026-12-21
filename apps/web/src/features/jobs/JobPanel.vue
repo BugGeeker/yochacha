@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import FnosTasks from "./FnosTasks.vue";
 import { processingSummary } from "../../shared/processing";
 import { locale } from "../../locale";
@@ -8,7 +8,9 @@ import {
   abortImport,
   uploadAsset,
   retryJob,
+  retryBatch,
   discardUnpublished,
+  discardBatch,
   pauseJob,
   retryCovers,
   authorizeBatch,
@@ -62,6 +64,22 @@ function needsAuthorization(j: { state: string; expires: number }) {
     (j.state === "failed" && j.expires <= Date.now() / 1000)
   );
 }
+const canRetryBatch = computed(
+  () =>
+    !!batch.value &&
+    (data.value?.items.some(
+      (j) => j.state === "failed" && !needsAuthorization(j),
+    ) ??
+      false),
+);
+const canDiscardBatch = computed(
+  () =>
+    !!batch.value &&
+    (data.value?.items.some(
+      (j) => j.state === "failed" || j.state === "waiting",
+    ) ??
+      false),
+);
 const text = {
   pending: "排队中",
   running: "处理中…",
@@ -143,6 +161,37 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
           @click="update(() => authorizeBatch({ batch: batch!.id }))"
           >{{ $t("重新授权此批次") }}</Button
         >
+      </div>
+      <div v-if="canRetryBatch || canDiscardBatch" class="batch-actions">
+        <Button
+          v-if="canRetryBatch"
+          :disabled="busy"
+          @click="update(() => retryBatch({ batch: batch!.id }))"
+          >{{ $t("全部重试") }}</Button
+        >
+        <Button
+          v-if="canDiscardBatch"
+          variant="ghost"
+          :disabled="busy"
+          @click="confirming = batch!.id"
+          ><Trash2 />{{ $t("全部放弃") }}</Button
+        >
+      </div>
+      <div v-if="batch && confirming === batch.id" class="stack">
+        <small class="notice">{{
+          $t("将永久删除此批次中所有未发布的文件。此操作无法撤销。")
+        }}</small>
+        <div class="row">
+          <Button :disabled="busy" @click="confirming = ''">{{
+            $t("取消")
+          }}</Button>
+          <Button
+            variant="danger"
+            :disabled="busy"
+            @click="update(() => discardBatch({ batch: batch!.id }))"
+            >{{ $t("确认放弃") }}</Button
+          >
+        </div>
       </div>
       <div
         v-if="tab === '历史记录' && (data?.notices || filtered)"

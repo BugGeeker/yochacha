@@ -89,6 +89,8 @@
   ["POST", "/api/jobs/{asset}/retry", "retryJob"],
   ["POST", "/api/jobs/{asset}/pause", "pauseJob"],
   ["POST", "/api/job-batches/{batch}/reauthorize", "authorizeBatch"],
+  ["POST", "/api/job-batches/{batch}/retry", "retryBatch"],
+  ["DELETE", "/api/job-batches/{batch}", "discardBatch"],
   ["GET", "/api/events", "events"],
   ["GET", "/api/admin/backups", "listBackups"],
   ["POST", "/api/admin/backups", "exportBackup"],

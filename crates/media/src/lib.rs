@@ -22,6 +22,8 @@ pub enum Failure {
     Storage(#[from] yo_storage::Error),
     #[error("图片不可解码")]
     Image(#[from] image::ImageError),
+    #[error("图片尺寸过大，超出处理上限")]
+    ImageTooLarge,
     #[error("无法读取媒体信息")]
     Probe,
     #[error("编码失败，请检查 FFmpeg 编码器")]

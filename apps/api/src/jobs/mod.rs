@@ -17,9 +17,11 @@ pub(crate) fn routes() -> OpenApiRouter<App> {
     OpenApiRouter::new()
         .routes(routes!(routes::list))
         .routes(routes!(routes::discard))
+        .routes(routes!(routes::discard_batch))
         .routes(routes!(covers::retry))
         .routes(routes!(routes::pause))
         .routes(routes!(routes::retry))
+        .routes(routes!(routes::retry_batch))
         .routes(routes!(routes::authorize))
         .routes(routes!(events::events))
 }
