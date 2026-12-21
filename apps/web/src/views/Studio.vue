@@ -50,6 +50,7 @@ import { directOrigin } from "../features/media/variants";
 import { listImageId, listImageUrl } from "../features/media/listImages";
 import { ReadingImages, readingImages } from "../features/media/readingImages";
 import GalleryHeading from "../features/gallery/GalleryHeading.vue";
+import DeleteMediaDialog from "../features/gallery/DeleteMediaDialog.vue";
 // The wall must mount in the same render as its cards before scroll restoration.
 import Wall from "../features/gallery/Wall.vue";
 import Reader from "../features/reader/Reader.vue";
@@ -197,6 +198,7 @@ const {
   panel,
 } = usePanels();
 const editor = ref<Card>(),
+  deleting = ref<Card>(),
   uploader = ref<InstanceType<typeof ImportPanel>>(),
   drag = ref(false);
 const downloading = ref(false);
@@ -247,6 +249,11 @@ function edit(c?: Card, share = false) {
   editor.value = c;
   panel.value = share ? "share" : "editor";
 }
+function removed() {
+  deleting.value = undefined;
+  refresh();
+  emit("refresh");
+}
 function done() {
   const imported = panel.value === "import";
   panel.value = undefined;
@@ -284,6 +291,7 @@ watch(
   () => route.path,
   () => {
     panel.value = undefined;
+    deleting.value = undefined;
     exitSelection();
     progress.value = 1;
     if (filters.value) toggleFilters();
@@ -699,8 +707,10 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
           :previous="!!previous && !loading && viewing == null"
           @previous="load('previous')"
           :picked="selecting ? pickedIds : undefined"
+          :deletable="mode === 'assets'"
           @select="clickTile"
           @edit="edit"
+          @delete="deleting = $event"
           @load="load('next')"
         />
         <div class="empty stack" v-else-if="!loading && !error">
@@ -823,6 +833,12 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
       :share="panel === 'share'"
       @close="panel = undefined"
       @saved="done"
+    />
+    <DeleteMediaDialog
+      v-if="deleting"
+      :card="deleting"
+      @close="deleting = undefined"
+      @deleted="removed"
     />
     <Viewer
       :user="props.user.id"

@@ -18,13 +18,19 @@ const props = defineProps<{
   collection: boolean;
   restoring?: string;
   picked?: ReadonlySet<string>;
+  deletable?: boolean;
 }>();
 const emit = defineEmits<{
   select: [number];
   edit: [Card, boolean];
+  delete: [Card];
   load: [];
   previous: [];
 }>();
+function choose(c: Card, value: string) {
+  if (value === "delete") emit("delete", c);
+  else emit("edit", c, value === "share");
+}
 const directThumbnail = useThumbnailLoading(() => props.items);
 const broken = ref(new Map<string, string>());
 const area = ref<HTMLDivElement>(),
@@ -227,9 +233,14 @@ watch(
                   { value: 'edit', label: $t('编辑作品集') },
                   { value: 'share', label: $t('共享作品集') },
                 ]
-              : [{ value: 'edit', label: $t('作品详情') }]
+              : [
+                  { value: 'edit', label: $t('作品详情') },
+                  ...(deletable
+                    ? [{ value: 'delete', label: $t('删除作品') }]
+                    : []),
+                ]
           "
-          @select="emit('edit', c, $event === 'share')"
+          @select="choose(c, $event)"
         />
       </div>
       <div

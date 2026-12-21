@@ -313,7 +313,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        delete: operations["deleteAsset"];
         options?: never;
         head?: never;
         patch: operations["editAsset"];
@@ -1444,6 +1444,7 @@ export interface components {
         Card: {
             author: string | null;
             category?: string | null;
+            collectionTitles?: string[] | null;
             /** Format: int64 */
             count: number;
             cover: string | null;
@@ -3100,6 +3101,36 @@ export interface operations {
                 "application/json": components["schemas"]["FnosPermission"];
             };
         };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    deleteAsset: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Yochacha": "1";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             200: {
                 headers: {

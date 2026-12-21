@@ -111,6 +111,10 @@ fn cards_sql(assets: bool, q: &Filter, scoped: bool) -> String {
         WHERE ci.collection=d.id) ELSE 1 END n,
       v.id thumbnail,f.x fx,f.y fy,
       (SELECT id FROM variants WHERE asset=d.cover AND purpose='main' AND verified=1 AND mime LIKE 'image/%') main_image,
+      CASE WHEN d.kind='collection' THEN NULL ELSE (
+        SELECT json_group_array(title) FROM (
+          SELECT c.title FROM collection_items i JOIN collections c ON c.id=i.collection
+          WHERE i.asset=d.id ORDER BY c.title)) END collection_titles,
       coalesce((SELECT group_concat(name) FROM tags WHERE owner=?1 AND target=d.id),'') tags
     FROM cards d LEFT JOIN assets m ON d.cover=m.id AND m.visible=1
     LEFT JOIN variants v ON v.asset=m.id AND v.purpose='thumb'

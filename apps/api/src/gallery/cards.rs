@@ -51,6 +51,8 @@ pub(super) struct Card {
     pub(super) grant: Option<String>,
     pub(super) tags: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) collection_titles: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) creator_id: Option<Option<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) creator_count: Option<i64>,
@@ -141,6 +143,12 @@ pub(super) fn item(r: &SqliteRow, grant: Option<&str>) -> Card {
         } else {
             vec![]
         },
+        collection_titles: r
+            .try_get::<Option<String>, _>("collection_titles")
+            .ok()
+            .flatten()
+            .and_then(|value| serde_json::from_str::<Vec<String>>(&value).ok())
+            .filter(|titles| !titles.is_empty()),
         studio_id: collection.then(|| r.get("studio")).flatten(),
         studio: collection.then(|| r.get("studio_name")).flatten(),
         creators: None,
