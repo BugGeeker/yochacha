@@ -6,6 +6,7 @@ import {
   startRestore,
   previewRestore,
   clearBackup,
+  stopBackup,
   removeLibrary,
   type Preview,
 } from "@yochacha/api-client";
@@ -196,6 +197,12 @@ function submit() {
     await refresh();
   });
 }
+function stop(id: string) {
+  void run(async () => {
+    await stopBackup({ id, setupToken: setupToken() }, signal);
+    await refresh();
+  });
+}
 function clear(id: string) {
   void run(async () => {
     await clearBackup({ id, setupToken: setupToken() }, signal);
@@ -349,6 +356,7 @@ function remove(id: string) {
       :days="days"
       :busy="busy"
       :rates="rates"
+      @stop="stop"
       @clear="clear"
     />
     <template v-if="listing.libraries.length">

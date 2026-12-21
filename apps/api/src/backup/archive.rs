@@ -1,7 +1,7 @@
 //! YCB1 以固定大小分块顺序写入。元信息、文件头与结束记录都是独立帧。
 use crate::backup::{Control, free, invalid, sync_dir, uuid};
 use crate::db::migrations::SCHEMA;
-use crate::http::error::{Result, bad};
+use crate::http::error::{Result, bad, conflict};
 use crate::state::{App, id, now};
 use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
@@ -11,6 +11,7 @@ use sqlx::{Row, SqlitePool};
 use std::path::Path as FsPath;
 use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 use yo_crypto as crypto;
 use yo_crypto::Key;
@@ -18,6 +19,13 @@ use yo_storage::Store;
 use zeroize::Zeroizing;
 const BLOCK: usize = 1 << 20;
 const MAGIC: &[u8; 4] = b"YCB1";
+
+fn check(stop: Option<&CancellationToken>) -> Result<()> {
+    if stop.is_some_and(|token| token.is_cancelled()) {
+        return Err(conflict("备份中断"));
+    }
+    Ok(())
+}
 
 #[derive(Serialize, Deserialize, PartialEq, Debug, utoipa::ToSchema)]
 pub struct Manifest {
@@ -68,16 +76,24 @@ struct Scratch {
     media: tempfile::TempDir,
 }
 
-async fn snapshot(app: &App, task: &str, dirs: &Scratch) -> Result<Snapshot> {
+async fn snapshot(
+    app: &App,
+    task: &str,
+    dirs: &Scratch,
+    stop: Option<&CancellationToken>,
+) -> Result<Snapshot> {
+    check(stop)?;
     let c = &app.backup;
     let file = dirs.db.path().join("library.sqlite");
     // 只等到不可变对象有独立引用。传输期间不占用业务库连接，也不阻塞清理。
     let _hold = c.unlink.write().await;
+    check(stop)?;
     let created = now();
     sqlx::query("VACUUM INTO ?")
         .bind(file.to_str().ok_or_else(invalid)?)
         .execute(&app.db)
         .await?;
+    check(stop)?;
     let copy = SqlitePoolOptions::new()
         .max_connections(1)
         .connect_with(
@@ -98,6 +114,7 @@ async fn snapshot(app: &App, task: &str, dirs: &Scratch) -> Result<Snapshot> {
     let mut size = 0u64;
     let dest = Store::existing(dirs.media.path()).await?;
     for (i, (name, n)) in entries.iter().enumerate() {
+        check(stop)?;
         app.store.snapshot(&dest, &name.to_string(), *n).await?;
         size = size.checked_add(*n).ok_or_else(invalid)?;
         if i % 128 == 0 {
@@ -205,7 +222,9 @@ pub async fn encode<W: AsyncWrite + Unpin>(
     pass: Option<Zeroizing<String>>,
     out: &mut W,
     volume: Option<&FsPath>,
+    stop: Option<&CancellationToken>,
 ) -> Result<u64> {
+    check(stop)?;
     let dirs = Scratch {
         db: tempfile::Builder::new()
             .prefix(&format!("snapshot-{task}-"))
@@ -214,7 +233,7 @@ pub async fn encode<W: AsyncWrite + Unpin>(
             .prefix(&format!(".yo-snapshot-{task}-"))
             .tempdir_in(app.backup.media())?,
     };
-    let result = pack(app, task, pass, out, volume, &dirs).await;
+    let result = pack(app, task, pass, out, volume, &dirs, stop).await;
     // TempDir drops synchronously. A failed or completed snapshot can contain
     // millions of hard links. Keep the task lease until cleanup has finished.
     tokio::task::spawn_blocking(move || {
@@ -235,8 +254,10 @@ async fn pack<W: AsyncWrite + Unpin>(
     out: &mut W,
     volume: Option<&FsPath>,
     dirs: &Scratch,
+    stop: Option<&CancellationToken>,
 ) -> Result<u64> {
-    let mut snap = snapshot(app, task, dirs).await?;
+    let mut snap = snapshot(app, task, dirs, stop).await?;
+    check(stop)?;
     snap.manifest.encrypted = pass.is_some();
     let total = snap.manifest.total()?;
     if let Some(dir) = volume
@@ -261,6 +282,7 @@ async fn pack<W: AsyncWrite + Unpin>(
     let media = Store::existing(dirs.media.path()).await?;
     let entries = snap.entries.into_iter().map(|(id, n)| (id.to_string(), n));
     for (name, size) in std::iter::once((String::new(), snap.manifest.db)).chain(entries) {
+        check(stop)?;
         let mut input = if name.is_empty() {
             File::open(dirs.db.path().join("library.sqlite")).await?
         } else {
@@ -275,6 +297,7 @@ async fn pack<W: AsyncWrite + Unpin>(
         let mut left = size;
         let mut hash = Sha256::new();
         while left > 0 {
+            check(stop)?;
             let mut buf = vec![0; left.min(BLOCK as u64) as usize];
             input.read_exact(&mut buf).await?;
             hash.update(&buf);

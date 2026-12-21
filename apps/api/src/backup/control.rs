@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use tokio::fs;
 use tokio::sync::{Mutex, RwLock};
+use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
 #[derive(Clone)]
@@ -33,6 +34,7 @@ pub struct Control {
     pub(super) maintenance: Arc<AtomicBool>,
     pub(crate) operation: Arc<Mutex<()>>,
     pub(super) leases: Arc<RwLock<()>>,
+    pub(super) stops: Arc<Mutex<HashMap<String, CancellationToken>>>,
 }
 
 pub(super) fn locate(root: &FsPath, g: &str) -> PathBuf {
@@ -64,6 +66,7 @@ impl Control {
             reset_failed: Default::default(),
             reset: Default::default(),
             maintenance: Default::default(),
+            stops: Default::default(),
             access: Default::default(),
             identity: Default::default(),
             unlink: Default::default(),
@@ -115,7 +118,7 @@ impl Control {
  CREATE INDEX IF NOT EXISTS layout_retry_time ON media_layout_retry(library,after_time);
  CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,library TEXT,owner TEXT,kind TEXT,phase TEXT,total INTEGER DEFAULT 0,done INTEGER DEFAULT 0,updated INTEGER,error TEXT,identity TEXT,source TEXT);
  CREATE TABLE IF NOT EXISTS blocks(task TEXT REFERENCES tasks ON DELETE CASCADE,idx INTEGER,digest TEXT,bytes INTEGER,PRIMARY KEY(task,idx));
- UPDATE tasks SET phase='failed',error='服务中断，请重试' WHERE phase NOT IN ('ready','upload','failed','done','preview');").execute(&db).await?;
+ UPDATE tasks SET phase='failed',error='服务中断，请重试' WHERE phase NOT IN ('ready','upload','failed','done','preview','cancelled');").execute(&db).await?;
         if sqlx::query_scalar::<_, i64>("SELECT count(*) FROM libraries")
             .fetch_one(&db)
             .await?
@@ -160,6 +163,7 @@ impl Control {
             reset: Default::default(),
             maintenance: Default::default(),
             leases: Default::default(),
+            stops: Default::default(),
         };
         super::reset::resume(&ctrl).await?;
         restore::recover(&ctrl).await?;
@@ -189,6 +193,14 @@ impl Control {
             .bind(phase)
             .bind(done as i64)
             .bind(total as i64)
+            .bind(now())
+            .bind(task)
+            .execute(&self.db)
+            .await?;
+        Ok(())
+    }
+    pub(super) async fn cancel_task(&self, task: &str) -> Result<()> {
+        sqlx::query("UPDATE tasks SET phase='cancelled',error=NULL,updated=? WHERE id=?")
             .bind(now())
             .bind(task)
             .execute(&self.db)

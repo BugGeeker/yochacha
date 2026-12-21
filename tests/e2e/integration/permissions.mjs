@@ -31,6 +31,7 @@ async function adminOnly(member, admin, target, encrypted) {
     confirmReset: { id, confirm: true },
     prepareReset: { password: pass, phrase: "永久清空全部数据" },
     clearBackup: undefined,
+    stopBackup: undefined,
     downloadBackup: undefined,
     cdnSettings: undefined,
     saveCdn: {

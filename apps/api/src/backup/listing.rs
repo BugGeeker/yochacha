@@ -33,6 +33,7 @@ enum TaskPhase {
     Switching,
     Done,
     Failed,
+    Cancelled,
 }
 
 #[derive(serde::Serialize, utoipa::ToSchema)]

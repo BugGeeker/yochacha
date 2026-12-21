@@ -93,6 +93,7 @@
   ["GET", "/api/admin/backups", "listBackups"],
   ["POST", "/api/admin/backups", "exportBackup"],
   ["DELETE", "/api/admin/backups/{id}", "clearBackup"],
+  ["POST", "/api/admin/backups/{id}/stop", "stopBackup"],
   ["GET", "/api/admin/backups/{id}/download", "downloadBackup"],
   ["POST", "/api/admin/backup-uploads", "startUpload"],
   ["GET", "/api/admin/backup-uploads/{id}", "uploadStatus"],

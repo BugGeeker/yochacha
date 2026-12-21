@@ -13,6 +13,7 @@ export const phases = {
   switching: "正在切换",
   done: "已完成",
   failed: "未完成",
+  cancelled: "已取消",
 };
 export const kinds = {
   browser: "后台导出",

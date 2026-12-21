@@ -111,6 +111,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/backups/{id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["stopBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/backups/reset/confirm": {
         parameters: {
             query?: never;
@@ -2308,7 +2324,7 @@ export interface components {
         /** @enum {string} */
         TaskKind: "browser" | "server" | "stream" | "upload" | "restore";
         /** @enum {string} */
-        TaskPhase: "snapshot" | "packing" | "ready" | "upload" | "preview" | "maintenance" | "unpacking" | "checking" | "switching" | "done" | "failed";
+        TaskPhase: "snapshot" | "packing" | "ready" | "upload" | "preview" | "maintenance" | "unpacking" | "checking" | "switching" | "done" | "failed" | "cancelled";
         TicketBatch: {
             account: string;
             items: components["schemas"]["MediaRequest"][];
@@ -2645,6 +2661,36 @@ export interface operations {
                 };
                 content?: never;
             };
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    stopBackup: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Yochacha": "1";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             500: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
