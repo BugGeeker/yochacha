@@ -63,6 +63,9 @@ pub(super) fn directory(parent: &File, name: &str, create: bool) -> io::Result<F
     }
     open_root(&path)
 }
+pub(super) fn snapshot_directory(root: &File, name: &str) -> io::Result<File> {
+    directory(root, name, true)
+}
 pub(super) fn read(dir: &File, name: &str) -> io::Result<File> {
     checked(
         File::options()

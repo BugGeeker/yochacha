@@ -70,7 +70,7 @@ try {
     request: password(),
     items: [{ name: "暂存.png", kind: "image", group: "" }],
   });
-  const body = Buffer.concat([fixture(), Buffer.alloc(8 << 20)]);
+  const body = Buffer.concat([fixture(), Buffer.alloc(80 << 20)]);
   await a("imports/" + batch.id + "/items/" + batch.items[0], body, "PUT");
   // Stop the actual child, not the HTTP task. Lock the next progress
   // update so even a fast release build cannot cross the target phase.
@@ -94,11 +94,14 @@ try {
         const { phase, done, total } = progress.get(taskId);
         if (
           phase === target &&
-          (target === "snapshot" || total - done >= 1 << 20)
+          (target === "snapshot" || (done > 0 && total - done >= 33 << 20))
         )
           return true;
         ledger.exec("ROLLBACK");
-        assert.equal(phase, "snapshot");
+        assert(
+          phase === "snapshot" ||
+            (target === "packing" && phase === "packing" && done === 0),
+        );
         return false;
       }, 3);
       await waitUntil(async () =>
@@ -130,7 +133,8 @@ try {
     await b(path + "/stop", {}, "POST", 403);
     // A release build can finish the entire archive between two HTTP calls.
     // Hold the next progress write in this disposable DB while stop reads
-    // the committed phase. Leave at least one full block for the writer.
+    // the committed phase. Wait for actual progress and leave a second
+    // 32 MiB update ahead of the writer, even with throttling enabled.
     const ledger = new DatabaseSync(control);
     try {
       ledger.exec("PRAGMA busy_timeout=3000");
@@ -141,9 +145,10 @@ try {
         ledger.exec("BEGIN IMMEDIATE");
         const { phase, done, total } = progress.get(taskId);
         if (mode === "server" && phase === "snapshot") return true;
-        if (phase === "packing" && total - done >= 1 << 20) return true;
+        if (phase === "packing" && done > 0 && total - done >= 33 << 20)
+          return true;
         ledger.exec("ROLLBACK");
-        assert.equal(phase, "snapshot");
+        assert(phase === "snapshot" || (phase === "packing" && done === 0));
         return false;
       }, 3);
       await a(path + "/stop", {});
@@ -172,6 +177,25 @@ try {
     await a(path, undefined, "DELETE");
     assert(!(await a(admin)).items.some((i) => i.id === taskId));
   }
+  // A stalled HTTP reader must not let the encoder drain the entire fixture.
+  const live = await a(admin, { ...proof, mode: "stream", plain: true });
+  const response = await a(
+    admin + "/" + live.taskId + "/download",
+    undefined,
+    "GET",
+    200,
+    {},
+    true,
+  );
+  const reader = response.body.getReader();
+  assert(!(await reader.read()).done);
+  await sleep(300);
+  assert.equal((await backupTask(a, live.taskId)).phase, "packing");
+  await reader.cancel();
+  await waitUntil(
+    async () => (await backupTask(a, live.taskId)).phase === "failed",
+  );
+  console.log("PASS slow stream and disconnect");
   const archive = await a(admin, {
     ...proof,
     mode: "server",

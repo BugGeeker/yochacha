@@ -10,7 +10,7 @@ yo-crypto={path="../../crates/crypto"}
 yo-storage={path="../../crates/storage"}
 yo-media={path="../../crates/media"}
 tokio.workspace=true
-tokio-util.workspace=true
+tokio-util={workspace=true,features=["io-util"]}
 serde.workspace=true
 serde_json.workspace=true
 uuid.workspace=true
@@ -20,6 +20,8 @@ tracing-subscriber={version="0.3",features=["env-filter"]}
 axum={version="0.8",features=["macros"]}
 sqlx={version="0.9.1",default-features=false,features=["derive","sqlite-bundled","sqlite-unlock-notify","runtime-tokio"]}
 sha2="0.10"
+# 0.11 dispatches to ARM SHA2 at runtime. HMAC still needs digest 0.10.
+archive-sha2={package="sha2",version="0.11",default-features=false}
 crc32fast="1"
 percent-encoding="2"
 tower-http={version="0.6", features=["fs","set-header","limit"]}

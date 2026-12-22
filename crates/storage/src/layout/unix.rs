@@ -9,6 +9,16 @@ const READ: OFlags = OFlags::RDONLY
     .union(OFlags::NOFOLLOW)
     .union(OFlags::NONBLOCK);
 pub(super) fn directory(root: &File, name: &str, create: bool) -> io::Result<File> {
+    open_directory(root, name, create, true)
+}
+
+// Temporary links are disposable on restart. Only durable object creation
+// and migration need to sync the parent when a prefix first appears.
+pub(super) fn snapshot_directory(root: &File, name: &str) -> io::Result<File> {
+    open_directory(root, name, true, false)
+}
+
+fn open_directory(root: &File, name: &str, create: bool, durable: bool) -> io::Result<File> {
     let prefix = &name[..PREFIX];
     let get = || openat(root, prefix, READ | OFlags::DIRECTORY, Mode::empty());
     let fd = match get() {
@@ -17,7 +27,9 @@ pub(super) fn directory(root: &File, name: &str, create: bool) -> io::Result<Fil
                 Ok(()) | Err(Errno::EXIST) => (),
                 Err(e) => return Err(e.into()),
             }
-            fsync(root)?;
+            if durable {
+                fsync(root)?;
+            }
             get()?
         }
         other => other?,

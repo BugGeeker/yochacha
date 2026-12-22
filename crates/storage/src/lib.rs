@@ -1,6 +1,6 @@
 //! 不可变文件。每个完整块独立认证，末尾是认证后的格式、块长和明文总长度。
 mod layout;
-pub use layout::{Migration, PREFIX_DIRS, open_object};
+pub use layout::{Migration, PREFIX_DIRS, SnapshotReader, open_object};
 use sha2::{Digest, Sha256};
 use std::{
     io::{self, SeekFrom},

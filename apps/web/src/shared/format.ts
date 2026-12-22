@@ -15,10 +15,22 @@ export function issueLabel(issue: number | string) {
   return translate("第 {issue} 期", { issue });
 }
 export function remaining(speed: number, size: number) {
-  return translate("{speed}/秒 · 约 {seconds} 秒", {
+  if (!Number.isFinite(speed) || speed <= 0 || size <= 0) return "";
+  const total = Math.ceil(size / speed);
+  const values = {
     speed: bytes(speed),
-    seconds: Math.ceil(size / speed),
-  });
+    hours: Math.floor(total / 3600),
+    minutes: Math.floor(total / 60) % 60,
+    seconds: total % 60,
+  };
+  if (values.hours)
+    return translate(
+      "{speed}/秒 · 约 {hours} 小时 {minutes} 分 {seconds} 秒",
+      values,
+    );
+  if (values.minutes)
+    return translate("{speed}/秒 · 约 {minutes} 分 {seconds} 秒", values);
+  return translate("{speed}/秒 · 约 {seconds} 秒", values);
 }
 export const collectionLabel = (c: Summary) =>
   [

@@ -10,6 +10,7 @@ use std::path::Path as FsPath;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
 use tokio::fs;
 use tokio::sync::{Mutex, RwLock};
 use tokio_util::sync::CancellationToken;
@@ -229,4 +230,42 @@ impl Control {
     pub(super) fn file(&self, task: &str) -> PathBuf {
         self.temp.join(format!("{task}.ycb"))
     }
+}
+
+// Keep throttling local to a single export. State transitions, cancellation,
+// recovery and the other users of control.sqlite never pass through this gate.
+pub(super) struct ProgressInterval {
+    bytes: u64,
+    last: Instant,
+}
+
+impl ProgressInterval {
+    pub(super) fn new() -> Self {
+        Self {
+            bytes: 0,
+            last: Instant::now(),
+        }
+    }
+    pub(super) fn due(&mut self, done: u64, now: Instant) -> bool {
+        if done - self.bytes < 32 << 20
+            && now.duration_since(self.last) < Duration::from_millis(500)
+        {
+            return false;
+        }
+        self.bytes = done;
+        self.last = now;
+        true
+    }
+}
+
+#[test]
+fn packing_progress_is_bounded_by_time_or_bytes() {
+    let mut interval = ProgressInterval::new();
+    let start = interval.last;
+    assert!(!interval.due(1 << 20, start + Duration::from_millis(499)));
+    assert!(interval.due(2 << 20, start + Duration::from_millis(500)));
+    let next = start + Duration::from_millis(501);
+    assert!(!interval.due(33 << 20, next));
+    assert!(interval.due(34 << 20, next));
+    assert!(!interval.due(35 << 20, next));
 }

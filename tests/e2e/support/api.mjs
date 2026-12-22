@@ -16,7 +16,7 @@ export async function server(port = 4498, initialBinary, secure = false) {
   const app = process.platform === "win32" && process.env.YO_TEST_WINDOWS_APP;
   const current = app
     ? join(app, "yochacha.exe")
-    : resolve(root, "target/debug/yochacha");
+    : resolve(root, process.env.YO_TEST_API_BINARY ?? "target/debug/yochacha");
   // Choose a free loopback port for parallel suites, then keep it on restart.
   if (app || port === 0 || process.env.YO_TEST_DYNAMIC_PORTS === "1") {
     const probe = createServer();
@@ -155,6 +155,7 @@ export function client(base) {
     method = body ? "POST" : "GET",
     expect = 200,
     extra = {},
+    rawResponse = false,
   ) {
     const cookie = [session, path.startsWith("sessions") && device]
       .filter(Boolean)
@@ -186,6 +187,7 @@ export function client(base) {
       throw Error(
         method + " " + path + " expected " + expect + " got " + r.status,
       );
+    if (rawResponse) return r;
     if (method !== "HEAD" && r.headers.get("content-type")?.includes("json"))
       return r.json();
     return Buffer.from(await r.arrayBuffer());

@@ -49,6 +49,46 @@ pub fn open_object(root: &File, id: Uuid) -> io::Result<File> {
     lookup(root, &id.simple().to_string(), read)
 }
 
+// Entries arrive in UUID order. Pin only the current private bucket, never
+// cache live-library lookups across a migration or a generation switch.
+#[derive(Default)]
+struct Bucket(Option<(String, File)>);
+
+impl Bucket {
+    fn get(&mut self, name: &str, open: impl FnOnce() -> io::Result<File>) -> io::Result<&File> {
+        let prefix = &name[..PREFIX];
+        if self.0.as_ref().is_none_or(|(key, _)| key != prefix) {
+            self.0 = Some((prefix.to_owned(), open()?));
+        }
+        Ok(&self.0.as_ref().unwrap().1)
+    }
+}
+
+/// Blocking access to a fresh, sharded snapshot, independent of the live store.
+pub struct SnapshotReader {
+    root: File,
+    bucket: Bucket,
+}
+
+impl SnapshotReader {
+    pub fn open(path: &Path) -> io::Result<Self> {
+        Ok(Self {
+            root: open_root(path)?,
+            bucket: Bucket::default(),
+        })
+    }
+    pub fn file(&mut self, id: Uuid) -> io::Result<File> {
+        let name = id.simple().to_string();
+        if optional(size(&self.root, &name))?.is_some() {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        let dir = self
+            .bucket
+            .get(&name, || directory(&self.root, &name, false))?;
+        read(dir, &name)
+    }
+}
+
 pub(super) struct Pending {
     pub dir: File,
     name: Option<String>,
@@ -272,27 +312,65 @@ impl Store {
     }
 
     pub async fn snapshot(&self, dest: &Store, id: &str, expected: u64) -> Result<()> {
+        let id = Uuid::parse_str(id).map_err(|_| Error::Invalid)?;
+        self.snapshot_batch(dest, vec![(id, expected)], || false)
+            .await
+    }
+
+    /// Only for a disposable snapshot. Each batch is joined before the caller
+    /// advances progress or releases the guard protecting source objects.
+    pub async fn snapshot_batch(
+        &self,
+        dest: &Store,
+        entries: Vec<(Uuid, u64)>,
+        cancelled: impl Fn() -> bool + Send + 'static,
+    ) -> Result<()> {
         if Arc::ptr_eq(&self.0, &dest.0) {
             return Err(Error::Invalid);
         }
+        let root = self.root().await?;
         let dest = dest.root().await?;
-        self.run(id, move |root, name| {
-            let (dir, len) = unique(root, name)?.ok_or(io::ErrorKind::NotFound)?;
-            if len != expected {
-                return Err(io::ErrorKind::InvalidData.into());
-            }
-            let src = dir.as_ref().unwrap_or(root);
-            let dst = directory(&dest, name, true)?;
-            if link(src, name, &dst).is_err() {
-                let mut input = read(src, name)?;
-                let mut out = create(&dst, name)?;
-                if io::copy(&mut input, &mut out)? != expected {
+        tokio::task::spawn_blocking(move || -> io::Result<()> {
+            let mut bucket = Bucket::default();
+            for (id, expected) in entries {
+                if cancelled() {
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                let name = id.simple().to_string();
+                let name = name.as_str();
+                let (dir, len) = unique(&root, name)?.ok_or(io::ErrorKind::NotFound)?;
+                if len != expected {
                     return Err(io::ErrorKind::InvalidData.into());
+                }
+                let src = dir.as_ref().unwrap_or(&root);
+                let dst = bucket.get(name, || snapshot_directory(&dest, name))?;
+                if link(src, name, dst).is_err() {
+                    let mut input = read(src, name)?;
+                    let mut out = create(dst, name)?;
+                    // Cross-device or unsupported hard links: keep large copies
+                    // interruptible without buffering the entire object.
+                    let mut copied = 0;
+                    loop {
+                        if cancelled() {
+                            return Err(io::ErrorKind::Interrupted.into());
+                        }
+                        let mut chunk = io::Read::take(&mut input, crate::BLOCK as u64);
+                        let n = io::copy(&mut chunk, &mut out)?;
+                        copied += n;
+                        if n < crate::BLOCK as u64 {
+                            break;
+                        }
+                    }
+                    if copied != expected {
+                        return Err(io::ErrorKind::InvalidData.into());
+                    }
                 }
             }
             Ok(())
         })
         .await
+        .map_err(io::Error::other)??;
+        Ok(())
     }
 
     pub fn migration(&self) -> Migration<'_> {
@@ -512,6 +590,51 @@ mod tests {
         store.delete(&id).await.unwrap();
         assert_eq!(dest.disk_size(&id).await.unwrap(), 3);
         assert!(!old.exists());
+    }
+
+    #[tokio::test]
+    async fn snapshot_reuses_only_a_pinned_bucket_and_honours_cancellation() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = Store::init(&tmp.path().join("live")).await.unwrap();
+        let path = tmp.path().join("snapshot");
+        let dest = Store::init(&path).await.unwrap();
+        let ids = [
+            Uuid::from_u128(1),
+            Uuid::from_u128(2),
+            Uuid::from_u128(u128::MAX),
+        ];
+        for id in ids {
+            fs::write(
+                tmp.path().join("live").join(id.simple().to_string()),
+                b"abc",
+            )
+            .unwrap();
+        }
+        let batch = ids.map(|id| (id, 3)).to_vec();
+        assert!(
+            source
+                .snapshot_batch(&dest, batch.clone(), || true)
+                .await
+                .is_err()
+        );
+        assert_eq!(fs::read_dir(&path).unwrap().count(), 0);
+        source.snapshot_batch(&dest, batch, || false).await.unwrap();
+        let mut reader = SnapshotReader::open(&path).unwrap();
+        for id in ids {
+            assert_eq!(reader.file(id).unwrap().metadata().unwrap().len(), 3);
+        }
+        let id = ids[2];
+        let name = id.simple().to_string();
+        fs::write(path.join(&name), b"abc").unwrap();
+        assert!(reader.file(id).is_err());
+        #[cfg(unix)]
+        {
+            fs::remove_file(path.join(&name)).unwrap();
+            let object = path.join("fff").join(&name);
+            fs::remove_file(&object).unwrap();
+            symlink(tmp.path().join("live").join(&name), object).unwrap();
+            assert!(reader.file(id).is_err());
+        }
     }
 
     #[test]

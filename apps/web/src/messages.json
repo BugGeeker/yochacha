@@ -553,6 +553,7 @@
     "バックアップをダウンロード",
     "백업 다운로드"
   ],
+  "正在清理": ["正在清理", "Cleaning up", "クリーンアップ中", "정리 중"],
   "正在打包": ["正在封裝", "Packaging", "作成中", "패키징 중"],
   "等待续传": ["等待續傳", "Awaiting resume", "再開待ち", "재개 대기"],
   "等待确认": ["等待確認", "Awaiting confirmation", "確認待ち", "확인 대기"],
@@ -3929,6 +3930,18 @@
     "No. {issue}",
     "第{issue}号",
     "제{issue}호"
+  ],
+  "{speed}/秒 · 约 {hours} 小时 {minutes} 分 {seconds} 秒": [
+    "{speed}/秒 · 約 {hours} 小時 {minutes} 分 {seconds} 秒",
+    "{speed}/s · about {hours} h {minutes} min {seconds} s remaining",
+    "{speed}/秒 · 残り約{hours}時間{minutes}分{seconds}秒",
+    "{speed}/초 · 약 {hours}시간 {minutes}분 {seconds}초 남음"
+  ],
+  "{speed}/秒 · 约 {minutes} 分 {seconds} 秒": [
+    "{speed}/秒 · 約 {minutes} 分 {seconds} 秒",
+    "{speed}/s · about {minutes} min {seconds} s remaining",
+    "{speed}/秒 · 残り約{minutes}分{seconds}秒",
+    "{speed}/초 · 약 {minutes}분 {seconds}초 남음"
   ],
   "{speed}/秒 · 约 {seconds} 秒": [
     "{speed}/秒 · 約 {seconds} 秒",

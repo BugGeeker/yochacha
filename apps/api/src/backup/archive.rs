@@ -3,14 +3,16 @@ use crate::backup::{Control, free, invalid, sync_dir, uuid};
 use crate::db::migrations::SCHEMA;
 use crate::http::error::{Result, bad, conflict};
 use crate::state::{App, id, now};
+use archive_sha2::{Digest, Sha256};
 use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::{Row, SqlitePool};
+use std::io::{BufWriter, Read, Write};
 use std::path::Path as FsPath;
+use std::time::Instant;
 use tokio::fs::File;
-use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 use yo_crypto as crypto;
@@ -113,13 +115,32 @@ async fn snapshot(
     copy.close().await;
     let mut size = 0u64;
     let dest = Store::existing(dirs.media.path()).await?;
-    for (i, (name, n)) in entries.iter().enumerate() {
+    let mut copied = 0;
+    const BATCH: usize = 128;
+    // Preserve inventory order for encoding. Only pin independent source
+    // objects concurrently, with at most four batches and their handles live.
+    for window in entries.chunks(4 * BATCH) {
         check(stop)?;
-        app.store.snapshot(&dest, &name.to_string(), *n).await?;
-        size = size.checked_add(*n).ok_or_else(invalid)?;
-        if i % 128 == 0 {
-            c.progress(task, "snapshot", i as u64, entries.len() as u64)
-                .await?
+        let batches = window.chunks(BATCH).map(|batch| {
+            let token = stop.cloned();
+            app.store.snapshot_batch(&dest, batch.to_vec(), move || {
+                token.as_ref().is_some_and(CancellationToken::is_cancelled)
+            })
+        });
+        // A dropped spawn_blocking handle would leave an untracked writer
+        // racing scratch cleanup. Drain all siblings even if one failed.
+        let results = futures_util::future::join_all(batches).await;
+        check(stop)?;
+        for result in results {
+            result?;
+        }
+        for (_, n) in window {
+            size = size.checked_add(*n).ok_or_else(invalid)?;
+        }
+        copied += window.len();
+        if copied < entries.len() {
+            c.progress(task, "snapshot", copied as u64, entries.len() as u64)
+                .await?;
         }
     }
     Ok(Snapshot {
@@ -155,35 +176,36 @@ impl Codec {
         } else {
             None
         };
+        use std::fmt::Write as _;
+        let mut header = String::from("YCB1/");
+        for byte in Sha256::digest(salt) {
+            write!(header, "{byte:02x}").unwrap();
+        }
         Ok(Self {
             key,
             index: 0,
-            header: format!("YCB1/{:x}", Sha256::digest(salt)),
+            header,
         })
     }
     fn context(&mut self) -> String {
         self.index += 1;
         format!("{}/{}", self.header, self.index)
     }
-    async fn write<W: AsyncWrite + Unpin>(&mut self, w: &mut W, buf: Vec<u8>) -> Result<()> {
+    fn write(&mut self, w: &mut impl Write, buf: &[u8]) -> Result<()> {
         let context = self.context();
-        let key = self.key.clone();
-        let frame = tokio::task::spawn_blocking(move || -> Result<_> {
-            if let Some(k) = key {
-                Ok(crypto::seal(&k, &context, &buf)?)
-            } else {
-                let mut out = buf;
-                let h = Sha256::new()
-                    .chain_update(context)
-                    .chain_update(&out)
-                    .finalize();
-                out.extend_from_slice(&h);
-                Ok(out)
-            }
-        })
-        .await??;
-        w.write_u32(frame.len() as u32).await?;
-        w.write_all(&frame).await?;
+        if let Some(key) = &self.key {
+            let sealed = crypto::seal(key, &context, buf)?;
+            w.write_all(&(sealed.len() as u32).to_be_bytes())?;
+            w.write_all(&sealed)?;
+        } else {
+            let h = Sha256::new()
+                .chain_update(context)
+                .chain_update(buf)
+                .finalize();
+            w.write_all(&((buf.len() + h.len()) as u32).to_be_bytes())?;
+            w.write_all(buf)?;
+            w.write_all(&h)?;
+        }
         Ok(())
     }
     async fn read(&mut self, r: &mut File) -> Result<Vec<u8>> {
@@ -216,14 +238,14 @@ impl Codec {
     }
 }
 
-pub async fn encode<W: AsyncWrite + Unpin>(
+pub async fn encode<W: Write + Send + 'static>(
     app: &App,
     task: &str,
     pass: Option<Zeroizing<String>>,
-    out: &mut W,
+    out: W,
     volume: Option<&FsPath>,
     stop: Option<&CancellationToken>,
-) -> Result<u64> {
+) -> Result<(W, u64)> {
     check(stop)?;
     let dirs = Scratch {
         db: tempfile::Builder::new()
@@ -247,15 +269,15 @@ pub async fn encode<W: AsyncWrite + Unpin>(
     result
 }
 
-async fn pack<W: AsyncWrite + Unpin>(
+async fn pack<W: Write + Send + 'static>(
     app: &App,
     task: &str,
     pass: Option<Zeroizing<String>>,
-    out: &mut W,
+    out: W,
     volume: Option<&FsPath>,
     dirs: &Scratch,
     stop: Option<&CancellationToken>,
-) -> Result<u64> {
+) -> Result<(W, u64)> {
     let mut snap = snapshot(app, task, dirs, stop).await?;
     check(stop)?;
     snap.manifest.encrypted = pass.is_some();
@@ -266,59 +288,73 @@ async fn pack<W: AsyncWrite + Unpin>(
         return Err(bad("备份目录空间不足"));
     }
     let salt = *crypto::random();
-    out.write_all(MAGIC).await?;
-    out.write_u8(pass.is_some() as u8).await?;
-    out.write_all(&salt).await?;
     let mut codec = Codec::new(pass, salt).await?;
-    codec
-        .write(
-            out,
-            serde_json::to_vec(&snap.manifest).map_err(|_| invalid())?,
-        )
-        .await?;
-    let mut done = 0;
-    let mut mark = 0;
     app.backup.progress(task, "packing", 0, total).await?;
-    let media = Store::existing(dirs.media.path()).await?;
-    let entries = snap.entries.into_iter().map(|(id, n)| (id.to_string(), n));
-    for (name, size) in std::iter::once((String::new(), snap.manifest.db)).chain(entries) {
+    let db = dirs.db.path().join("library.sqlite");
+    let media = dirs.media.path().to_owned();
+    let control = app.backup.clone();
+    let task = task.to_owned();
+    let stop = stop.cloned();
+    // One operation lease bounds the number of producers. Await termination even
+    // on cancellation so the scratch directories outlive every open file.
+    tokio::task::spawn_blocking(move || {
+        let stop = stop.as_ref();
         check(stop)?;
-        let mut input = if name.is_empty() {
-            File::open(dirs.db.path().join("library.sqlite")).await?
-        } else {
-            media.open_raw(&name).await?
-        };
-        codec
-            .write(
-                out,
-                serde_json::to_vec(&(&name, size)).map_err(|_| invalid())?,
-            )
-            .await?;
-        let mut left = size;
-        let mut hash = Sha256::new();
-        while left > 0 {
+        let runtime = tokio::runtime::Handle::current();
+        let mut out = out;
+        // Enough for a full encrypted frame including its big-endian length.
+        let mut writer = BufWriter::with_capacity(BLOCK + crypto::OVERHEAD + 4, &mut out);
+        writer.write_all(MAGIC)?;
+        writer.write_all(&[u8::from(snap.manifest.encrypted)])?;
+        writer.write_all(&salt)?;
+        codec.write(
+            &mut writer,
+            &serde_json::to_vec(&snap.manifest).map_err(|_| invalid())?,
+        )?;
+        let mut media = yo_storage::SnapshotReader::open(&media)?;
+        let mut block = vec![0; BLOCK];
+        let mut done = 0;
+        let mut interval = super::control::ProgressInterval::new();
+        let entries = snap.entries.into_iter().map(|(id, n)| (Some(id), n));
+        for (id, size) in std::iter::once((None, snap.manifest.db)).chain(entries) {
             check(stop)?;
-            let mut buf = vec![0; left.min(BLOCK as u64) as usize];
-            input.read_exact(&mut buf).await?;
-            hash.update(&buf);
-            left -= buf.len() as u64;
-            done += buf.len() as u64;
-            codec.write(out, buf).await?;
-            if done - mark >= BLOCK as u64 {
-                app.backup.progress(task, "packing", done, total).await?;
-                mark = done;
+            let (name, mut input) = match id {
+                Some(id) => (id.to_string(), media.file(id)?),
+                None => (String::new(), std::fs::File::open(&db)?),
+            };
+            codec.write(
+                &mut writer,
+                &serde_json::to_vec(&(&name, size)).map_err(|_| invalid())?,
+            )?;
+            let mut left = size;
+            let mut hash = Sha256::new();
+            while left > 0 {
+                check(stop)?;
+                let buf = &mut block[..left.min(BLOCK as u64) as usize];
+                input.read_exact(buf)?;
+                hash.update(&*buf);
+                codec.write(&mut writer, buf)?;
+                left -= buf.len() as u64;
+                done += buf.len() as u64;
+                if done < total && interval.due(done, Instant::now()) {
+                    runtime.block_on(control.progress(&task, "packing", done, total))?;
+                }
             }
+            codec.write(&mut writer, &hash.finalize())?;
         }
-        codec.write(out, hash.finalize().to_vec()).await?;
-    }
-    codec
-        .write(
-            out,
-            format!("end/{}/{done}", snap.manifest.snapshot).into_bytes(),
-        )
-        .await?;
-    out.flush().await?;
-    Ok(done)
+        check(stop)?;
+        codec.write(
+            &mut writer,
+            format!("end/{}/{done}", snap.manifest.snapshot).as_bytes(),
+        )?;
+        writer.flush()?;
+        drop(writer);
+        // Reserve 100% for the cleanup/sync window. It is still cancellable
+        // and never grants download access before the durable rename.
+        runtime.block_on(control.progress(&task, "packing", done, total))?;
+        Ok((out, done))
+    })
+    .await?
 }
 
 pub struct Reader {

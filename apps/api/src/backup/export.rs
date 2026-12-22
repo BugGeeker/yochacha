@@ -13,7 +13,7 @@ use sqlx::Row;
 use tokio::fs;
 use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
-use tokio_util::io::ReaderStream;
+use tokio_util::io::{ReaderStream, SyncIoBridge};
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
@@ -80,8 +80,10 @@ pub async fn begin(
             let part = dir.join(format!("{task}.part"));
             let output = dir.join(format!("{task}.ycb"));
             let result: Result<()> = async {
-                let mut file = File::create_new(&part).await?;
-                archive::encode(&app, &task, pass, &mut file, Some(dir), Some(&cancel)).await?;
+                let file = File::create_new(&part).await?.into_std().await;
+                let (file, _) =
+                    archive::encode(&app, &task, pass, file, Some(dir), Some(&cancel)).await?;
+                let file = File::from_std(file);
                 file.sync_all().await?;
                 let n = file.metadata().await?.len();
                 drop(file);
@@ -160,11 +162,23 @@ pub async fn download(
             .await
             .remove(&task)
             .ok_or_else(|| conflict("请重新发起实时导出"))?;
-        let (mut writer, reader) = tokio::io::duplex(2 << 20);
+        let (writer, reader) = tokio::io::duplex(2 << 20);
+        // Drop can happen before the first byte, while the snapshot is still being built.
+        let stop = CancellationToken::new();
+        let disconnect = stop.clone().drop_guard();
         let result = tokio::spawn(async move {
             let (_guard, _lease) = (guard, lease);
-            match archive::encode(&app, &task, pass, &mut writer, None, None).await {
-                Ok(n) => {
+            match archive::encode(
+                &app,
+                &task,
+                pass,
+                SyncIoBridge::new(writer),
+                None,
+                Some(&stop),
+            )
+            .await
+            {
+                Ok((_, n)) => {
                     let _ = c.progress(&task, "done", n, n).await;
                     true
                 }
@@ -175,6 +189,7 @@ pub async fn download(
             }
         });
         let stream = async_stream::stream! {
+         let _disconnect = disconnect;
          let mut input=ReaderStream::new(reader);
          while let Some(bytes)=input.next().await{
           if u.admin().is_err(){yield Err(std::io::Error::other("会话已锁定"));return}

@@ -61,7 +61,9 @@ export function useBackupUpload(
           bytes(done) +
           " / " +
           bytes(file.size) +
-          (speed ? " · " + remaining(speed, file.size - done) : "");
+          (speed && done < file.size
+            ? " · " + remaining(speed, file.size - done)
+            : "");
         await uploadChunk(
           { id: t.id, idx: i, body: part, sha256: hash, setupToken },
           signal,

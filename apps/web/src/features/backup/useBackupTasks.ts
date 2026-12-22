@@ -6,16 +6,14 @@ import {
 import { onUnmounted, ref, watch } from "vue";
 import { locale } from "../../locale";
 import { remaining, message } from "../../shared/format";
+import { sampleProgress, type Sample } from "./progress";
 export function useBackupTasks(token: () => string | undefined) {
   const ctrl = new AbortController();
   const listing = ref<Backups>({ items: [], archives: [], libraries: [] }),
     warning = ref("");
   let checking = false;
   const rates = ref<Record<string, string>>({});
-  let previous = new Map<
-    string,
-    { done: number; phase: string; time: number }
-  >();
+  let previous = new Map<string, Sample>();
   async function refresh() {
     if (checking || token() === "") return;
     checking = true;
@@ -23,23 +21,17 @@ export function useBackupTasks(token: () => string | undefined) {
     try {
       const result = await listBackups({ setupToken: token() }, ctrl.signal);
       if (language !== locale.value) return;
-      const next = new Map<
-        string,
-        { done: number; phase: string; time: number }
-      >();
+      const next = new Map<string, Sample>();
+      const estimates: Record<string, string> = {};
       const time = performance.now();
       for (const t of result.items) {
-        const last = previous.get(t.id);
-        if (
-          t.phase === "packing" &&
-          last?.phase === t.phase &&
-          t.done > last.done
-        ) {
-          const speed = ((t.done - last.done) * 1000) / (time - last.time);
-          rates.value[t.id] = remaining(speed, t.total - t.done);
-        }
-        next.set(t.id, { done: t.done, phase: t.phase, time });
+        if (t.phase !== "packing" || t.done >= t.total) continue;
+        const sample = sampleProgress(previous.get(t.id), t.done, time);
+        next.set(t.id, sample);
+        if (sample.speed)
+          estimates[t.id] = remaining(sample.speed, t.total - t.done);
       }
+      rates.value = estimates;
       previous = next;
       listing.value = result;
       warning.value = "";

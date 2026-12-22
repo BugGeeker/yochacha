@@ -23,6 +23,8 @@ export const kinds = {
   restore: "整库恢复",
 };
 export function progress(t: Task) {
+  if (t.phase === "packing" && t.total > 0 && t.done === t.total)
+    return translate("正在清理");
   const count =
     t.phase === "snapshot" || t.phase === "checking" || t.phase === "switching";
   return (
@@ -34,4 +36,28 @@ export function progress(t: Task) {
           : bytes(t.done) + " / " + bytes(t.total))
       : "")
   );
+}
+
+export type Sample = { done: number; time: number; speed?: number };
+
+export function sampleProgress(
+  last: Sample | undefined,
+  done: number,
+  time: number,
+): Sample {
+  if (
+    !last ||
+    time <= last.time ||
+    time - last.time >= 5000 ||
+    done < last.done
+  )
+    return { done, time };
+  // Include polls without a new commit in the next sample's elapsed time.
+  if (done === last.done) return last;
+  const rate = ((done - last.done) * 1000) / (time - last.time);
+  return {
+    done,
+    time,
+    speed: last.speed ? 0.7 * last.speed + 0.3 * rate : rate,
+  };
 }
