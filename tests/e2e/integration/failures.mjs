@@ -1,8 +1,10 @@
 import {
+  activeJobs,
   server,
   client,
   password,
   importFile,
+  submitFile,
   published,
   fixture,
 } from "../support/api.mjs";
@@ -11,6 +13,7 @@ import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
 const dir = await mkdtemp(join(tmpdir(), "yo-fault-"));
 const binary = execFileSync("which", ["ffmpeg"], { encoding: "utf8" }).trim();
 const marker = join(dir, "fail");
@@ -230,8 +233,116 @@ try {
     assert((await get(id, await playback(id))).equals(input));
     assert((await published(a, id)).notice);
   }
+  // Oversized images and malformed JPEG headers must be classified and repaired.
+  const wide = execFileSync(binary, [
+    "-v",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    "color=c=black:s=16385x16",
+    "-frames:v",
+    "1",
+    "-c:v",
+    "png",
+    "-f",
+    "image2pipe",
+    "pipe:1",
+  ]);
+  const wideId = await submitFile(a, wide, "wide.png", "");
+  const wideJob = await (async () => {
+    for (let i = 0; i < 200; i++) {
+      const job = (await activeJobs(a)).find((j) => j.id === wideId);
+      if (job?.state === "failed") return job;
+      await sleep(100);
+    }
+    throw Error("oversized image job timeout");
+  })();
+  assert.equal(wideJob.error, "The image is too large to process.");
+
+  const jpeg = execFileSync(binary, [
+    "-v",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    "color=c=white:s=64x64",
+    "-frames:v",
+    "1",
+    "-c:v",
+    "mjpeg",
+    "-f",
+    "image2pipe",
+    "pipe:1",
+  ]);
+  const sos = jpeg.indexOf(Buffer.from([0xff, 0xda]));
+  const body = Buffer.from([0xff, 0xd0, 0x12, 0x34, 0x56]);
+  const bogus = Buffer.concat([
+    Buffer.from([0xff, 0x00, 0x00, body.length + 2]),
+    body,
+  ]);
+  await importFile(
+    a,
+    Buffer.concat([jpeg.subarray(0, sos), bogus, jpeg.subarray(sos)]),
+    "repair.jpg",
+    "",
+  );
+
+  // Batch retry/discard apply to the whole import batch, not only one page.
+  const failedBatch = await a("imports", {
+    request: password(),
+    items: Array.from({ length: 21 }, (_, i) => ({
+      kind: "image",
+      name: `bad-${i + 1}.png`,
+      group: "",
+    })),
+    processing: {},
+  });
+  for (const asset of failedBatch.items) {
+    await a(
+      "imports/" + failedBatch.id + "/items/" + asset,
+      fixture().subarray(0, 20),
+      "PUT",
+    );
+  }
+  await a("imports/" + failedBatch.id + "/commit", {});
+  for (let i = 0; i < 200; i++) {
+    const { items } = await a("jobs?batch=" + failedBatch.id + "&limit=500");
+    if (
+      items.length === failedBatch.items.length &&
+      items.every((j) => j.state === "failed")
+    )
+      break;
+    await sleep(100);
+  }
+  await b("sessions", viewer);
+  await b("job-batches/" + failedBatch.id + "/retry", {}, "POST", 409);
+  await b("job-batches/" + failedBatch.id, undefined, "DELETE", 409);
+  await a("job-batches/" + failedBatch.id + "/retry", {});
+  let retried = false;
+  for (let i = 0; i < 200; i++) {
+    const { items } = await a("jobs?batch=" + failedBatch.id + "&limit=500");
+    if (
+      items.length === failedBatch.items.length &&
+      items.every((j) => j.state === "failed" && j.attempt >= 2)
+    ) {
+      retried = true;
+      break;
+    }
+    await sleep(100);
+  }
+  assert(retried, "batch retry must restart every failed task");
+  await a("job-batches/" + failedBatch.id, undefined, "DELETE");
+  assert.equal((await a("jobs?batch=" + failedBatch.id)).total, 0);
+  await a(
+    "assets/" + failedBatch.items[0] + "/playback",
+    undefined,
+    "GET",
+    404,
+  );
+
   console.log(
-    "PASS both encoders unavailable, animated GIF, alpha, silent MP4, restart",
+    "PASS both encoders unavailable, animated GIF, alpha, silent MP4, oversized image, malformed JPEG, batch retry/discard, restart",
   );
 } finally {
   await s.close();

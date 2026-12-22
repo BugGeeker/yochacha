@@ -6,7 +6,7 @@ impl Task<'_> {
     pub(super) async fn image_bytes(&self) -> Result<Vec<u8>> {
         self.g.check()?;
         if self.orig.size > 128 << 20 {
-            return Err(Failure::Probe.into());
+            return Err(Failure::ImageTooLarge.into());
         }
         let fk = file_key(
             self.a,

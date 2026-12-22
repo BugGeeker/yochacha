@@ -102,41 +102,164 @@ struct Decoded {
     animated: bool,
 }
 
+const MAX_IMAGE_SIDE: u32 = 16384;
+const MAX_IMAGE_BYTES: u64 = 512 << 20;
+
+fn image_failure(error: image::ImageError) -> Failure {
+    match error {
+        image::ImageError::Limits(_) => Failure::ImageTooLarge,
+        error => Failure::Image(error),
+    }
+}
+
+// Find an SOS marker whose segment length and component count are plausible.
+fn find_sos(input: &[u8], from: usize) -> Option<usize> {
+    let mut pos = from;
+    while pos + 1 < input.len() {
+        if input[pos] == 0xFF && input[pos + 1] == 0xDA && pos + 4 <= input.len() {
+            let length = usize::from(u16::from_be_bytes([input[pos + 2], input[pos + 3]]));
+            let components = usize::from(input[pos + 4]);
+            if (1..=4).contains(&components)
+                && length == 6 + 2 * components
+                && pos + 2 + length <= input.len()
+            {
+                return Some(pos);
+            }
+        }
+        pos += 1;
+    }
+    None
+}
+
+fn drop_range(input: &[u8], out: &mut Option<Vec<u8>>, kept: &mut usize, from: usize, to: usize) {
+    let out = out.get_or_insert_with(|| Vec::with_capacity(input.len()));
+    out.extend_from_slice(&input[*kept..from]);
+    *kept = to;
+}
+
+// Some JPEGs carry an invalid marker (notably 0xFF00 with a length) before
+// SOS. zune-jpeg treats 0x00 after 0xFF as byte stuffing and loses the marker
+// boundary; ffmpeg tolerates the same files. Drop only the malformed segment.
+fn repair_jpeg(input: &[u8]) -> Cow<'_, [u8]> {
+    if !input.starts_with(&[0xFF, 0xD8]) {
+        return Cow::Borrowed(input);
+    }
+    let mut out = None;
+    let mut kept = 0usize;
+    let mut pos = 2usize;
+    loop {
+        if pos >= input.len() {
+            break;
+        }
+        if input[pos] != 0xFF {
+            let Some(sos) = find_sos(input, pos) else {
+                break;
+            };
+            drop_range(input, &mut out, &mut kept, pos, sos);
+            pos = sos;
+            continue;
+        }
+        let start = pos;
+        while pos < input.len() && input[pos] == 0xFF {
+            pos += 1;
+        }
+        if pos >= input.len() {
+            break;
+        }
+        let marker = input[pos];
+        pos += 1;
+        if marker == 0xDA || marker == 0xD9 {
+            break;
+        }
+        if (0xD0..=0xD7).contains(&marker) {
+            // Restart markers are only valid inside entropy-coded scan data.
+            drop_range(input, &mut out, &mut kept, start, pos);
+            continue;
+        }
+        if marker == 0xD8 {
+            break;
+        }
+        if pos + 2 > input.len() {
+            break;
+        }
+        let length = usize::from(u16::from_be_bytes([input[pos], input[pos + 1]]));
+        let Some(end) = pos.checked_add(length) else {
+            break;
+        };
+        let valid = length >= 2 && end <= input.len();
+        if marker == 0x00 {
+            if valid && (end == input.len() || input[end] == 0xFF) {
+                drop_range(input, &mut out, &mut kept, start, end);
+                pos = end;
+                continue;
+            }
+            let Some(sos) = find_sos(input, pos) else {
+                break;
+            };
+            drop_range(input, &mut out, &mut kept, start, sos);
+            pos = sos;
+            continue;
+        }
+        if !valid {
+            let Some(sos) = find_sos(input, start) else {
+                break;
+            };
+            drop_range(input, &mut out, &mut kept, start, sos);
+            pos = sos;
+            continue;
+        }
+        pos = end;
+    }
+    match out {
+        Some(mut bytes) => {
+            bytes.extend_from_slice(&input[kept..]);
+            Cow::Owned(bytes)
+        }
+        None => Cow::Borrowed(input),
+    }
+}
+
 fn decode(input: &[u8]) -> Result<Decoded> {
-    let mut image = ImageReader::new(Cursor::new(input)).with_guessed_format()?;
+    let repaired = repair_jpeg(input);
+    let input = repaired.as_ref();
+    let mut image = ImageReader::new(Cursor::new(input))
+        .with_guessed_format()
+        .map_err(|_| Failure::Probe)?;
     let format = image.format();
     let mut limits = image::Limits::default();
-    limits.max_image_width = Some(16384);
-    limits.max_image_height = Some(16384);
-    limits.max_alloc = Some(256 << 20);
+    limits.max_image_width = Some(MAX_IMAGE_SIDE);
+    limits.max_image_height = Some(MAX_IMAGE_SIDE);
+    limits.max_alloc = Some(MAX_IMAGE_BYTES);
     // Inspect the container, not byte patterns in compressed pixels or comments.
     let (mut decoder, animated): (Box<dyn ImageDecoder + '_>, bool) = match format {
         Some(ImageFormat::Png) => {
             let decoder =
-                image::codecs::png::PngDecoder::with_limits(Cursor::new(input), limits.clone())?;
-            let animated = decoder.is_apng()?;
+                image::codecs::png::PngDecoder::with_limits(Cursor::new(input), limits.clone())
+                    .map_err(image_failure)?;
+            let animated = decoder.is_apng().map_err(image_failure)?;
             (Box::new(decoder), animated)
         }
         Some(ImageFormat::WebP) => {
-            let decoder = image::codecs::webp::WebPDecoder::new(Cursor::new(input))?;
+            let decoder =
+                image::codecs::webp::WebPDecoder::new(Cursor::new(input)).map_err(image_failure)?;
             let animated = decoder.has_animation();
             (Box::new(decoder), animated)
         }
         _ => {
             image.limits(limits.clone());
             (
-                Box::new(image.into_decoder()?),
+                Box::new(image.into_decoder().map_err(image_failure)?),
                 format == Some(ImageFormat::Gif),
             )
         }
     };
-    decoder.set_limits(limits)?;
-    if decoder.total_bytes() > 192 << 20 {
-        return Err(Failure::Probe);
+    decoder.set_limits(limits).map_err(image_failure)?;
+    if decoder.total_bytes() > MAX_IMAGE_BYTES {
+        return Err(Failure::ImageTooLarge);
     }
-    let orientation = decoder.orientation()?;
-    let icc = decoder.icc_profile()?;
-    let mut img = DynamicImage::from_decoder(decoder)?;
+    let orientation = decoder.orientation().map_err(image_failure)?;
+    let icc = decoder.icc_profile().map_err(image_failure)?;
+    let mut img = DynamicImage::from_decoder(decoder).map_err(image_failure)?;
     img.apply_orientation(orientation);
     Ok(Decoded {
         img,
@@ -149,7 +272,8 @@ fn decode(input: &[u8]) -> Result<Decoded> {
 /// A partial header is enough for common formats. Missing dimensions cause
 /// the scheduler to reserve its entire memory budget before decoding.
 pub fn image_pixels(header: &[u8]) -> Option<u64> {
-    let mut reader = ImageReader::new(Cursor::new(header))
+    let repaired = repair_jpeg(header);
+    let mut reader = ImageReader::new(Cursor::new(repaired.as_ref()))
         .with_guessed_format()
         .ok()?;
     let mut limits = image::Limits::default();
@@ -533,6 +657,29 @@ mod tests {
         let image = image::load_from_memory(&cache).unwrap();
         assert_eq!((image.width(), image.height()), (960, 600));
         assert!(reading_preview(b"broken").is_none());
+    }
+
+    #[test]
+    fn repairs_malformed_jpeg_segment() {
+        let mut jpeg = Cursor::new(Vec::new());
+        DynamicImage::new_rgb8(32, 32)
+            .write_to(&mut jpeg, ImageFormat::Jpeg)
+            .unwrap();
+        let jpeg = jpeg.into_inner();
+        let sos = jpeg.windows(2).position(|w| w == [0xFF, 0xDA]).unwrap();
+        let body = [0xFF, 0xD0, 0x12, 0x34, 0x56];
+        let mut junk = vec![0xFF, 0x00];
+        junk.extend_from_slice(&(body.len() as u16 + 2).to_be_bytes());
+        junk.extend_from_slice(&body);
+        let mut broken = jpeg[..sos].to_vec();
+        broken.extend_from_slice(&junk);
+        broken.extend_from_slice(&jpeg[sos..]);
+        let repaired = repair_jpeg(&broken);
+        assert!(matches!(repaired, Cow::Owned(_)));
+        assert_eq!(repaired.as_ref(), jpeg.as_slice());
+        let decoded = decode(&broken).unwrap();
+        assert_eq!((decoded.img.width(), decoded.img.height()), (32, 32));
+        assert!(matches!(repair_jpeg(&jpeg), Cow::Borrowed(_)));
     }
 
     #[test]
