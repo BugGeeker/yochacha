@@ -80,12 +80,29 @@ try {
     });
     const path = admin + "/" + taskId;
     await b(path + "/stop", {}, "POST", 403);
-    if (mode === "browser")
-      await waitUntil(
-        async () => (await backupTask(a, taskId)).phase === "packing",
-        5,
+    // A release build can finish the entire archive between two HTTP calls.
+    // Hold the next progress write in this disposable DB while stop reads
+    // the committed phase. Leave at least one full block for the writer.
+    const ledger = new DatabaseSync(control);
+    try {
+      ledger.exec("PRAGMA busy_timeout=3000");
+      const progress = ledger.prepare(
+        "SELECT phase,done,total FROM tasks WHERE id=?",
       );
-    await a(path + "/stop", {});
+      await waitUntil(() => {
+        ledger.exec("BEGIN IMMEDIATE");
+        const { phase, done, total } = progress.get(taskId);
+        if (mode === "server" && phase === "snapshot") return true;
+        if (phase === "packing" && total - done >= 1 << 20) return true;
+        ledger.exec("ROLLBACK");
+        assert.equal(phase, "snapshot");
+        return false;
+      }, 3);
+      await a(path + "/stop", {});
+      ledger.exec("ROLLBACK");
+    } finally {
+      ledger.close();
+    }
     await waitUntil(
       async () => (await backupTask(a, taskId)).phase === "cancelled",
     );
@@ -121,6 +138,7 @@ try {
   await waitUntil(
     async () => (await backupTask(a, archive.taskId)).phase === "ready",
   );
+  await a(admin + "/" + archive.taskId + "/stop", {}, "POST", 409);
   const formal = join(s.data, "backups", archive.taskId + ".ycb");
   const plan = async () =>
     a("admin/restores/preview", {
