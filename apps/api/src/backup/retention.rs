@@ -70,6 +70,24 @@ pub async fn retention(app: App) {
 async fn sweep(app: &App) -> Result<()> {
     let c = &app.backup;
     let _lease = c.leases.try_write().map_err(|_| busy())?;
+    // Failed unlinks must not leave plaintext partial exports until expiry.
+    // The exclusive lease excludes both live writers and task removal.
+    let partials=sqlx::query_as::<_,(String,String)>(
+        "SELECT id,kind FROM tasks WHERE kind IN ('browser','server') AND phase IN ('cancelled','failed')"
+    ).fetch_all(&c.db).await?;
+    for (id, kind) in partials {
+        uuid(&id)?;
+        let dir = if kind == "browser" {
+            &c.temp
+        } else {
+            &c.formal
+        };
+        if let Err(error) = fs::remove_file(dir.join(format!("{id}.part"))).await
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(%id,?error,"备份临时文件清理失败，将重试");
+        }
+    }
     let days = sqlx::query_scalar::<_, i64>("SELECT backup_retention_days FROM settings")
         .fetch_optional(&app.db)
         .await?

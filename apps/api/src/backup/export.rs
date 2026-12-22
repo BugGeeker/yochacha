@@ -105,9 +105,16 @@ pub async fn begin(
             .await;
             c.stops.lock().await.remove(&task);
             if let Err(e) = result {
-                let _ = fs::remove_file(part).await;
+                if let Err(error) = fs::remove_file(&part).await
+                    && error.kind() != std::io::ErrorKind::NotFound
+                {
+                    tracing::warn!(%task,?error,"备份临时文件清理失败，将重试");
+                }
                 if cancel.is_cancelled() {
-                    let _ = c.cancel_task(&task).await;
+                    if let Err(error) = c.cancel_task(&task).await {
+                        tracing::warn!(%task,?error,"无法保存备份取消状态");
+                        c.fail(&task, error).await;
+                    }
                 } else {
                     c.fail(&task, e).await;
                 }

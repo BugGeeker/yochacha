@@ -72,6 +72,41 @@ try {
   });
   const body = Buffer.concat([fixture(), Buffer.alloc(8 << 20)]);
   await a("imports/" + batch.id + "/items/" + batch.items[0], body, "PUT");
+  for (const mode of ["server", "browser"]) {
+    const { taskId } = await a(admin, {
+      ...proof,
+      mode,
+      backupPassword: password(),
+    });
+    const path = admin + "/" + taskId;
+    await b(path + "/stop", {}, "POST", 403);
+    if (mode === "browser")
+      await waitUntil(
+        async () => (await backupTask(a, taskId)).phase === "packing",
+        5,
+      );
+    await a(path + "/stop", {});
+    await waitUntil(
+      async () => (await backupTask(a, taskId)).phase === "cancelled",
+    );
+    await a(path + "/stop", {}, "POST", 409);
+    for (const dir of ["backups", "transfers", "objects"])
+      assert(
+        !(await readdir(join(s.data, dir))).some((f) => f.includes(taskId)),
+      );
+    // Simulate a failed unlink. Startup retention should retry without dropping history.
+    const dir = join(s.data, mode === "server" ? "backups" : "transfers");
+    await writeFile(join(dir, taskId + ".part"), "partial");
+    await s.restart();
+    await a("sessions", login);
+    await b("sessions", viewer);
+    await waitUntil(
+      async () => !(await readdir(dir)).includes(taskId + ".part"),
+    );
+    assert.equal((await backupTask(a, taskId)).phase, "cancelled");
+    await a(path, undefined, "DELETE");
+    assert(!(await a(admin)).items.some((i) => i.id === taskId));
+  }
   const archive = await a(admin, {
     ...proof,
     mode: "server",
