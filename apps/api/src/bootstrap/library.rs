@@ -70,6 +70,7 @@ pub(crate) async fn open_library(
         login_limits: Default::default(),
         login_pow: Default::default(),
         attempts: Default::default(),
+        favorite_events: tokio::sync::broadcast::channel(64).0,
         cover_events: Default::default(),
         media_activity: Default::default(),
         readers: Default::default(),

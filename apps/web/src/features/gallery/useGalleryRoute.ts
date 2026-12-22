@@ -1,6 +1,7 @@
 import { computed, ref, watch } from "vue";
 import { useRouter, useRoute } from "vue-router";
-export type Mode = "collections" | "creators" | "assets" | "shared";
+export type Mode =
+  "collections" | "creators" | "assets" | "shared" | "favorites";
 export function useGalleryRoute(user: string) {
   const route = useRoute(),
     router = useRouter();
@@ -49,6 +50,13 @@ export function useGalleryRoute(user: string) {
   });
   const page = computed(() => {
     const key = [user, route.path, route.query.filter, reading.value].join("/");
+    if (mode.value === "favorites")
+      return [
+        key,
+        route.query.kind,
+        route.query.source,
+        route.query.order,
+      ].join("/");
     const scope = studioKey.value || (byStudio.value ? "studios" : "");
     return scope ? key + "/" + scope : key;
   });

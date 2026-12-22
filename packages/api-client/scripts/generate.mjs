@@ -55,6 +55,7 @@ function group(id, path) {
     path.startsWith("/api/admin/libraries")
   )
     return "backups";
+  if (path.startsWith("/api/favorites")) return "favorites";
   if (path.startsWith("/api/admin/")) return "settings";
   if (path.startsWith("/api/job")) return "jobs";
   if (path.startsWith("/api/fnos/")) return "fnos";

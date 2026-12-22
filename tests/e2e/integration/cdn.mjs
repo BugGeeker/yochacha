@@ -337,10 +337,7 @@ try {
   const shared = { ...item, grant: share.id };
   const [no, yes] = await get(b, other, [item, shared]);
   assert(!no.ticket && !no.direct);
-  assert(yes.ticket);
-  assert.notEqual(yes.ticket.urls[0], url);
-  assert.deepEqual(await measured(yes.ticket.urls[0]), first);
-  assert.equal((await fetch(yes.ticket.urls[0])).headers.get("x-cache"), "HIT");
+  assert(yes.direct && !yes.ticket);
   await a(
     "collections/" + album.id + "/shares/" + share.id,
     undefined,

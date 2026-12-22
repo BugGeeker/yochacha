@@ -1,6 +1,7 @@
 import { eventsUrl } from "../generated/client";
 export function subscribeEvents(handlers: {
   jobs: () => void;
+  favorites?: () => void;
   locked: () => void;
   maintenance: () => void;
   disconnected: () => void;
@@ -21,6 +22,7 @@ export function subscribeEvents(handlers: {
         close();
         handlers[type]();
       });
+    source.addEventListener("favorites", () => handlers.favorites?.());
     source.addEventListener("jobs", (event) => {
       if (event.data !== previous) {
         previous = event.data;

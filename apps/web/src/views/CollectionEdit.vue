@@ -51,9 +51,12 @@ import { useReadingPosition } from "../composables/useReadingPosition";
 import CollectionSort from "../features/collections/CollectionSort.vue";
 import CollectionCoverPicker from "../features/collections/CollectionCoverPicker.vue";
 import ImportPanel from "../features/imports/ImportPanel.vue";
+import FavoriteDialog from "../shared/FavoriteDialog.vue";
+import { provideFavorites } from "../shared/favorites";
 import Viewer from "../features/viewer/Viewer.vue";
 defineOptions({ inheritAttrs: false });
 const props = defineProps<{ user: Account; pulse: number }>();
+const { prompt: favoritePrompt } = provideFavorites(props.user.id);
 const emit = defineEmits<{ mask: []; leave: [boolean]; refresh: [] }>();
 const route = useRoute(),
   router = useRouter(),
@@ -608,6 +611,7 @@ watch(panel, async (next) => {
     <div v-if="external" class="drag" @dragleave.self="external = false">
       <h2 style="pointer-events: none">{{ $t("松开以上传到本集") }}</h2>
     </div>
+    <FavoriteDialog v-if="favoritePrompt" />
     <Viewer
       :user="props.user.id"
       v-if="viewing >= 0"

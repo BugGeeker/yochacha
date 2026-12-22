@@ -79,15 +79,23 @@ defineExpose({
         ><Search /><input
           type="search"
           :placeholder="
-            pid
-              ? $t('搜作品')
+            mode === 'favorites'
+              ? $t('搜索收藏')
+              : pid
+                ? $t('搜作品')
+                : byStudio
+                  ? $t('搜索厂牌')
+                  : directory
+                    ? $t('搜索创作者')
+                    : $t('搜索名称或创作者')
+          "
+          :aria-label="
+            mode === 'favorites'
+              ? $t('搜索收藏')
               : byStudio
                 ? $t('搜索厂牌')
-                : directory
-                  ? $t('搜索创作者')
-                  : $t('搜索名称或创作者')
+                : $t('搜索名称或创作者')
           "
-          :aria-label="byStudio ? $t('搜索厂牌') : $t('搜索名称或创作者')"
           v-model="query"
       /></label>
       <span v-else-if="mode === 'shared'" class="muted desktop">{{

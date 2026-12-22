@@ -123,6 +123,10 @@ async fn check_ownership(db: &mut sqlx::SqliteConnection) -> Result<()> {
     drop(pending);
     let inconsistent: bool = sqlx::query_scalar(
         "SELECT EXISTS(
+            SELECT 1 FROM users u WHERE NOT EXISTS(SELECT 1 FROM favorite_folders d WHERE d.id=u.id AND d.owner=u.id AND d.name IS NULL)
+        ) OR EXISTS(
+            SELECT 1 FROM favorites f WHERE NOT EXISTS(SELECT 1 FROM visible_favorites v WHERE v.seq=f.seq)
+        ) OR EXISTS(
             SELECT 1 FROM assets a WHERE a.kind='pdf' AND a.visible=1 AND (
                 coalesce(a.pdf_pages,0) NOT BETWEEN 1 AND 50000 OR NOT EXISTS(
                   SELECT 1 FROM variants v WHERE v.asset=a.id AND v.purpose='main' AND v.verified=1 AND v.mime='application/pdf'))
@@ -204,6 +208,10 @@ async fn restore_allows_shares_but_rejects_cross_account_ownership() {
         .await
         .unwrap();
     for statement in [
+        "DELETE FROM favorite_folders WHERE id='a'",
+        "INSERT INTO favorites(folder,collection) VALUES('a','album')",
+        "INSERT INTO favorites(folder,collection,grant_id) VALUES('b','album','grant')",
+        "INSERT INTO favorites(folder,asset,grant_id) VALUES('a','pic','grant')",
         "INSERT INTO collection_creators VALUES('album',1,'author')",
         "UPDATE collections SET studio='label'",
         "UPDATE assets SET pending_studio_id='other'",

@@ -1,4 +1,12 @@
 [
+  ["GET", "/api/favorites", "listFavoriteFolders"],
+  ["POST", "/api/favorites", "createFavoriteFolder"],
+  ["PUT", "/api/favorites/{id}", "renameFavoriteFolder"],
+  ["DELETE", "/api/favorites/{id}", "deleteFavoriteFolder"],
+  ["POST", "/api/favorites/search", "searchFavorites"],
+  ["POST", "/api/favorites/status", "favoriteStatus"],
+  ["POST", "/api/favorites/change", "changeFavorites"],
+  ["POST", "/api/favorites/move", "moveFavorites"],
   ["POST", "/api/collections/organize/preview", "previewCollectionOrganize"],
   ["POST", "/api/collections/organize/commit", "commitCollectionOrganize"],
   ["GET", "/api/categories", "listCategories"],

@@ -15,6 +15,7 @@ pub(crate) fn document() -> Value {
             "服务状态",
             "账号与会话",
             "画廊与筛选",
+            "个人收藏",
             "创作者",
             "厂牌",
             "作品集与共享",
@@ -45,6 +46,7 @@ pub(crate) fn document() -> Value {
         let group = match path.split('/').nth(2).unwrap() {
             "health" | "status" => "服务状态",
             "sessions" | "me" | "setup" | "vault" => "账号与会话",
+            "favorites" => "个人收藏",
             "creators" | "profile-images" => "创作者",
             "studios" => "厂牌",
             "collections" | "shared" => "作品集与共享",

@@ -4,6 +4,7 @@ import {
   listStudios,
   type Studio,
   getGallery,
+  searchFavorites,
   type Creator,
   type Card,
 } from "@yochacha/api-client";
@@ -88,7 +89,26 @@ export function useGallery(
     () => displayed.value.length,
   );
   let seq = 0;
-  let pendingProfileRefresh = false;
+  let pendingRefresh = false;
+  async function favoritePage(cursor: string) {
+    const offset = Number(cursor);
+    const { items, more } = await searchFavorites({
+      body: {
+        folder: String(route.params.folderId || "") || undefined,
+        query: query.value,
+        kind: String(route.query.kind || "") || undefined,
+        source: String(route.query.source || "") || undefined,
+        order: String(route.query.order || "") || undefined,
+        offset,
+      },
+    });
+    return {
+      items,
+      tags: [],
+      scopeCount: null,
+      nextCursor: more ? String(offset + items.length) : null,
+    };
+  }
   const windowed = collectionWindow();
   const start = ref(0),
     previous = ref<string | null>(null);
@@ -115,11 +135,18 @@ export function useGallery(
     const first = action === "first";
     const append = action === "previous" || action === "next";
     if ((append || keep) && loading.value) {
-      // A profile can be saved while its first page of collections is loading.
-      if (keep && (pid.value || studio.value)) pendingProfileRefresh = true;
+      // Replay changes that arrive while a page is still loading.
+      if (
+        keep &&
+        (pid.value ||
+          studio.value ||
+          mode.value === "favorites" ||
+          mode.value === "shared")
+      )
+        pendingRefresh = true;
       return;
     }
-    pendingProfileRefresh = false;
+    pendingRefresh = false;
     if (
       append &&
       (error.value || !(action === "previous" ? previous.value : cursor.value))
@@ -274,7 +301,9 @@ export function useGallery(
           const request = (cursor: string) =>
             mode.value === "shared"
               ? sharedPage()
-              : getGallery({ query: { ...params, cursor } });
+              : mode.value === "favorites"
+                ? favoritePage(cursor)
+                : getGallery({ query: { ...params, cursor } });
           const count = prev?.count ?? displayed.value.length;
           const target =
             reset &&
@@ -293,6 +322,13 @@ export function useGallery(
           displayed.value = append
             ? displayed.value.concat(data.items)
             : data.items;
+          if (
+            mode.value === "favorites" &&
+            keep &&
+            route.query.media &&
+            viewing.value == null
+          )
+            close();
           if (!append) scopeCount.value = data.scopeCount;
           cursor.value = data.nextCursor;
           tags.value = data.tags;
@@ -312,14 +348,18 @@ export function useGallery(
         )
           return;
         cursor.value = null;
-        if (mode.value === "shared" || cid.value) {
+        if (
+          mode.value === "shared" ||
+          mode.value === "favorites" ||
+          cid.value
+        ) {
           clearAlbum();
         }
       }
     } finally {
       if (ticket === seq) {
         loading.value = false;
-        if (pendingProfileRefresh) refresh();
+        if (pendingRefresh) refresh();
       }
     }
   }
@@ -338,6 +378,7 @@ export function useGallery(
       assets: "/media",
       creators: "/creators",
       shared: "/shared",
+      favorites: "/favorites",
     }[next];
     if (route.fullPath === path) {
       position.top();
@@ -351,7 +392,9 @@ export function useGallery(
     const previous = history.state?.back as string | null;
     if (
       previous &&
-      /^\/(?:creators(?:\/[a-f0-9-]+)?|shared)?(?:\?|$)/.test(previous)
+      /^\/(?:creators(?:\/[a-f0-9-]+)?|shared|favorites(?:\/[a-f0-9-]+)?)?(?:\?|$)/.test(
+        previous,
+      )
     ) {
       router.back();
       return;

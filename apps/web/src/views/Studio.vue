@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import FavoriteActions from "../shared/FavoriteActions.vue";
+import FavoriteToast from "../shared/FavoriteToast.vue";
+import FavoriteDialog from "../shared/FavoriteDialog.vue";
+import FavoriteShelf from "../features/gallery/FavoriteShelf.vue";
+import { provideFavorites } from "../shared/favorites";
 import FpkIpv6Alert from "../features/account/FpkIpv6Alert.vue";
 import { provideCategories } from "../shared/categories";
 import CollectionDownload from "../features/collections/CollectionDownload.vue";
@@ -130,6 +135,28 @@ const {
   navigate,
   close,
 } = useGallery(props.user.id, presentation, preloadAlbum);
+const {
+  active: favorites,
+  picked: moveSelection,
+  prompt: favoritePrompt,
+  notify,
+} = provideFavorites(props.user.id, refresh);
+watch(displayed, (items) => {
+  const action = favoritePrompt.value;
+  if (
+    action?.mode === "choose" &&
+    action.card.grant &&
+    ![...items, album.value].some(
+      (c) => c?.id === action.card.id && c.grant === action.card.grant,
+    )
+  )
+    favoritePrompt.value = undefined;
+  if (moveSelection.value) {
+    const visible = new Set(items.map((c) => c.id));
+    for (const id of moveSelection.value)
+      if (!visible.has(id)) moveSelection.value.delete(id);
+  }
+});
 watch(width, preserveReadingPosition);
 function preloadAlbum(cards: Card[], anchor?: string) {
   const pool = pictures.value;
@@ -176,7 +203,10 @@ provide(readingImages, pictures);
 watch(
   [reading, () => route.path, () => route.query.filter],
   (_values, _, cleanup) => {
-    const pool = mode.value !== "shared" ? new ReadingImages() : undefined;
+    const pool =
+      mode.value !== "shared" && !favorites.value
+        ? new ReadingImages()
+        : undefined;
     pictures.value = pool;
     cleanup(() => pool?.clear());
   },
@@ -214,6 +244,13 @@ function exitSelection() {
 }
 function clickTile(i: number) {
   const item = displayed.value[i];
+  if (moveSelection.value && item) {
+    const ids = moveSelection.value;
+    if (ids.has(item.id)) ids.delete(item.id);
+    else if (ids.size < 1000) ids.add(item.id);
+    else notify("一次最多移动 1000 项");
+    return;
+  }
   if (selecting.value && item)
     pickedAlbums.value = toggleAlbums(pickedAlbums.value, [item]);
   else select(i);
@@ -398,12 +435,14 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
           v-if="route.name === 'collections'"
           :status="status"
         />
+        <FavoriteShelf v-if="favorites" :items="displayed" />
         <GalleryHeading
-          v-if="album || mode === 'assets'"
+          v-else-if="album || mode === 'assets'"
           :album="album"
           :reading="reading"
           @switch="switchView"
         >
+          <FavoriteActions v-if="album" :card="album" />
           <template v-if="album && !album.grant">
             <Button @click="edit(album)"><PencilLine />{{ $t("编辑") }}</Button>
             <Button @click="edit(album, true)"
@@ -596,6 +635,7 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
         </div>
         <Filters
           v-if="
+            !favorites &&
             (filters ||
               selected.length ||
               include ||
@@ -619,6 +659,7 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
         />
         <div
           v-if="
+            !favorites &&
             !cid &&
             !directory &&
             mode !== 'shared' &&
@@ -706,7 +747,7 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
           :restoring="restoring"
           :previous="!!previous && !loading && viewing == null"
           @previous="load('previous')"
-          :picked="selecting ? pickedIds : undefined"
+          :picked="moveSelection ?? (selecting ? pickedIds : undefined)"
           :deletable="mode === 'assets'"
           @select="clickTile"
           @edit="edit"
@@ -717,7 +758,19 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
           <div class="sheets">
             <span /><span /><span><Images /></span>
           </div>
-          <template v-if="album"
+          <template v-if="favorites"
+            ><h2>
+              {{
+                $t(
+                  query || route.query.kind || route.query.source
+                    ? "没有符合条件的作品"
+                    : "还没有收藏",
+                )
+              }}
+            </h2>
+            <p>{{ $t("点击爱心快速喜欢，或用书签加入收藏夹。") }}</p></template
+          >
+          <template v-else-if="album"
             ><h2>{{ $t("作品集暂时为空") }}</h2>
             <p v-if="!album.grant">
               {{ $t("从全部媒体中选择作品，或在导入时加入本集。") }}
@@ -841,6 +894,8 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
       @stale="refresh()"
       @deleted="removed"
     />
+    <FavoriteDialog v-if="favoritePrompt" />
+    <FavoriteToast v-if="viewing == null" />
     <Viewer
       :user="props.user.id"
       v-if="viewing != null"

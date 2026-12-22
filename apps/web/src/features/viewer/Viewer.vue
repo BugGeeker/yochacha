@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import FavoriteToast from "../../shared/FavoriteToast.vue";
+import FavoriteActions from "../../shared/FavoriteActions.vue";
 import {
   defineAsyncComponent,
   ref,
@@ -221,7 +223,9 @@ onBeforeUnmount(() => {
       @download="download"
     />
     <template v-else>
+      <FavoriteToast />
       <header class="row">
+        <FavoriteActions v-if="card" :card="card" />
         <Button v-if="current" variant="ghost" @click="download">{{
           $t(card?.kind === "video" ? "下载视频" : "下载图片")
         }}</Button>

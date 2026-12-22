@@ -88,7 +88,7 @@ docker compose up -d --wait --pull always
 
 | 分类 | 使用指南 |
 | --- | --- |
-| 图包 | [分组标签](deploy/usage.md#创作者与各期作品) · [阅读与封面](deploy/usage.md#阅读与封面) · [打包下载](deploy/usage.md#下载作品集与所选作品) |
+| 图包 | [我的收藏](deploy/usage.md#我的收藏) · [分组标签](deploy/usage.md#创作者与各期作品) · [阅读与封面](deploy/usage.md#阅读与封面) · [打包下载](deploy/usage.md#下载作品集与所选作品) |
 | 媒体 | [导入格式](deploy/usage.md#选择导入格式) · [转码性能](deploy/usage.md#调整转码性能) · [缓存预加载](deploy/usage.md#阅读缓存与预加载) |
 | 管理 | [账号安全](deploy/usage.md#登录与账号安全) · [备份与恢复](deploy/backup.md) · [CDN 加速](deploy/cdn/README.md) |
 

@@ -2,7 +2,7 @@ use crate::state::Tx;
 #[cfg(test)]
 use sqlx::{Row, SqlitePool};
 
-pub(crate) const SCHEMA: i64 = 28;
+pub(crate) const SCHEMA: i64 = 29;
 pub(crate) async fn migrate(
     tx: &mut Tx<'_>,
 ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -45,6 +45,7 @@ pub(crate) async fn migrate_to(
         include_str!("../../migrations/026_job_outcome.sql"),
         include_str!("../../migrations/027_auto_hide_gallery.sql"),
         include_str!("../../migrations/028_fnos_ready.sql"),
+        include_str!("../../migrations/029_favorites.sql"),
     ];
     if !(0..=SCHEMA).contains(&target) || !(0..=target).contains(&version) {
         return Err("数据库版本较新".into());
@@ -439,4 +440,48 @@ async fn upgrade_v23_preserves_filename_fallback() {
     .await
     .unwrap();
     assert_eq!(row, ("01.jpg".into(), "01.jpg".into(), "海岸".into()));
+}
+
+#[tokio::test]
+async fn upgrade_v28_creates_one_private_likes_folder_per_account() {
+    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    migrate_to(&mut tx, 28).await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO users(id,username,hash,admin,first_login) VALUES('a','a','',1,0),('b','b','',0,0);
+         INSERT INTO collections(id,owner,title,created) VALUES('c','a','album',0);
+         INSERT INTO tags VALUES('a','c','collection','my tag');
+         INSERT INTO shares VALUES('g','c','b');"
+    ).execute(&mut *tx).await.unwrap();
+    migrate(&mut tx).await.unwrap();
+    migrate(&mut tx).await.unwrap();
+    sqlx::raw_sql("INSERT INTO users(id,username,hash,admin,first_login) VALUES('d','d','',0,0);")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let owners = sqlx::query_scalar::<_, String>(
+        "SELECT owner FROM favorite_folders WHERE id=owner AND name IS NULL ORDER BY owner",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(owners, ["a", "b", "d"]);
+    sqlx::raw_sql(
+        "INSERT INTO favorites(folder,collection,grant_id) VALUES('b','c','g');
+         DELETE FROM users WHERE id='d';
+         DELETE FROM shares WHERE id='g';",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let preserved: bool = sqlx::query_scalar(
+        "SELECT NOT EXISTS(SELECT 1 FROM favorites)
+         AND NOT EXISTS(SELECT 1 FROM favorite_folders WHERE owner='d')
+         AND EXISTS(SELECT 1 FROM collections c JOIN tags t ON t.target=c.id
+                    WHERE c.title='album' AND t.name='my tag')",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert!(preserved);
 }

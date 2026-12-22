@@ -253,6 +253,22 @@ for (const encrypted of [false, true]) {
     const snapshot = await a(cpath);
     assert.equal(snapshot.cover, asset);
     assert.equal(snapshot.coverFocus.length, 2);
+    const savedFolder = (await a("favorites", { name: "年度御姐" })).id;
+    const likeFolder = (await a("favorites"))[0].id;
+    await a("favorites/change", {
+      id: asset,
+      kind: "image",
+      add: [savedFolder, likeFolder],
+      remove: [],
+    });
+    const sharedFolder = (await guest("favorites", { name: "共享精选" })).id;
+    await guest("favorites/change", {
+      id: album.id,
+      kind: "collection",
+      grant: grant.id,
+      add: [sharedFolder],
+      remove: [],
+    });
     const downloads = cpath + "/downloads";
     const selection = { all: true, items: [], grant: grant.id };
     const { token: previewToken, request } = await guest(
@@ -289,7 +305,8 @@ for (const encrypted of [false, true]) {
     for (let i = 0; i < 200 && (await pausedTask(a)).state === "running"; i++)
       await sleep(100);
     const ready = await pausedTask(a);
-    assert.equal(ready.state, "waiting");
+    assert.equal(ready.state, "blocked");
+    assert.equal(ready.cause, "other");
     assert.equal(ready.copied, 1);
     assert.equal(ready.submitted, 0);
     const path = "admin/backups";
@@ -375,7 +392,7 @@ for (const encrypted of [false, true]) {
       token,
     );
     const plan = await b(preview, source, "POST", 200, token);
-    assert.equal(plan.manifest.schema, 28);
+    assert.equal(plan.manifest.schema, 29);
     assert.equal(plan.manifest.assets, 4);
     await b(
       "admin/restores/" + plan.id + "/start",
@@ -428,6 +445,20 @@ for (const encrypted of [false, true]) {
     assert.deepEqual(await a("collections/organize/commit", receipt), merged);
     await b("collections/organize/commit", receipt, "POST", 404);
     assert.equal((await b("status")).skinTone, "sakura");
+    const folders = await b("favorites");
+    assert.deepEqual(
+      folders.map((f) => [f.id, f.name, f.count, f.preview?.id]),
+      [
+        [likeFolder, null, 1, asset],
+        [savedFolder, "年度御姐", 1, asset],
+      ],
+    );
+    const received = (
+      await receiver("favorites/search", { folder: sharedFolder })
+    ).items;
+    assert.equal(received[0].id, album.id);
+    assert.equal(received[0].grant, grant.id);
+    await receiver("favorites/search", { folder: savedFolder }, "POST", 404);
     assert.equal((await receiver("status")).fnosImport, false);
     await receiver("fnos/imports", undefined, "GET", 403);
     assert((await paths(receiver)).includes(sourcePath));

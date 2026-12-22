@@ -9,14 +9,14 @@ import {
 export const streamMain = (v?: Variant) =>
   !!v && (v.size > 4 * 1024 * 1024 || v.mime === "image/gif");
 export const directOrigin = () => distributed("") === "";
-export const mediaUrl = (card: Card, version: string, reading?: number) =>
-  distributed(
-    variantUrl({
-      id: card.cover ?? card.id,
-      version,
-      query: { grant: card.grant ?? undefined, reading },
-    }),
-  );
+export function mediaUrl(card: Card, version: string, reading?: number) {
+  const path = variantUrl({
+    id: card.cover ?? card.id,
+    version,
+    query: { grant: card.grant ?? undefined, reading },
+  });
+  return card.grant ? path : distributed(path);
+}
 export async function playback(c: Card, signal: AbortSignal): Promise<Variant> {
   return getPlayback(
     { id: c.id, query: { grant: c.grant ?? undefined } },

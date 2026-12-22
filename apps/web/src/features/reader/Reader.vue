@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FavoriteActions from "../../shared/FavoriteActions.vue";
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { readingPixels } from "../media/listImages";
 import { useRetainedImages } from "../media/useRetainedImages";
@@ -100,6 +101,7 @@ const { idle, remember } = useRetainedImages(
           @open="emit('select', i)"
         />
       </div>
+      <FavoriteActions v-if="near.has(item.id)" :card="item" overlay />
       <button
         v-if="item.kind === 'video' && near.has(item.id)"
         class="icon video-expand"

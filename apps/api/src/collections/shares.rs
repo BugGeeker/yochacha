@@ -162,6 +162,16 @@ pub(super) async fn unshare(
     u: User,
     Path((cid, g)): Path<(String, String)>,
 ) -> Reply {
-    sqlx::query("DELETE FROM shares WHERE id=? AND collection=? AND collection IN(SELECT id FROM collections WHERE owner=?) RETURNING id").bind(g).bind(cid).bind(u.id).fetch_one(&app.db).await?;
+    let _gate = app.gate.lock().await;
+    let recipient = sqlx::query_scalar::<_, String>(
+        "DELETE FROM shares WHERE id=? AND collection=?
+         AND collection IN (SELECT id FROM collections WHERE owner=?) RETURNING recipient",
+    )
+    .bind(g)
+    .bind(cid)
+    .bind(u.id)
+    .fetch_one(&app.db)
+    .await?;
+    let _ = app.favorite_events.send(recipient);
     ok()
 }

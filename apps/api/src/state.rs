@@ -42,6 +42,7 @@ pub(crate) struct Inner {
     pub(crate) login_limits: crate::auth::LoginLimits,
     pub(crate) login_pow: crate::auth::LoginPow,
     pub(crate) attempts: Mutex<HashMap<String, Vec<Instant>>>,
+    pub(crate) favorite_events: tokio::sync::broadcast::Sender<String>,
     pub(crate) cover_events: std::sync::Mutex<HashMap<String, u64>>,
     pub(crate) media_activity: crate::media::Activity,
     pub(crate) readers: Arc<std::sync::Mutex<HashMap<String, usize>>>,

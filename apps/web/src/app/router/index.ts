@@ -10,6 +10,11 @@ export const router = createRouter({
       component: () => import("../../features/account/Manage.vue"),
     },
     { path: "/", name: "collections", component: Studio },
+    {
+      path: "/favorites/:folderId([a-f0-9-]{36})?",
+      name: "favorites",
+      component: Studio,
+    },
     { path: "/media", name: "assets", component: Studio },
     {
       path: "/creators/:creatorId([a-f0-9-]{36})?",

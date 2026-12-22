@@ -11,6 +11,8 @@ export { default as Meter } from "./feedback/Meter.vue";
 export { default as Mark } from "./base/Mark.vue";
 export { Menu } from "@ark-ui/vue/menu";
 export {
+  Heart,
+  Bookmark,
   Aperture,
   ArrowRight,
   ArrowLeftRight,

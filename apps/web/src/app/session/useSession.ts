@@ -260,12 +260,16 @@ export function useSession() {
           maintenance,
           locked: end,
           jobs: () => pulse.value++,
+          favorites: () => window.dispatchEvent(new Event("favorites-changed")),
           disconnected() {
             if (restoring.value) return;
             automatic();
             void refresh();
           },
-          reconnected: recheck,
+          reconnected: () => {
+            recheck();
+            window.dispatchEvent(new Event("favorites-changed"));
+          },
         }),
       );
     },

@@ -66,7 +66,8 @@ async fn one(app: &App, u: &User, c: &Config, r: &MediaRequest) -> Result<Ticket
     .await?;
     drop(gate);
     let mime: String = row.get("mime");
-    if !d.enabled || !d.selected(row.get("purpose"), &mime) {
+    // Shared requests always use the revocable, guarded stream.
+    if r.grant.is_some() || !d.enabled || !d.selected(row.get("purpose"), &mime) {
         return Ok(TicketResult {
             direct: true,
             ticket: None,
@@ -152,16 +153,10 @@ pub(super) async fn issue(
             "SELECT EXISTS(
             SELECT 1 FROM variants v JOIN assets a ON a.id=v.asset
             WHERE v.id=? AND a.id=? AND a.visible=1 AND v.verified=1 AND v.purpose IN ('main','thumb')
-            AND ((? IS NULL AND a.owner=?) OR EXISTS(
-                SELECT 1 FROM shares s JOIN collection_items i ON i.collection=s.collection
-                JOIN share_keys k ON k.grant_id=s.id AND k.asset=i.asset
-                WHERE s.id=? AND s.recipient=? AND i.asset=a.id)))",
+            AND a.owner=?)",
         )
         .bind(&r.version)
         .bind(&r.asset)
-        .bind(&r.grant)
-        .bind(&u.id)
-        .bind(&r.grant)
         .bind(&u.id)
         .fetch_one(&app.db)
         .await?;

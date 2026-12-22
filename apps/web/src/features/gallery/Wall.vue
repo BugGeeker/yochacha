@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FavoriteActions from "../../shared/FavoriteActions.vue";
 import { directOrigin } from "../media/variants";
 import { useThumbnailLoading, thumbnailGroup } from "./thumbnailLoading";
 import { issueLabel } from "../../shared/format";
@@ -10,6 +11,8 @@ import { listImageId, listImageUrl } from "../media/listImages";
 import { Images, Image, Film, Play, ActionMenu, Check } from "@yochacha/ui";
 import { videoDuration } from "../media/videoCaption";
 import { coverPosition } from "../media/coverPosition";
+import { useFavorites } from "../../shared/favorites";
+const { active, folder, toggle } = useFavorites();
 const props = defineProps<{
   items: Card[];
   presentation?: string;
@@ -208,6 +211,7 @@ watch(
           ><Play />{{ videoDuration(c.duration) || $t("视频") }}</span
         >
       </button>
+      <FavoriteActions v-if="!picked" :card="c" overlay />
       <div class="row">
         <RouterLink
           v-if="c.kind === 'collection'"
@@ -217,7 +221,7 @@ watch(
           >{{ c.title }}</RouterLink
         >
         <span v-else class="truncate" dir="auto" :title="c.filename ?? c.title">
-          {{ c.kind === "pdf" ? c.title : (c.filename ?? c.title) }}
+          {{ active || c.kind === "pdf" ? c.title : (c.filename ?? c.title) }}
         </span>
         <button
           v-if="broken.get(c.id) === listImageId(c) && !!listImageId(c)"
@@ -226,7 +230,12 @@ watch(
           {{ $t("重试") }}
         </button>
         <ActionMenu
-          v-if="!c.grant && !picked"
+          v-if="active && folder && !picked"
+          :items="[{ value: 'remove', label: $t('从此收藏夹移除') }]"
+          @select="toggle(c, folder)"
+        />
+        <ActionMenu
+          v-else-if="!active && !c.grant && !picked"
           :items="
             c.kind === 'collection'
               ? [

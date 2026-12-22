@@ -3,6 +3,7 @@ use crate::state::App;
 use serde::Deserialize;
 mod cards;
 mod detail;
+mod favorites;
 mod filters;
 mod pages;
 mod query;
@@ -19,6 +20,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub fn routes() -> OpenApiRouter<App> {
     OpenApiRouter::new()
+        .merge(favorites::routes())
         .routes(routes!(detail::detail))
         .routes(routes!(pages::read))
         .routes(routes!(query::gallery))
