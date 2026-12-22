@@ -11,7 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { stat, writeFile, readFile, readdir } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
+import { hash, randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 const s = await server(4452),
   a = client(s.base),
@@ -72,6 +72,54 @@ try {
   });
   const body = Buffer.concat([fixture(), Buffer.alloc(8 << 20)]);
   await a("imports/" + batch.id + "/items/" + batch.items[0], body, "PUT");
+  // Stop the actual child, not the HTTP task. Lock the next progress
+  // update so even a fast release build cannot cross the target phase.
+  for (const [target, signal] of [
+    ["snapshot", "SIGTERM"],
+    ["packing", "SIGKILL"],
+  ]) {
+    const { taskId } = await a(admin, {
+      ...proof,
+      mode: "server",
+      backupPassword: password(),
+    });
+    const ledger = new DatabaseSync(control);
+    try {
+      ledger.exec("PRAGMA busy_timeout=3000");
+      const progress = ledger.prepare(
+        "SELECT phase,done,total FROM tasks WHERE id=?",
+      );
+      await waitUntil(() => {
+        ledger.exec("BEGIN IMMEDIATE");
+        const { phase, done, total } = progress.get(taskId);
+        if (
+          phase === target &&
+          (target === "snapshot" || total - done >= 1 << 20)
+        )
+          return true;
+        ledger.exec("ROLLBACK");
+        assert.equal(phase, "snapshot");
+        return false;
+      }, 3);
+      await waitUntil(async () =>
+        (await readdir(join(s.data, "backups"))).includes(taskId + ".part"),
+      );
+      await s.stop(signal);
+    } finally {
+      ledger.close();
+    }
+    await s.restart();
+    await a("sessions", login);
+    await b("sessions", viewer);
+    assert.equal((await backupTask(a, taskId)).phase, "failed");
+    for (const dir of ["backups", "transfers", "objects"])
+      await waitUntil(
+        async () =>
+          !(await readdir(join(s.data, dir))).some((f) => f.includes(taskId)),
+      );
+    assert.equal((await a("imports")).items[0].missing.length, 0);
+    console.log("PASS interrupted export", target, signal);
+  }
   for (const mode of ["server", "browser"]) {
     const { taskId } = await a(admin, {
       ...proof,
@@ -140,6 +188,21 @@ try {
   );
   await a(admin + "/" + archive.taskId + "/stop", {}, "POST", 409);
   const formal = join(s.data, "backups", archive.taskId + ".ycb");
+  // Model a crash after rename + directory sync but before "ready" commits.
+  // The archive must remain discoverable and actually restore successfully.
+  const digest = hash("sha256", await readFile(formal));
+  await s.stop();
+  const journal = new DatabaseSync(control);
+  journal
+    .prepare("UPDATE tasks SET phase='packing' WHERE id=?")
+    .run(archive.taskId);
+  journal.close();
+  await s.restart();
+  await a("sessions", login);
+  await b("sessions", viewer);
+  assert.equal((await backupTask(a, archive.taskId)).phase, "failed");
+  assert((await a(admin)).archives.some((f) => f.id === archive.taskId));
+  assert.equal(hash("sha256", await readFile(formal)), digest);
   const plan = async () =>
     a("admin/restores/preview", {
       source: archive.taskId,

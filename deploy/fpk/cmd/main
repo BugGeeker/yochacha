@@ -6,7 +6,21 @@ var=${TRIM_PKGVAR:?}
 pidfile="$var/yochacha.pid"
 portfile="$var/yochacha.port"
 listenfile="$var/yochacha.listen"
+log="$var/service.log"
+readyfile="$var/yochacha.ready"
 pid=
+# Include lock contention and reconfiguration in the launch budget. Linux
+# uptime is monotonic even when fnOS corrects the wall clock during boot.
+clock() {
+    local uptime
+    read -r uptime _ </proc/uptime
+    now=${uptime%%.*}
+}
+clock
+started=$now
+# fnOS 1.2.1202 accepted a 305s start. Reserve time for stop_service
+# and App Center bookkeeping. This is not a platform timeout guarantee.
+deadline=$((started + 240))
 fail() {
     echo "$1" >&2
     if [[ -n ${TRIM_TEMP_LOGFILE:-} ]]; then
@@ -25,7 +39,9 @@ running() {
         [[ "/proc/$pid/exe" -ef "$app/yochacha" ]]
 }
 healthy() {
-    curl --noproxy '*' --fail --silent --max-time 2 "http://127.0.0.1:$port/api/health" >/dev/null
+    local body
+    body=$(curl -q --noproxy '*' --fail --silent --max-time 2 "http://127.0.0.1:$port/api/health") &&
+        [[ $body == '{"status":"ok"}' ]]
 }
 stop_service() {
     if running; then
@@ -36,24 +52,23 @@ stop_service() {
         done
         if running; then return 1; fi
     fi
-    rm -f "$pidfile" "$portfile" "$listenfile"
+    rm -f "$pidfile" "$portfile" "$listenfile" "$readyfile"
 }
 case "$1" in
     status) running && [[ $(cat "$portfile" 2>/dev/null) == "$port" ]] && healthy || exit 3; exit 0 ;;
     start|stop|reconfigure) ;;
     *) exit 1 ;;
 esac
-exec 9>"$var/service.lock"
-flock -w 40 9
+exec 9>"$var/service.lock" || fail "无法创建私匣服务锁，请检查数据目录权限和磁盘空间。"
+flock -w 40 9 || fail "等待私匣启动或停止操作超时，请稍后重试。"
 if [[ "$1" == stop ]]; then
-    stop_service
+    stop_service || fail "私匣未能及时停止，请检查进程与磁盘状态。详见 $log。"
     exit 0
 fi
 if [[ "$1" == reconfigure ]] && ! running; then exit 0; fi
 export YOCHACHA_DATA="$var/data"
 if (( EUID == 0 )) || [[ $(id -un) != yochacha ]]; then
-    echo "Start Yochacha as its package user." >&2
-    exit 1
+    fail "私匣运行账号错误，请检查应用权限。"
 fi
 # Keep the user's choice even when the system only supports IPv4.
 case "${wizard_listen_ipv6:-}" in
@@ -69,35 +84,96 @@ if [[ $YOCHACHA_FPK_IPV6 == 1 && -r /proc/net/if_inet6 ]] &&
 fi
 listen_state="$YOCHACHA_FPK_IPV6 $YOCHACHA_BIND"
 if running; then
-    if [[ $(cat "$portfile" 2>/dev/null) == "$port" ]]; then
+    # An interrupted launch can leave our own listener without a port
+    # record. Restart it under the lock before testing the bind again.
+    old_port=$(cat "$portfile" 2>/dev/null || true)
+    if [[ $old_port == "$port" ]]; then
         # Our own listener occupies this port during a family-only change.
         if [[ $(cat "$listenfile" 2>/dev/null) == "$listen_state" ]]; then
-            healthy
-            exit
+            healthy || fail "私匣进程仍在运行，但健康检查未通过，详见 $log。"
+            exit 0
         fi
     # Keep the current service running if the new port is occupied.
-    elif awk -v suffix="$(printf ':%04X$' "$port")" '$4 == "0A" && $2 ~ suffix {found=1} END {exit !found}' /proc/net/tcp*; then
+    elif [[ -n $old_port ]] && awk -v suffix="$(printf ':%04X$' "$port")" '$4 == "0A" && $2 ~ suffix {found=1} END {exit !found}' /proc/net/tcp*; then
         fail "端口 $port 已被占用。私匣仍在原端口运行，请在配置向导中选择其他端口。"
     fi
     stop_service || fail "停止私匣失败，请检查应用状态后重试。"
 fi
 export YOCHACHA_FPK=1
+export YOCHACHA_FPK_READY="$readyfile"
 export YOCHACHA_SECURE=0
 if [[ -f "$var/https-only" ]]; then export YOCHACHA_SECURE=1; fi
-mkdir -p "$YOCHACHA_DATA"
-cd "$app"
-if [[ -f "$var/service.log" ]]; then mv -f "$var/service.log" "$var/service.log.old"; fi
-nohup "$app/start.sh" </dev/null >"$var/service.log" 2>&1 9>&- &
-pid=$!
-echo "$pid" > "$pidfile"
-for ((i=0; i<150; i++)); do
-    kill -0 "$pid" 2>/dev/null || break
-    if running && healthy && running; then
-        echo "$listen_state" > "$listenfile"
-        echo "$port" > "$portfile"
+storage_error() {
+    fail "无法写入私匣服务文件，请检查 $var 的读写权限、可用空间和磁盘状态。"
+}
+ready() {
+    local owner
+    [[ -r "$readyfile" ]] && read -r owner <"$readyfile" && [[ $owner == "$child" ]]
+}
+last_phase() {
+    if ready; then echo "健康检查"; return; fi
+    awk '/进入启动阶段/ {sub(/.*phase=/,""); gsub(/"/,""); phase=$1}
+         END {print phase ? phase : "启动程序"}' "$log"
+}
+# Only pass fixed, actionable messages to the App Center. Raw errors can
+# contain private paths and belong in the package log.
+exited() {
+    local code=0 reason phase
+    trap - EXIT
+    wait "$child" || code=$?
+    phase=$(last_phase)
+    rm -f "$pidfile" "$portfile" "$listenfile" "$readyfile" || true
+    if grep -q 'AddrInUse' "$log"; then
+        reason="端口 $port 已被占用，请在配置向导中更换端口"
+    elif grep -Eq 'PermissionDenied|Permission denied|ReadOnlyFilesystem|Read-only file system' "$log"; then
+        reason="读写权限不足或文件系统只读，请检查应用授权和挂载状态"
+    elif grep -Eq 'StorageFull|QuotaExceeded|No space left|disk is full|磁盘空间不足|os_code=Some\(28\)' "$log"; then
+        reason="磁盘空间或配额不足，请释放空间"
+    elif grep -Eq 'Input/output error|I/O error|磁盘|存储操作失败|暂存删除或同步失败|挂载|活动库.*缺失' "$log"; then
+        reason="存储异常，请检查磁盘、挂载与数据目录"
+    elif grep -q '当前数据目录已被使用' "$log"; then
+        reason="数据目录正由另一个实例使用"
+    elif grep -Eq 'Sqlite|^Error: .*数据库|数据库操作失败' "$log"; then
+        reason="数据库异常，请检查日志、数据目录权限和磁盘状态"
+    else
+        reason="服务进程异常退出，请检查安装文件和依赖"
+    fi
+    fail "私匣启动失败（$phase，退出码 $code）。$reason。详见 $log。"
+}
+mkdir -p "$YOCHACHA_DATA" || storage_error
+cd "$app" || fail "无法访问私匣安装目录，请检查应用权限。"
+if [[ -f "$log" ]]; then mv -f "$log" "$log.old" || storage_error; fi
+rm -f "$portfile" "$listenfile" "$readyfile" || storage_error
+: >"$log" || storage_error
+nohup "$app/start.sh" </dev/null >>"$log" 2>&1 9>&- &
+child=$!
+# Until handoff we own this child, including the short pre-exec launcher.
+trap 'kill -TERM "$child" 2>/dev/null || true' EXIT
+trap 'exit 1' HUP INT TERM
+echo "$child" > "$pidfile" || storage_error
+next_report=$((started + 10))
+while true; do
+    kill -0 "$child" 2>/dev/null || exited
+    clock
+    if (( now >= deadline )); then
+        phase=$(last_phase)
+        echo "启动超时 elapsed=$((now-started))s phase=$phase" >>"$log" || true
+        stop_service || fail "私匣在${phase}阶段超时，进程尚未退出，请检查磁盘状态。详见 $log。"
+        fail "私匣启动超时（$((now-started)) 秒，$phase）。请检查磁盘状态和日志后重试。详见 $log。"
+    fi
+    # A foreign HTTP listener, even one serving /api/health, cannot satisfy
+    # the private readiness marker written after this child bound the port.
+    if ready && running && [[ $pid == "$child" ]] &&
+        healthy && running && [[ $pid == "$child" ]]; then
+        rm -f "$readyfile" || storage_error
+        echo "$listen_state" > "$listenfile" || storage_error
+        echo "$port" > "$portfile" || storage_error
+        trap - EXIT HUP INT TERM
         exit 0
+    fi
+    if (( now >= next_report )); then
+        echo "仍在初始化 elapsed=$((now-started))s phase=$(last_phase)" >>"$log" || storage_error
+        next_report=$((now + 10))
     fi
     sleep 0.2
 done
-stop_service
-fail "私匣未能在端口 $port 启动。请检查端口占用和数据目录权限，详见 $var/service.log。"

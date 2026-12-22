@@ -1,16 +1,39 @@
 use crate::http::error::Result;
 use crate::state::{App, Tx};
+use std::time::{Duration, Instant};
 use uuid::Uuid;
 use yo_crypto::Key;
 
 const BATCH: usize = 64;
 
-// 只回收本实例登记、尚未发布的不可变版本。启动时尚无并发写入。
+// Linux syncfs flushes the entire filesystem. Amortize that cost only during
+// exclusive startup. Other platforms retain directory handles until fsync.
+const RECOVERY_BATCH: usize = if cfg!(target_os = "linux") {
+    32 * BATCH
+} else {
+    BATCH
+};
+
+#[derive(Default)]
+struct Recovery {
+    query: Duration,
+    delete: Duration,
+    sync: Duration,
+    journal: Duration,
+    conflicts: usize,
+}
+
+// No publisher or writer can run until recovery succeeds. Keep every journal
+// row until all unlinks in the group have crossed the durability barrier.
 pub async fn recover_staging(app: &App) -> Result<()> {
-    // A conflicting row stays in the journal. Advance past it even if the
-    // whole page is retained. No other writer is active during recovery.
     let mut cursor = String::new();
+    let mut stats = Recovery::default();
+    let mut processed = 0;
+    let mut batches = 0;
+    let mut progress = Instant::now();
+    let mut group = Vec::new();
     loop {
+        let start = Instant::now();
         let ids = sqlx::query_scalar::<_, String>(
             "SELECT id FROM staging WHERE id>? AND id NOT IN (SELECT id FROM variants)
              ORDER BY id LIMIT ?",
@@ -19,32 +42,72 @@ pub async fn recover_staging(app: &App) -> Result<()> {
         .bind(BATCH as i64)
         .fetch_all(&app.db)
         .await?;
-        let Some(last) = ids.last() else { break };
-        cursor.clone_from(last);
-        clean_batch(app, &ids).await?;
+        stats.query += start.elapsed();
+        let end = ids.len() < BATCH;
+        if let Some(last) = ids.last() {
+            cursor.clone_from(last);
+        }
+        group.extend(ids);
+        if !group.is_empty() && (end || group.len() == RECOVERY_BATCH) {
+            clean_batch(app, &group, &mut stats).await?;
+            processed += group.len();
+            batches += 1;
+            group.clear();
+        }
+        if end || progress.elapsed() >= Duration::from_secs(5) {
+            tracing::info!(
+                processed,
+                batches,
+                conflicts = stats.conflicts,
+                query_ms = stats.query.as_millis() as u64,
+                delete_ms = stats.delete.as_millis() as u64,
+                sync_ms = stats.sync.as_millis() as u64,
+                journal_ms = stats.journal.as_millis() as u64,
+                complete = end,
+                "staging recovery"
+            );
+            progress = Instant::now();
+        }
+        if end {
+            return Ok(());
+        }
     }
-    Ok(())
 }
 
 pub(crate) async fn discard_many(app: &App, ids: &[String]) {
     for chunk in ids.chunks(BATCH) {
         let _hold = app.backup.unlink.read().await;
-        if let Err(err) = clean_batch(app, chunk).await {
+        if let Err(err) = clean_batch(app, chunk, &mut Recovery::default()).await {
             tracing::warn!(?err, "未发布的文件将在启动时清理");
         }
     }
 }
 
-async fn clean_batch(app: &App, chunk: &[String]) -> Result<()> {
+async fn clean_batch(app: &App, chunk: &[String], stats: &mut Recovery) -> Result<()> {
     let mut batch = Vec::with_capacity(chunk.len());
     for id in chunk {
         let parsed = Uuid::parse_str(id).map_err(|_| yo_storage::Error::Invalid)?;
+        // SQL excludes published IDs by exact text, but the store normalizes
+        // UUID spellings. A compact/uppercase alias could unlink a live file.
+        if parsed.hyphenated().encode_lower(&mut Uuid::encode_buffer()) != id.as_str() {
+            stats.conflicts += 1;
+            tracing::warn!(%parsed, "暂存对象 ID 格式冲突，保留文件和清理记录");
+            continue;
+        }
         batch.push((id.as_str(), parsed));
     }
-    let conflicts = app
+    if batch.is_empty() {
+        return Ok(());
+    }
+    let start = Instant::now();
+    let (conflicts, sync) = app
         .store
-        .delete_batch(batch.iter().map(|(_, id)| *id).collect())
-        .await?;
+        .delete_batch_timed(batch.iter().map(|(_, id)| *id).collect())
+        .await
+        .inspect_err(|error| tracing::error!(?error, "暂存删除或同步失败，保留回收记录"))?;
+    stats.sync += sync;
+    stats.delete += start.elapsed().saturating_sub(sync);
+    stats.conflicts += conflicts.len();
     // A collision must preserve both files and the cleanup journal. Do not
     // make the rest of the library unavailable after a failed deletion.
     let mut gone = Vec::with_capacity(batch.len());
@@ -55,7 +118,10 @@ async fn clean_batch(app: &App, chunk: &[String]) -> Result<()> {
             gone.push(*id);
         }
     }
-    forget_batch(app, &gone).await
+    let start = Instant::now();
+    forget_batch(app, &gone).await?;
+    stats.journal += start.elapsed();
+    Ok(())
 }
 
 pub(crate) async fn discard(app: &App, v: &str) -> Result<()> {
@@ -116,6 +182,55 @@ mod tests {
     fn object(media: &Path, id: &str) -> PathBuf {
         let name = id.replace('-', "");
         media.join(&name[..3]).join(name)
+    }
+
+    #[tokio::test]
+    async fn recovery_never_deletes_a_published_version_with_a_stale_journal_row() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let media = root.join("objects");
+        let control = Control::init(root.to_owned(), media.clone(), Default::default())
+            .await
+            .unwrap();
+        let app = open_library(control.clone(), false).await.unwrap();
+        let id = Uuid::from_u128(0xabcdef).to_string();
+        let mut writer = stage(&app, &id, None).await.unwrap();
+        writer.push(b"main").await.unwrap();
+        writer.finish().await.unwrap();
+        sqlx::raw_sql(
+            "
+            INSERT INTO users(id,username,hash,admin,first_login) VALUES('u','u','',1,0);
+            INSERT INTO imports(id,owner,request,created) VALUES('b','u','r',0);
+            INSERT INTO assets(id,owner,batch,name,title,kind,grouping,position,created)
+              VALUES('a','u','b','a','a','image','',0,0);
+        ",
+        )
+        .execute(&app.db)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO variants(id,asset,purpose,mime,size,verified) VALUES(?,'a','main','image/png',4,1)")
+            .bind(&id).execute(&app.db).await.unwrap();
+        let aliases = [id.replace('-', ""), id.to_uppercase()];
+        for alias in &aliases {
+            sqlx::query("INSERT INTO staging VALUES(?)")
+                .bind(alias)
+                .execute(&app.db)
+                .await
+                .unwrap();
+        }
+        app.db.close().await;
+        drop(app);
+        for _ in 0..2 {
+            let app = open_library(control.clone(), false).await.unwrap();
+            assert_eq!(fs::read(object(&media, &id)).await.unwrap(), b"main");
+            let pending = sqlx::query_scalar::<_, String>("SELECT id FROM staging")
+                .fetch_all(&app.db)
+                .await
+                .unwrap();
+            assert_eq!(pending.len(), 3);
+            assert!(pending.contains(&id) && aliases.iter().all(|a| pending.contains(a)));
+            app.db.close().await;
+        }
     }
 
     #[tokio::test]

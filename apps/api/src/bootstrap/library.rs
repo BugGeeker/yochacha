@@ -10,6 +10,7 @@ pub(crate) async fn open_library(
     backup: backup::Control,
     secure: bool,
 ) -> std::result::Result<App, Box<dyn std::error::Error + Send + Sync>> {
+    let mut stage = super::Stage::start("连接图库数据库");
     let data = backup.data();
     let media = backup.media();
     if backup.generation != "base" && (!data.join("library.sqlite").is_file() || !media.is_dir()) {
@@ -28,8 +29,10 @@ pub(crate) async fn open_library(
         .max_connections(6)
         .connect_with(config)
         .await?;
+    stage.next("数据库迁移");
     let mut tx = db.begin().await?;
     migrate(&mut tx).await?;
+    stage.next("任务复位与提交");
     sqlx::query("DELETE FROM zip_downloads WHERE expires<=?")
         .bind(crate::state::now())
         .execute(&mut *tx)
@@ -37,11 +40,11 @@ pub(crate) async fn open_library(
     sqlx::query("UPDATE jobs SET state='waiting' WHERE state IN ('running','pending')")
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT OR IGNORE INTO preview_repairs(asset) SELECT m.asset FROM variants m WHERE m.purpose='main' AND NOT EXISTS (SELECT 1 FROM variants t WHERE t.asset=m.asset AND t.purpose='thumb')").execute(&mut *tx).await?;
     sqlx::query("UPDATE fnos_tasks SET state='waiting' WHERE state='running'")
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    stage.next("媒体存储初始化");
     let resources = crate::jobs::Resources::detect();
     let (mode, n) = sqlx::query_as::<_, (crate::jobs::Performance, i64)>(
         "SELECT performance,workers FROM settings",
@@ -71,6 +74,8 @@ pub(crate) async fn open_library(
         media_activity: Default::default(),
         readers: Default::default(),
     }));
+    stage.next("暂存回收");
     objects::recover_staging(&app).await.map_err(|e| e.1)?;
+    stage.finish();
     Ok(app)
 }

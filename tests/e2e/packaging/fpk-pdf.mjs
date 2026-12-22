@@ -1,8 +1,9 @@
 // Invoked inside the disposable container in scripts/media/test-fpk.sh.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { chmod, readFile, writeFile } from "node:fs/promises";
+import { promisify } from "node:util";
+import { chmod, readFile, unlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
 import { client, password } from "../support/api.mjs";
@@ -36,8 +37,33 @@ grant.listen(socket);
 await once(grant, "listening");
 await chmod(socket, 0o666);
 try {
+  // A different server can return the exact health payload during startup.
+  // Keep its event loop running while the package script waits.
+  const occupied = createServer((_, res) => res.end('{"status":"ok"}'));
+  occupied.listen(4380, "127.0.0.1");
+  await once(occupied, "listening");
+  try {
+    await assert.rejects(
+      promisify(execFile)("runuser", [
+        "-u",
+        "yochacha",
+        "--",
+        "/pkg/cmd/main",
+        "start",
+      ]),
+      (err) => err.code === 1 && err.stderr.includes("端口 4380 已被占用"),
+    );
+    assert.equal((await fetch("http://127.0.0.1:4380/api/health")).status, 200);
+  } finally {
+    occupied.close();
+    await once(occupied, "close");
+  }
   launch("start");
   try {
+    launch("status");
+    // Simulate an interrupted handoff with a live child and no port record.
+    await unlink("/pkgvar/yochacha.port");
+    launch("start");
     launch("status");
     const api = client("http://127.0.0.1:4380");
     const owner = { username: "owner", password: password() };

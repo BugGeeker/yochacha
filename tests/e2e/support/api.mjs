@@ -74,23 +74,30 @@ export async function server(port = 4498, initialBinary, secure = false) {
       }
     }
     // Intel macOS binaries may need a cold translation pass on Apple silicon.
-    const attempts = process.env.YO_TEST_START ? 1200 : 100;
-    for (let i = 0; i < attempts; i++) {
+    const deadline =
+      performance.now() +
+      Number(
+        process.env.YO_TEST_START_TIMEOUT_MS ??
+          (process.env.YO_TEST_START ? 90000 : 7500),
+      );
+    while (performance.now() < deadline) {
       await sleep(75);
-      if (child.exitCode !== null) throw Error("服务启动失败");
+      if (child.exitCode !== null || child.signalCode !== null)
+        throw Error("服务启动失败");
       if (
-        await fetch(base + "/api/health")
+        await fetch(base + "/api/health", { signal: AbortSignal.timeout(2000) })
           .then((r) => r.ok)
           .catch(() => false)
       )
         return;
     }
+    await stop();
     throw Error("服务超时");
   }
-  async function stop() {
-    if (child.exitCode === null && !child.killed) {
+  async function stop(signal = "SIGTERM") {
+    if (child.exitCode === null && child.signalCode === null && !child.killed) {
       const done = new Promise((r) => child.once("exit", r));
-      if (!child.kill() && app)
+      if (!child.kill(signal) && app)
         throw Error("Failed to stop disposable test service");
       await done;
     }

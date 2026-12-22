@@ -168,6 +168,14 @@ impl Store {
     // Delete a batch of objects and sync their metadata once before returning.
     // Objects whose old and new paths both exist are reported and left untouched.
     pub async fn delete_batch(&self, ids: Vec<Uuid>) -> Result<Vec<Uuid>> {
+        Ok(self.delete_batch_timed(ids).await?.0)
+    }
+
+    /// Report time in durability barriers separately from directory lookups and unlinks.
+    pub async fn delete_batch_timed(
+        &self,
+        ids: Vec<Uuid>,
+    ) -> Result<(Vec<Uuid>, std::time::Duration)> {
         #[cfg(any(target_os = "linux", target_os = "android"))]
         let sync = syncfs;
         #[cfg(not(any(target_os = "linux", target_os = "android")))]
@@ -179,17 +187,20 @@ impl Store {
         &self,
         ids: Vec<Uuid>,
         sync: impl Fn(&File) -> io::Result<()> + Send + 'static,
-    ) -> Result<Vec<Uuid>> {
+    ) -> Result<(Vec<Uuid>, std::time::Duration)> {
         let root = self.root().await?;
-        let conflicts = tokio::task::spawn_blocking(move || {
+        let result = tokio::task::spawn_blocking(move || {
+            #[cfg(not(any(target_os = "linux", target_os = "android")))]
             let mut dirs = std::collections::BTreeMap::new();
             let mut conflicts = Vec::new();
+            #[cfg(not(any(target_os = "linux", target_os = "android")))]
             let mut flat = false;
             for id in ids {
                 let name = id.simple().to_string();
                 match unique(&root, &name) {
                     Ok(Some((dir, _))) => {
                         unlink(dir.as_ref().unwrap_or(&root), &name)?;
+                        #[cfg(not(any(target_os = "linux", target_os = "android")))]
                         match dir {
                             Some(dir) => {
                                 dirs.insert(name[..PREFIX].to_owned(), dir);
@@ -212,11 +223,9 @@ impl Store {
                     Err(e) => return Err(e),
                 }
             }
+            let started = std::time::Instant::now();
             #[cfg(any(target_os = "linux", target_os = "android"))]
-            {
-                let _ = (&dirs, flat);
-                sync(&root)?;
-            }
+            sync(&root)?;
             #[cfg(not(any(target_os = "linux", target_os = "android")))]
             {
                 for dir in dirs.into_values() {
@@ -226,11 +235,11 @@ impl Store {
                     sync(&root)?;
                 }
             }
-            Ok::<_, io::Error>(conflicts)
+            Ok::<_, io::Error>((conflicts, started.elapsed()))
         })
         .await
         .map_err(io::Error::other)??;
-        Ok(conflicts)
+        Ok(result)
     }
 
     // Only for the retired base library. Its database is retained until all

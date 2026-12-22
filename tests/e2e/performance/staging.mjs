@@ -9,7 +9,11 @@ import assert from "node:assert/strict";
 
 const count = Number(process.argv[2] ?? 10000);
 assert(Number.isSafeInteger(count) && count > 0);
-process.env.YO_TEST_START = "1";
+// The standalone service has no App Center deadline. Compare like hardware
+// with an explicit regression budget when requested.
+const budget = Number(process.argv[3] ?? 0);
+assert(Number.isSafeInteger(budget) && budget >= 0);
+process.env.YO_TEST_START_TIMEOUT_MS = String(budget || 300000);
 const s = await server(0);
 try {
   await s.stop();
@@ -47,7 +51,7 @@ try {
     count,
     healthMs,
   });
-  assert(healthMs < 30000, "fnOS startup exceeded 30 seconds");
+  if (budget) assert(healthMs < budget, `Startup exceeded ${budget} ms`);
 } finally {
   await s.close();
 }
