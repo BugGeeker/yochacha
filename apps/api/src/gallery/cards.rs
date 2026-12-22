@@ -53,6 +53,8 @@ pub(super) struct Card {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) collection_titles: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) membership_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) creator_id: Option<Option<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) creator_count: Option<i64>,
@@ -113,6 +115,11 @@ pub(crate) struct Collection {
 pub(super) fn item(r: &SqliteRow, grant: Option<&str>) -> Card {
     let private = grant.is_none();
     let collection = private && r.get::<&str, _>("kind") == "collection";
+    let memberships = r
+        .try_get::<Option<&str>, _>("memberships")
+        .ok()
+        .flatten()
+        .filter(|_| private);
     Card {
         id: r.get("id"),
         kind: r.get("kind"),
@@ -143,12 +150,15 @@ pub(super) fn item(r: &SqliteRow, grant: Option<&str>) -> Card {
         } else {
             vec![]
         },
-        collection_titles: r
-            .try_get::<Option<String>, _>("collection_titles")
-            .ok()
-            .flatten()
-            .and_then(|value| serde_json::from_str::<Vec<String>>(&value).ok())
-            .filter(|titles| !titles.is_empty()),
+        membership_version: memberships.map(super::audience_key),
+        collection_titles: memberships
+            .and_then(|value| serde_json::from_str::<Vec<(String, String, i64)>>(value).ok())
+            .filter(|items| !items.is_empty())
+            .map(|items| {
+                let mut titles: Vec<_> = items.into_iter().map(|(_, title, _)| title).collect();
+                titles.sort();
+                titles
+            }),
         studio_id: collection.then(|| r.get("studio")).flatten(),
         studio: collection.then(|| r.get("studio_name")).flatten(),
         creators: None,

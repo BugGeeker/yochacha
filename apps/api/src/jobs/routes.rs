@@ -56,6 +56,8 @@ pub(super) struct Jobs {
     groups: Vec<BatchSummary>,
     items: Vec<Job>,
     notices: i64,
+    attention: i64,
+    failed: i64,
     total: i64,
     covers: covers::CoverStatus,
 }
@@ -140,6 +142,8 @@ pub(super) async fn list(
             items: Vec::new(),
             total,
             notices: 0,
+            attention: 0,
+            failed: 0,
             covers,
         }));
     }
@@ -149,8 +153,8 @@ pub(super) async fn list(
     } else {
         "?2 IS NULL AND j.state='done'"
     };
-    let (total, notices): (i64, i64) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT count(*),count(j.notice) FROM jobs j JOIN assets a ON j.asset=a.id WHERE a.owner=?1 AND {scope}")))
+    let (total, notices, attention, failed): (i64, i64, i64, i64) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT count(*),count(j.notice),count(*) FILTER(WHERE j.state IN ('failed','waiting')), count(*) FILTER(WHERE j.state='failed') FROM jobs j JOIN assets a ON j.asset=a.id WHERE a.owner=?1 AND {scope}")))
         .bind(&u.id).bind(&filter.batch).fetch_one(&mut *tx).await?;
     let priority = if filter.batch.is_some() {
         "CASE WHEN j.state IN ('failed','waiting') THEN 0 WHEN j.state='running' THEN 1 ELSE 2 END"
@@ -209,6 +213,8 @@ pub(super) async fn list(
         covers,
         total,
         notices,
+        attention,
+        failed,
     }))
 }
 
@@ -310,50 +316,6 @@ pub(super) async fn retry_batch(
 }
 
 #[utoipa::path(
-    delete,
-    path = "/job-batches/{batch}",
-    operation_id = "discardBatch",
-    params(("batch" = String, Path)),
-    responses((status = 200, body = Success))
-)]
-pub(super) async fn discard_batch(
-    State(app): State<App>,
-    u: User,
-    Path(batch): Path<String>,
-) -> Reply {
-    let gate = app.gate.lock().await;
-    u.check()?;
-    let mut tx = app.transaction().await?;
-    let assets = sqlx::query_scalar::<_, String>(
-        "SELECT a.id FROM jobs j JOIN assets a ON a.id=j.asset
-         WHERE a.batch=? AND a.owner=? AND a.visible=0 AND j.state IN ('failed','waiting')
-         AND EXISTS (SELECT 1 FROM variants WHERE asset=a.id AND purpose='source')
-         AND NOT EXISTS (SELECT 1 FROM variants WHERE asset=a.id AND purpose='main')
-         ORDER BY a.position",
-    )
-    .bind(&batch)
-    .bind(&u.id)
-    .fetch_all(&mut *tx)
-    .await?;
-    if assets.is_empty() {
-        return Err(conflict("没有可放弃的任务"));
-    }
-    let mut ids = vec![];
-    for asset in assets {
-        ids.extend(discard_asset(&mut tx, &u, &asset).await?);
-    }
-    u.check()?;
-    tx.commit().await?;
-    drop(gate);
-    for id in ids {
-        if objects::discard(&app, &id).await.is_err() {
-            tracing::warn!("未发布的文件将在启动时清理");
-        }
-    }
-    ok()
-}
-
-#[utoipa::path(
     post,
     path = "/job-batches/{batch}/reauthorize",
     operation_id = "authorizeBatch",
@@ -416,7 +378,7 @@ pub(super) async fn discard(State(app): State<App>, u: User, Path(asset): Path<S
     .bind(&u.id)
     .fetch_one(&mut *tx)
     .await?;
-    let ids = discard_asset(&mut tx, &u, &asset).await?;
+    let ids = super::discard::remove(&mut tx, &u, &[asset]).await?;
     u.check()?;
     tx.commit().await?;
     drop(gate);
@@ -426,43 +388,4 @@ pub(super) async fn discard(State(app): State<App>, u: User, Path(asset): Path<S
         }
     }
     ok()
-}
-
-async fn discard_asset(
-    tx: &mut crate::state::Tx<'_>,
-    u: &User,
-    asset: &str,
-) -> Result<Vec<String>> {
-    let ids = sqlx::query_scalar::<_, String>(
-        "INSERT INTO staging SELECT id FROM variants WHERE asset=? RETURNING id",
-    )
-    .bind(asset)
-    .fetch_all(&mut **tx)
-    .await?;
-    sqlx::query(
-        "UPDATE collections SET revision=revision+1,cover=nullif(cover,?1)
-        WHERE id IN (SELECT collection FROM collection_items WHERE asset=?1)",
-    )
-    .bind(asset)
-    .execute(&mut **tx)
-    .await?;
-    sqlx::query(
-        "INSERT OR REPLACE INTO cover_queue(collection)
-        SELECT i.collection FROM collection_items i JOIN collections c ON c.id=i.collection
-        WHERE i.asset=? AND c.cover IS NULL",
-    )
-    .bind(asset)
-    .execute(&mut **tx)
-    .await?;
-    sqlx::query("DELETE FROM tags WHERE owner=? AND target=? AND kind='asset'")
-        .bind(&u.id)
-        .bind(asset)
-        .execute(&mut **tx)
-        .await?;
-    sqlx::query("DELETE FROM assets WHERE id=? AND owner=? AND visible=0 RETURNING id")
-        .bind(asset)
-        .bind(&u.id)
-        .fetch_one(&mut **tx)
-        .await?;
-    Ok(ids)
 }

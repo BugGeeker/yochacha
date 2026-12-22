@@ -92,6 +92,8 @@
   ["POST", "/api/job-batches/{batch}/reauthorize", "authorizeBatch"],
   ["POST", "/api/job-batches/{batch}/retry", "retryBatch"],
   ["DELETE", "/api/job-batches/{batch}", "discardBatch"],
+  ["GET", "/api/job-batches/{batch}/discard", "previewDiscard"],
+  ["POST", "/api/job-batches/{batch}/discard", "confirmDiscard"],
   ["GET", "/api/events", "events"],
   ["GET", "/api/admin/backups", "listBackups"],
   ["POST", "/api/admin/backups", "exportBackup"],

@@ -45,6 +45,9 @@ test("大批次按需加载、历史筛选和移动端补传分页", async ({ pa
         "INSERT INTO jobs(asset,state,updated) SELECT id,'waiting',1 FROM assets WHERE batch=?",
       ).run(batch.id);
       db.prepare(
+        "INSERT INTO variants(id,asset,purpose,mime,size) SELECT id,id,'source','image/png',512 FROM assets WHERE batch=?",
+      ).run(batch.id);
+      db.prepare(
         `WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<10000)
       INSERT INTO assets(id,owner,batch,name,title,kind,grouping,position,created,original_size)
       SELECT 'history-'||i,owner,batch,name,'Archive '||i,kind,grouping,i+41,created,512
@@ -99,6 +102,11 @@ test("大批次按需加载、历史筛选和移动端补传分页", async ({ pa
     await click("下一页");
     await click("下一页");
     await expect(panel.locator(".job")).toHaveCount(1);
+    for (const action of ["放弃异常任务", "停止并放弃全部未完成任务"]) {
+      await click(action);
+      await expect(panel.getByText(/将永久删除本批次中的 41 个/)).toBeVisible();
+      await click("取消");
+    }
     await click("返回");
     await click("历史记录");
     await expect(panel.locator(".job")).toHaveCount(20);
@@ -178,6 +186,22 @@ test("手机设置并发上限，任务概览只计算可执行项目", async ({
     await expect(activity).toContainText("0 排队中");
     await expect(activity).toContainText("项/分钟");
     await expect(activity).toContainText("预计剩余");
+    await page.locator(".group-info").click();
+    const progress = page.locator(".job").getByRole("progressbar").first();
+    await expect(progress).toHaveAttribute("aria-valuenow", "0");
+    const live = new DatabaseSync(join(s.data, "library.sqlite"));
+    try {
+      for (const value of [37, 100]) {
+        live
+          .prepare("UPDATE jobs SET progress=? WHERE state='running'")
+          .run(value);
+        await page.locator(".task-tabs .icon").click();
+        await expect(progress).toHaveAttribute("aria-valuenow", String(value));
+      }
+    } finally {
+      live.close();
+    }
+
     expect(
       await page
         .getByRole("dialog")

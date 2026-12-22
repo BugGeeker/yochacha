@@ -168,6 +168,18 @@ impl Store {
     // Delete a batch of objects and sync their metadata once before returning.
     // Objects whose old and new paths both exist are reported and left untouched.
     pub async fn delete_batch(&self, ids: Vec<Uuid>) -> Result<Vec<Uuid>> {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        let sync = syncfs;
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        let sync = fsync;
+        self.delete_batch_with(ids, sync).await
+    }
+
+    async fn delete_batch_with(
+        &self,
+        ids: Vec<Uuid>,
+        sync: impl Fn(&File) -> io::Result<()> + Send + 'static,
+    ) -> Result<Vec<Uuid>> {
         let root = self.root().await?;
         let conflicts = tokio::task::spawn_blocking(move || {
             let mut dirs = std::collections::BTreeMap::new();
@@ -185,7 +197,17 @@ impl Store {
                             None => flat = true,
                         }
                     }
-                    Ok(None) => {}
+                    Ok(None) => {
+                        // A previous unlink may have succeeded before sync failed.
+                        // Replay both possible parent directories on per-dir platforms.
+                        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+                        {
+                            flat = true;
+                            if let Some(dir) = optional(directory(&root, &name, false))? {
+                                dirs.insert(name[..PREFIX].to_owned(), dir);
+                            }
+                        }
+                    }
                     Err(e) if e.kind() == io::ErrorKind::AlreadyExists => conflicts.push(id),
                     Err(e) => return Err(e),
                 }
@@ -193,15 +215,15 @@ impl Store {
             #[cfg(any(target_os = "linux", target_os = "android"))]
             {
                 let _ = (&dirs, flat);
-                syncfs(&root)?;
+                sync(&root)?;
             }
             #[cfg(not(any(target_os = "linux", target_os = "android")))]
             {
                 for dir in dirs.into_values() {
-                    fsync(&dir)?;
+                    sync(&dir)?;
                 }
                 if flat {
-                    fsync(&root)?;
+                    sync(&root)?;
                 }
             }
             Ok::<_, io::Error>(conflicts)
@@ -517,6 +539,31 @@ mod tests {
             }
         });
         assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+    }
+
+    #[tokio::test]
+    async fn failed_sync_is_retried_even_after_unlink() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::init(tmp.path()).await.unwrap();
+        let id = Uuid::from_u128(1);
+        let mut writer = store.write(&id.to_string(), None).await.unwrap();
+        writer.push(b"pending").await.unwrap();
+        writer.finish().await.unwrap();
+        for _ in 0..2 {
+            assert!(
+                store
+                    .delete_batch_with(vec![id], |_| Err(io::Error::other("sync")))
+                    .await
+                    .is_err()
+            );
+            assert!(
+                !tmp.path()
+                    .join("000")
+                    .join(id.simple().to_string())
+                    .exists()
+            );
+        }
+        assert!(store.delete_batch(vec![id]).await.unwrap().is_empty());
     }
 
     #[tokio::test]

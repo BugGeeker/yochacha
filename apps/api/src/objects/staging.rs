@@ -7,34 +7,55 @@ const BATCH: usize = 64;
 
 // 只回收本实例登记、尚未发布的不可变版本。启动时尚无并发写入。
 pub async fn recover_staging(app: &App) -> Result<()> {
-    let ids = sqlx::query_scalar::<_, String>(
-        "SELECT id FROM staging WHERE id NOT IN (SELECT id FROM variants)",
-    )
-    .fetch_all(&app.db)
-    .await?;
-    for chunk in ids.chunks(BATCH) {
-        let mut batch = Vec::with_capacity(chunk.len());
-        for id in chunk {
-            let parsed = Uuid::parse_str(id).map_err(|_| yo_storage::Error::Invalid)?;
-            batch.push((id.as_str(), parsed));
-        }
-        let conflicts = app
-            .store
-            .delete_batch(batch.iter().map(|(_, id)| *id).collect())
-            .await?;
-        // A collision must preserve both files and the cleanup journal. Do not
-        // make the rest of the library unavailable after a failed deletion.
-        let mut gone = Vec::with_capacity(batch.len());
-        for (id, parsed) in &batch {
-            if conflicts.contains(parsed) {
-                tracing::warn!(id=%id, "待清理媒体的新旧路径冲突，保留文件和清理记录");
-            } else {
-                gone.push(*id);
-            }
-        }
-        forget_batch(app, &gone).await?;
+    // A conflicting row stays in the journal. Advance past it even if the
+    // whole page is retained. No other writer is active during recovery.
+    let mut cursor = String::new();
+    loop {
+        let ids = sqlx::query_scalar::<_, String>(
+            "SELECT id FROM staging WHERE id>? AND id NOT IN (SELECT id FROM variants)
+             ORDER BY id LIMIT ?",
+        )
+        .bind(&cursor)
+        .bind(BATCH as i64)
+        .fetch_all(&app.db)
+        .await?;
+        let Some(last) = ids.last() else { break };
+        cursor.clone_from(last);
+        clean_batch(app, &ids).await?;
     }
     Ok(())
+}
+
+pub(crate) async fn discard_many(app: &App, ids: &[String]) {
+    for chunk in ids.chunks(BATCH) {
+        let _hold = app.backup.unlink.read().await;
+        if let Err(err) = clean_batch(app, chunk).await {
+            tracing::warn!(?err, "未发布的文件将在启动时清理");
+        }
+    }
+}
+
+async fn clean_batch(app: &App, chunk: &[String]) -> Result<()> {
+    let mut batch = Vec::with_capacity(chunk.len());
+    for id in chunk {
+        let parsed = Uuid::parse_str(id).map_err(|_| yo_storage::Error::Invalid)?;
+        batch.push((id.as_str(), parsed));
+    }
+    let conflicts = app
+        .store
+        .delete_batch(batch.iter().map(|(_, id)| *id).collect())
+        .await?;
+    // A collision must preserve both files and the cleanup journal. Do not
+    // make the rest of the library unavailable after a failed deletion.
+    let mut gone = Vec::with_capacity(batch.len());
+    for (id, parsed) in &batch {
+        if conflicts.contains(parsed) {
+            tracing::warn!(id=%id, "待清理媒体的新旧路径冲突，保留文件和清理记录");
+        } else {
+            gone.push(*id);
+        }
+    }
+    forget_batch(app, &gone).await
 }
 
 pub(crate) async fn discard(app: &App, v: &str) -> Result<()> {
@@ -114,7 +135,7 @@ mod tests {
             writer.finish().await.unwrap();
             ids.push(id);
         }
-        let clash = crate::state::id();
+        let clash = Uuid::from_u128(1).to_string();
         let mut writer = stage(&app, &clash, None).await.unwrap();
         writer.push(b"data").await.unwrap();
         writer.finish().await.unwrap();
@@ -123,6 +144,22 @@ mod tests {
         let dangling = crate::state::id();
         sqlx::query("INSERT INTO staging VALUES(?)")
             .bind(&dangling)
+            .execute(&app.db)
+            .await
+            .unwrap();
+        // Interrupt after unlink, before retiring the journal. Recovery must
+        // be idempotent for both missing files and retained collisions.
+        sqlx::raw_sql("CREATE TRIGGER interrupted BEFORE DELETE ON staging BEGIN SELECT RAISE(ABORT,'interrupted'); END;")
+            .execute(&app.db).await.unwrap();
+        assert!(recover_staging(&app).await.is_err());
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM staging")
+                .fetch_one(&app.db)
+                .await
+                .unwrap(),
+            72
+        );
+        sqlx::query("DROP TRIGGER interrupted")
             .execute(&app.db)
             .await
             .unwrap();

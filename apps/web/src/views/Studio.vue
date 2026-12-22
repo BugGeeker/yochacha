@@ -838,6 +838,7 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
       v-if="deleting"
       :card="deleting"
       @close="deleting = undefined"
+      @stale="refresh()"
       @deleted="removed"
     />
     <Viewer

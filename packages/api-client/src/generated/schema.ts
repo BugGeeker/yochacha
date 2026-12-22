@@ -979,6 +979,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/job-batches/{batch}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["previewDiscard"];
+        put?: never;
+        post: operations["confirmDiscard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/job-batches/{batch}/reauthorize": {
         parameters: {
             query?: never;
@@ -1518,6 +1534,7 @@ export interface components {
             issue?: number | null;
             kind: components["schemas"]["Kind"];
             mainImage?: string | null;
+            membershipVersion?: string | null;
             /** Format: int64 */
             pdfPages?: number | null;
             /** Format: int64 */
@@ -1675,6 +1692,10 @@ export interface components {
         CreditInput: {
             id: string;
         } | string;
+        DiscardPlan: {
+            all: boolean;
+            assets: string[];
+        };
         Distribution: {
             /** Format: int64 */
             blocks: number;
@@ -1908,7 +1929,11 @@ export interface components {
         };
         Jobs: {
             activity?: components["schemas"]["Activity"] | null;
+            /** Format: int64 */
+            attention: number;
             covers: components["schemas"]["CoverStatus"];
+            /** Format: int64 */
+            failed: number;
             groups: components["schemas"]["BatchSummary"][];
             /** Format: int64 */
             incomplete: number;
@@ -3203,7 +3228,9 @@ export interface operations {
     };
     deleteAsset: {
         parameters: {
-            query?: never;
+            query: {
+                membershipVersion: string;
+            };
             header: {
                 "X-Yochacha": "1";
             };
@@ -4993,6 +5020,70 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    previewDiscard: {
+        parameters: {
+            query: {
+                all: boolean;
+            };
+            header?: never;
+            path: {
+                batch: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscardPlan"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    confirmDiscard: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Yochacha": "1";
+            };
+            path: {
+                batch: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscardPlan"];
+            };
+        };
         responses: {
             200: {
                 headers: {

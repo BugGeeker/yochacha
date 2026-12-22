@@ -10,7 +10,9 @@ import {
   retryJob,
   retryBatch,
   discardUnpublished,
-  discardBatch,
+  previewDiscard,
+  confirmDiscard,
+  type DiscardPlan,
   pauseJob,
   retryCovers,
   authorizeBatch,
@@ -51,6 +53,7 @@ const {
   overview,
   total,
   busy,
+  run,
   error,
   navigate,
   back,
@@ -67,19 +70,31 @@ function needsAuthorization(j: { state: string; expires: number }) {
 const canRetryBatch = computed(
   () =>
     !!batch.value &&
-    (data.value?.items.some(
-      (j) => j.state === "failed" && !needsAuthorization(j),
-    ) ??
-      false),
+    !!data.value?.failed &&
+    (data.value.items[0]?.expires ?? 0) > Date.now() / 1000,
 );
-const canDiscardBatch = computed(
-  () =>
-    !!batch.value &&
-    (data.value?.items.some(
-      (j) => j.state === "failed" || j.state === "waiting",
-    ) ??
-      false),
-);
+const discardPlan = ref<DiscardPlan>();
+function reviewDiscard(all: boolean) {
+  const id = batch.value?.id;
+  if (!id) return;
+  void run(async () => {
+    confirming.value = "";
+    const plan = await previewDiscard({ batch: id, query: { all } });
+    if (batch.value?.id === id) {
+      discardPlan.value = plan;
+      confirming.value = id;
+    }
+  });
+}
+function discardConfirmed() {
+  const id = batch.value?.id,
+    body = discardPlan.value;
+  if (!id || confirming.value !== id || !body) return;
+  update(async () => {
+    confirming.value = "";
+    await confirmDiscard({ batch: id, body });
+  });
+}
 const text = {
   pending: "排队中",
   running: "处理中…",
@@ -160,13 +175,32 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
           ><ArrowLeft />{{ $t("返回") }}</Button
         ><strong>{{ batch.title }}</strong>
         <Button
-          v-if="data?.items.some(needsAuthorization)"
+          v-if="data && data.attention > (canRetryBatch ? data.failed : 0)"
           :disabled="busy"
           @click="update(() => authorizeBatch({ batch: batch!.id }))"
           >{{ $t("重新授权此批次") }}</Button
         >
       </div>
-      <div v-if="canRetryBatch || canDiscardBatch" class="batch-actions">
+      <div v-if="batch && confirming === batch.id && discardPlan" class="stack">
+        <strong>{{
+          discardPlan.all ? $t("停止并放弃全部未完成任务") : $t("放弃异常任务")
+        }}</strong>
+        <small class="notice">{{
+          $t(
+            "将永久删除本批次中的 {count} 个未发布文件。已完成的文件会保留。此操作无法撤销。",
+            { count: discardPlan.assets.length },
+          )
+        }}</small>
+        <div class="row">
+          <Button :disabled="busy" @click="confirming = ''">{{
+            $t("取消")
+          }}</Button>
+          <Button variant="danger" :disabled="busy" @click="discardConfirmed">{{
+            $t("确认放弃")
+          }}</Button>
+        </div>
+      </div>
+      <div v-else-if="batch && data?.total" class="batch-actions">
         <Button
           v-if="canRetryBatch"
           :disabled="busy"
@@ -174,28 +208,15 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
           >{{ $t("全部重试") }}</Button
         >
         <Button
-          v-if="canDiscardBatch"
+          v-if="data.attention"
           variant="ghost"
           :disabled="busy"
-          @click="confirming = batch!.id"
-          ><Trash2 />{{ $t("全部放弃") }}</Button
+          @click="reviewDiscard(false)"
+          ><Trash2 />{{ $t("放弃异常任务") }}</Button
         >
-      </div>
-      <div v-if="batch && confirming === batch.id" class="stack">
-        <small class="notice">{{
-          $t("将永久删除此批次中所有未发布的文件。此操作无法撤销。")
-        }}</small>
-        <div class="row">
-          <Button :disabled="busy" @click="confirming = ''">{{
-            $t("取消")
-          }}</Button>
-          <Button
-            variant="danger"
-            :disabled="busy"
-            @click="update(() => discardBatch({ batch: batch!.id }))"
-            >{{ $t("确认放弃") }}</Button
-          >
-        </div>
+        <Button variant="ghost" :disabled="busy" @click="reviewDiscard(true)"
+          ><Trash2 />{{ $t("停止并放弃全部未完成任务") }}</Button
+        >
       </div>
       <div
         v-if="tab === '历史记录' && (data?.notices || filtered)"
@@ -400,7 +421,7 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
           <article v-for="j in data.items" :key="j.id" class="job">
             <div class="row">
               <span class="job-name">
-                <strong>{{ j.title }}</strong>
+                <strong :title="j.path">{{ j.title }}</strong>
                 <small
                   v-if="folderPath(j.path)"
                   class="path"

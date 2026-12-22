@@ -34,6 +34,8 @@ test("全部媒体卡片菜单可确认删除媒体并清理作品集", async ({
     await page.getByRole("menuitem", { name: "删除作品" }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("删除媒体");
+    await expect(dialog).toContainText("海岸-01.png");
+    await expect(dialog.locator("img")).toBeVisible();
     await expect(dialog).toContainText(
       "将从作品集「海岸」中移出该媒体，并从图库中永久删除。此操作无法撤销",
     );

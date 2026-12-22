@@ -9,6 +9,7 @@ import {
   fixture,
 } from "../support/api.mjs";
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -21,6 +22,14 @@ await writeFile(
   join(dir, "ffmpeg"),
   `#!/bin/sh
 for opt in "$@"; do
+ if [ "$opt" = "libx264" ] && [ "$(cat '${marker}')" = "hold" ]; then
+   if mkdir '${dir}/first' 2>/dev/null; then
+     while [ ! -f '${dir}/resume' ]; do sleep 0.1; done
+   else
+     touch '${dir}/second'
+     exec sleep 30
+   fi
+ fi
  if [ "$opt" = "$(cat '${marker}')" ]; then exit 1; fi
 done
 exec '${binary}' "$@"
@@ -332,7 +341,91 @@ try {
     await sleep(100);
   }
   assert(retried, "batch retry must restart every failed task");
-  await a("job-batches/" + failedBatch.id, undefined, "DELETE");
+  const discardPath = "job-batches/" + failedBatch.id + "/discard";
+  const db = new DatabaseSync(join(s.data, "library.sqlite"));
+  db.exec("PRAGMA busy_timeout=5000");
+  const [first, second, last] = failedBatch.items;
+  const setState = db.prepare("UPDATE jobs SET state=? WHERE asset=?");
+  try {
+    // Hold two simulated running jobs across the preview, including one
+    // which fails while the confirmation dialog is open.
+    setState.run("running", first);
+    setState.run("running", second);
+    setState.run("waiting", last);
+    const plan = await a(discardPath + "?all=false");
+    assert.equal(plan.assets.length, 19);
+    const all = await a(discardPath + "?all=true");
+    assert.equal(all.assets.length, 21);
+    await b(discardPath + "?all=true", undefined, "GET", 409);
+    await b(discardPath, all, "POST", 409);
+    setState.run("failed", second);
+    await a(discardPath, plan, "POST", 409);
+    db.exec(
+      "CREATE TRIGGER stop_discard BEFORE DELETE ON assets BEGIN SELECT RAISE(ABORT,'rollback'); END",
+    );
+    await a(discardPath, all, "POST", 500);
+    db.exec("DROP TRIGGER stop_discard");
+    assert.equal((await a(discardPath + "?all=true")).assets.length, 21);
+    await a(discardPath, await a(discardPath + "?all=false"));
+    assert.deepEqual((await a(discardPath + "?all=true")).assets, [first]);
+    await a("job-batches/" + failedBatch.id, undefined, "DELETE", 409);
+    // A stale full preview is safe when only a subset remains.
+    await a(discardPath, all);
+    await a(discardPath, all, "POST", 409);
+    assert.equal(
+      db.prepare("SELECT count(*) n FROM staging JOIN variants USING(id)").get()
+        .n,
+      0,
+    );
+  } finally {
+    db.close();
+  }
+  // Preview while the first real encoder is held. Publish that item, then
+  // discard the next running encoder and its queued sibling in one request.
+  await a(
+    "admin/settings",
+    { encrypted: false, hours: 24, performance: "eco" },
+    "PATCH",
+  );
+  await writeFile(marker, "hold");
+  const live = await a("imports", {
+    request: password(),
+    items: [1, 2, 3].map((n) => ({
+      kind: "video",
+      name: n + ".mp4",
+      group: "",
+    })),
+    processing: { video: { format: "h264", quality: "balanced" } },
+  });
+  for (const id of live.items) {
+    await a("imports/" + live.id + "/items/" + id, src, "PUT");
+  }
+  await a("imports/" + live.id + "/commit", {});
+  const route = "job-batches/" + live.id + "/discard";
+  const preview = await a(route + "?all=true");
+  assert.deepEqual(preview.assets, live.items);
+  await writeFile(join(dir, "resume"), "");
+  await published(a, live.items[0]);
+  for (let n = 0; n < 300; n++) {
+    if (
+      await readFile(join(dir, "second")).then(
+        () => true,
+        () => false,
+      )
+    )
+      break;
+    await sleep(50);
+  }
+  await readFile(join(dir, "second"));
+  assert.equal((await a(route + "?all=true")).assets.length, 2);
+  await a(route, preview);
+  assert.equal((await a("jobs?batch=" + live.id)).total, 0);
+  await s.restart();
+  await a("sessions", owner);
+  assert.equal((await playback(live.items[0])).mime, "video/mp4");
+  for (const id of live.items.slice(1))
+    await a("assets/" + id + "/playback", undefined, "GET", 404);
+  assert.equal((await playback(alpha)).mime, "image/webp");
   assert.equal((await a("jobs?batch=" + failedBatch.id)).total, 0);
   await a(
     "assets/" + failedBatch.items[0] + "/playback",

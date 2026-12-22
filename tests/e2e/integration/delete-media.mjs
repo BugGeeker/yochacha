@@ -63,6 +63,11 @@ for (const encrypted of [false, true]) {
     assert.ok(await reader("assets/" + a + "/playback?grant=" + share.id));
 
     const cards = (await api("gallery?view=assets")).items;
+    const deletion = (id, items = cards) =>
+      "assets/" +
+      id +
+      "?membershipVersion=" +
+      items.find((x) => x.id === id).membershipVersion;
     assert.deepEqual(
       cards
         .find((x) => x.id === a)
@@ -78,12 +83,12 @@ for (const encrypted of [false, true]) {
     const playback = await api("assets/" + a + "/playback");
     const thumb = coastBefore.items.find((x) => x.id === a).thumbnail;
     assert.ok(thumb);
-    await reader("assets/" + a, undefined, "DELETE", 404);
+    await reader(deletion(a), undefined, "DELETE", 404);
 
-    assert.deepEqual(await api("assets/" + a, undefined, "DELETE"), {
+    assert.deepEqual(await api(deletion(a), undefined, "DELETE"), {
       ok: true,
     });
-    await api("assets/" + a, undefined, "DELETE", 404);
+    await api(deletion(a), undefined, "DELETE", 404);
     assert.deepEqual(
       (await api("gallery?view=assets")).items.map((x) => x.id).sort(),
       [b, c, d].sort(),
@@ -134,13 +139,36 @@ for (const encrypted of [false, true]) {
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
     db.close();
 
-    assert.deepEqual(await api("assets/" + d, undefined, "DELETE"), {
-      ok: true,
-    });
+    // A second device attached the asset after the first opened its dialog.
+    const later = (await api("collections", { title: "海岸" })).id;
+    await api(
+      "collections/" + later + "/items",
+      { items: [d], revision: 0 },
+      "PUT",
+    );
+    await api(deletion(d), undefined, "DELETE", 409);
+    assert.equal((await api("collections/" + later)).items[0].id, d);
+    assert.deepEqual(
+      await api(
+        deletion(d, (await api("gallery?view=assets")).items),
+        undefined,
+        "DELETE",
+      ),
+      {
+        ok: true,
+      },
+    );
     const nightBeforeC = await api(nightPath);
-    assert.deepEqual(await api("assets/" + c, undefined, "DELETE"), {
-      ok: true,
-    });
+    assert.deepEqual(
+      await api(
+        deletion(c, (await api("gallery?view=assets")).items),
+        undefined,
+        "DELETE",
+      ),
+      {
+        ok: true,
+      },
+    );
     const nightAfterC = await api(nightPath);
     assert.deepEqual(nightAfterC.items, []);
     assert.equal(nightAfterC.cover, null);

@@ -7,7 +7,7 @@ use crate::objects::discard;
 use crate::state::{App, Tx, id, now};
 use crate::studios;
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use serde::Deserialize;
 
 #[derive(utoipa::ToSchema, serde::Serialize)]
@@ -264,14 +264,25 @@ pub(super) async fn edit_asset(
     ok()
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct DeleteCheck {
+    membership_version: String,
+}
+
 #[utoipa::path(
     delete,
     path = "/assets/{id}",
     operation_id = "deleteAsset",
-    params(("id" = String, Path)),
+    params(("id" = String, Path), ("membershipVersion" = String, Query)),
     responses((status = 200, body = Success))
 )]
-pub(super) async fn delete_asset(State(app): State<App>, u: User, Path(a): Path<String>) -> Reply {
+pub(super) async fn delete_asset(
+    State(app): State<App>,
+    u: User,
+    Path(a): Path<String>,
+    Query(check): Query<DeleteCheck>,
+) -> Reply {
     let gate = app.gate.lock().await;
     let mut tx = app.transaction().await?;
     sqlx::query("SELECT 1 FROM assets WHERE id=? AND owner=? AND visible=1")
@@ -279,6 +290,18 @@ pub(super) async fn delete_asset(State(app): State<App>, u: User, Path(a): Path<
         .bind(&u.id)
         .fetch_one(&mut *tx)
         .await?;
+    let memberships: String = sqlx::query_scalar(
+        "SELECT json_group_array(json_array(c.id,c.title,c.revision) ORDER BY c.id)
+         FROM collection_items i JOIN collections c ON c.id=i.collection
+         WHERE i.asset=? AND c.owner=?",
+    )
+    .bind(&a)
+    .bind(&u.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if crate::gallery::audience_key(&memberships) != check.membership_version {
+        return Err(conflict("作品集已变更，请刷新"));
+    }
     // 冻结该媒体涉及的作品集和文件列表；删除资产后关联行由外键级联清理。
     let collections = sqlx::query_scalar::<_, String>(
         "SELECT collection FROM collection_items WHERE asset=?1

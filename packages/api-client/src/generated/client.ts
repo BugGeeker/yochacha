@@ -26,6 +26,7 @@ export type Creators = components["schemas"]["Creators"];
 export type Credentials = components["schemas"]["Credentials"];
 export type Credit = components["schemas"]["Credit"];
 export type CreditInput = components["schemas"]["CreditInput"];
+export type DiscardPlan = components["schemas"]["DiscardPlan"];
 export type Distribution = components["schemas"]["Distribution"];
 export type DownloadConfirmation = components["schemas"]["DownloadConfirmation"];
 export type DownloadPreview = components["schemas"]["DownloadPreview"];

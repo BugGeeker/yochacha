@@ -375,6 +375,12 @@
               "null"
             ]
           },
+          "membershipVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "pdfPages": {
             "format": "int64",
             "type": [
@@ -1103,6 +1109,24 @@
             "type": "string"
           }
         ]
+      },
+      "DiscardPlan": {
+        "properties": {
+          "all": {
+            "type": "boolean"
+          },
+          "assets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "all",
+          "assets"
+        ],
+        "type": "object"
       },
       "Distribution": {
         "properties": {
@@ -2062,8 +2086,16 @@
               }
             ]
           },
+          "attention": {
+            "format": "int64",
+            "type": "integer"
+          },
           "covers": {
             "$ref": "#/components/schemas/CoverStatus"
+          },
+          "failed": {
+            "format": "int64",
+            "type": "integer"
           },
           "groups": {
             "items": {
@@ -2095,6 +2127,8 @@
           "groups",
           "items",
           "notices",
+          "attention",
+          "failed",
           "total",
           "covers"
         ],
@@ -5829,6 +5863,14 @@
             }
           },
           {
+            "in": "query",
+            "name": "membershipVersion",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "in": "header",
             "name": "X-Yochacha",
             "required": true,
@@ -9507,6 +9549,135 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "tags": [
+          "处理任务"
+        ]
+      }
+    },
+    "/api/job-batches/{batch}/discard": {
+      "get": {
+        "operationId": "previewDiscard",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "all",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscardPlan"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "tags": [
+          "处理任务"
+        ]
+      },
+      "post": {
+        "operationId": "confirmDiscard",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Yochacha",
+            "required": true,
+            "schema": {
+              "enum": [
+                "1"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscardPlan"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
