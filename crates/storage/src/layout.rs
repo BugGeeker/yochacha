@@ -165,6 +165,52 @@ impl Store {
         .await
     }
 
+    // Delete a batch of objects and sync their metadata once before returning.
+    // Objects whose old and new paths both exist are reported and left untouched.
+    pub async fn delete_batch(&self, ids: Vec<Uuid>) -> Result<Vec<Uuid>> {
+        let root = self.root().await?;
+        let conflicts = tokio::task::spawn_blocking(move || {
+            let mut dirs = std::collections::BTreeMap::new();
+            let mut conflicts = Vec::new();
+            let mut flat = false;
+            for id in ids {
+                let name = id.simple().to_string();
+                match unique(&root, &name) {
+                    Ok(Some((dir, _))) => {
+                        unlink(dir.as_ref().unwrap_or(&root), &name)?;
+                        match dir {
+                            Some(dir) => {
+                                dirs.insert(name[..PREFIX].to_owned(), dir);
+                            }
+                            None => flat = true,
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => conflicts.push(id),
+                    Err(e) => return Err(e),
+                }
+            }
+            #[cfg(any(target_os = "linux", target_os = "android"))]
+            {
+                let _ = (&dirs, flat);
+                syncfs(&root)?;
+            }
+            #[cfg(not(any(target_os = "linux", target_os = "android")))]
+            {
+                for dir in dirs.into_values() {
+                    fsync(&dir)?;
+                }
+                if flat {
+                    fsync(&root)?;
+                }
+            }
+            Ok::<_, io::Error>(conflicts)
+        })
+        .await
+        .map_err(io::Error::other)??;
+        Ok(conflicts)
+    }
+
     // Only for the retired base library. Its database is retained until all
     // batches are durable, so interrupted batches can safely be replayed.
     pub async fn retire_batch(&self, ids: Vec<Uuid>) -> Result<()> {
@@ -471,6 +517,40 @@ mod tests {
             }
         });
         assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+    }
+
+    #[tokio::test]
+    async fn delete_batch_removes_objects_and_reports_conflicts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let store = Store::init(root).await.unwrap();
+        let ok = Uuid::from_u128(1);
+        let flat = Uuid::from_u128(2);
+        let missing = Uuid::from_u128(3);
+        let clash = Uuid::from_u128(u128::MAX);
+        let mut writer = store.write(&ok.to_string(), None).await.unwrap();
+        writer.push(b"ok").await.unwrap();
+        writer.finish().await.unwrap();
+        let mut writer = store.write(&clash.to_string(), None).await.unwrap();
+        writer.push(b"clash").await.unwrap();
+        writer.finish().await.unwrap();
+        fs::write(root.join(flat.simple().to_string()), b"flat").unwrap();
+        let legacy = root.join(clash.simple().to_string());
+        fs::write(&legacy, b"legacy").unwrap();
+
+        let conflicts = store
+            .delete_batch(vec![ok, flat, missing, clash])
+            .await
+            .unwrap();
+        assert_eq!(conflicts, vec![clash]);
+        assert!(!root.join("000").join(ok.simple().to_string()).exists());
+        assert!(!root.join(flat.simple().to_string()).exists());
+        assert!(root.join("fff").join(clash.simple().to_string()).exists());
+        assert_eq!(fs::read(&legacy).unwrap(), b"legacy");
+        assert_eq!(
+            store.delete_batch(vec![ok, clash]).await.unwrap(),
+            vec![clash]
+        );
     }
 
     #[tokio::test]

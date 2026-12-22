@@ -72,3 +72,9 @@ pub(super) fn relocate(src: &File, name: &str, dst: &File) -> io::Result<()> {
 pub(super) fn fsync(dir: &File) -> io::Result<()> {
     Ok(rustix::fs::fsync(dir)?)
 }
+// One filesystem commit for the whole batch avoids a costly per-directory
+// fsync when deleted objects are spread across prefix buckets.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub(super) fn syncfs(dir: &File) -> io::Result<()> {
+    Ok(rustix::fs::syncfs(dir)?)
+}
