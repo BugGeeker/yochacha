@@ -10,7 +10,7 @@ defineProps<{
   days?: number;
   busy: boolean;
 }>();
-const emit = defineEmits<{ clear: [id: string] }>();
+const emit = defineEmits<{ clear: [id: string]; stop: [id: string] }>();
 const date = (time: number) =>
   new Date(time * 1000).toLocaleString(locale.value);
 </script>
@@ -56,9 +56,24 @@ const date = (time: number) =>
         <Button
           variant="ghost"
           v-if="
-            ['failed', 'preview', 'done', 'ready', 'upload'].includes(
-              t.phase,
-            ) && !(t.kind === 'server' && t.phase === 'ready')
+            ['server', 'browser'].includes(t.kind) &&
+            ['snapshot', 'packing'].includes(t.phase)
+          "
+          :disabled="busy"
+          @click="emit('stop', t.id)"
+          >{{ $t("停止备份") }}</Button
+        >
+        <Button
+          variant="ghost"
+          v-if="
+            [
+              'failed',
+              'preview',
+              'done',
+              'ready',
+              'upload',
+              'cancelled',
+            ].includes(t.phase) && !(t.kind === 'server' && t.phase === 'ready')
           "
           :disabled="busy"
           @click="emit('clear', t.id)"

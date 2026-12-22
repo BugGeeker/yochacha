@@ -114,6 +114,7 @@ pub(crate) fn routes() -> OpenApiRouter<App> {
     OpenApiRouter::new()
         .routes(routes!(listing::list, export::begin))
         .routes(routes!(retention::clear))
+        .routes(routes!(export::stop))
         .routes(routes!(export::download))
         .routes(routes!(upload::start))
         .routes(routes!(upload::check))

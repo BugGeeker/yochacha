@@ -1,6 +1,6 @@
 use crate::auth::User;
-use crate::backup::{archive, busy, invalid, sync_dir, verify};
-use crate::http::error::{Reply, Result, bad, conflict, missing};
+use crate::backup::{actor, archive, busy, invalid, sync_dir, verify};
+use crate::http::error::{Reply, Result, Success, bad, conflict, missing, ok};
 use crate::state::App;
 use axum::Json;
 use axum::body::Body;
@@ -14,6 +14,7 @@ use tokio::fs;
 use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio_util::io::ReaderStream;
+use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
 #[derive(Deserialize, utoipa::ToSchema)]
@@ -67,6 +68,8 @@ pub async fn begin(
             }
         });
     } else {
+        let cancel = CancellationToken::new();
+        c.stops.lock().await.insert(task.clone(), cancel.clone());
         tokio::spawn(async move {
             let (_guard, _lease) = (guard, lease);
             let dir = if req.mode == "server" {
@@ -78,10 +81,20 @@ pub async fn begin(
             let output = dir.join(format!("{task}.ycb"));
             let result: Result<()> = async {
                 let mut file = File::create_new(&part).await?;
-                archive::encode(&app, &task, pass, &mut file, Some(dir)).await?;
+                archive::encode(&app, &task, pass, &mut file, Some(dir), Some(&cancel)).await?;
                 file.sync_all().await?;
                 let n = file.metadata().await?.len();
                 drop(file);
+                let stopped = {
+                    let mut stops = c.stops.lock().await;
+                    stops
+                        .remove(&task)
+                        .is_some_and(|token| token.is_cancelled())
+                        || cancel.is_cancelled()
+                };
+                if stopped {
+                    return Err(conflict("备份中断"));
+                }
                 if fs::try_exists(&output).await? {
                     return Err(conflict("同名归档已存在"));
                 }
@@ -90,9 +103,14 @@ pub async fn begin(
                 c.progress(&task, "ready", n, n).await
             }
             .await;
+            c.stops.lock().await.remove(&task);
             if let Err(e) = result {
                 let _ = fs::remove_file(part).await;
-                c.fail(&task, e).await;
+                if cancel.is_cancelled() {
+                    let _ = c.cancel_task(&task).await;
+                } else {
+                    c.fail(&task, e).await;
+                }
             }
         });
     }
@@ -138,7 +156,7 @@ pub async fn download(
         let (mut writer, reader) = tokio::io::duplex(2 << 20);
         let result = tokio::spawn(async move {
             let (_guard, _lease) = (guard, lease);
-            match archive::encode(&app, &task, pass, &mut writer, None).await {
+            match archive::encode(&app, &task, pass, &mut writer, None, None).await {
                 Ok(n) => {
                     let _ = c.progress(&task, "done", n, n).await;
                     true
@@ -194,4 +212,28 @@ pub async fn download(
 #[serde(rename_all = "camelCase")]
 pub(super) struct TaskId {
     task_id: String,
+}
+
+#[utoipa::path(
+    post,
+    path = "/admin/backups/{id}/stop",
+    operation_id = "stopBackup",
+    params(("id" = String, Path)),
+    responses((status = 200, body = Success))
+)]
+pub async fn stop(State(app): State<App>, h: HeaderMap, Path(task): Path<String>) -> Reply {
+    let owner = actor(&app, &h).await?;
+    let c = &app.backup;
+    let row = c.task(&owner, &task).await?;
+    let kind = row.get::<&str, _>("kind");
+    let phase = row.get::<&str, _>("phase");
+    if !matches!(kind, "server" | "browser") || !matches!(phase, "snapshot" | "packing") {
+        return Err(conflict("此任务无法停止"));
+    }
+    let stops = c.stops.lock().await;
+    let Some(token) = stops.get(&task) else {
+        return Err(conflict("此任务无法停止"));
+    };
+    token.cancel();
+    ok()
 }

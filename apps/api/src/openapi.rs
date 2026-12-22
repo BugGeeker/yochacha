@@ -83,10 +83,9 @@ pub(crate) fn document() -> Value {
             match id.as_str() {
                 "health" | "getLoginChallenge" | "login" | "logout" | "setup" | "recover"
                 | "getStatus" => op["security"] = json!([]),
-                "listBackups" | "clearBackup" | "startUpload" | "uploadStatus" | "uploadChunk"
-                | "finishUpload" | "previewRestore" | "startRestore" | "restoreStatus" => {
-                    op["security"] = json!([{"session":[]},{"setup":[]}])
-                }
+                "listBackups" | "clearBackup" | "stopBackup" | "startUpload" | "uploadStatus"
+                | "uploadChunk" | "finishUpload" | "previewRestore" | "startRestore"
+                | "restoreStatus" => op["security"] = json!([{"session":[]},{"setup":[]}]),
                 _ => {}
             }
             if id == "login" {
