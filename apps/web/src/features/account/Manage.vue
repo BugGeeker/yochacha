@@ -5,7 +5,7 @@ import Members from "./Members.vue";
 import ReleaseFooter from "./ReleaseFooter.vue";
 import CdnPanel from "./CdnPanel.vue";
 import BackupPanel from "../backup/BackupPanel.vue";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { Button, ArrowLeft, CheckBoxField, SelectField } from "@yochacha/ui";
 import { useAction } from "../../shared/useAction";
 import {
@@ -66,7 +66,14 @@ const importTitleOptions = computed(() => [
   { value: "clean", label: translate("自动精简") },
   { value: "keep", label: translate("保留原名") },
 ]);
-const privacyAction = ref<PrivacyAction>(props.status.privacyAction ?? "hide");
+// Refresh untouched fields when another administrator saves a change. Do not
+// send stale privacy values when saving an unrelated system setting.
+const savedAutoHide = computed(() => props.status.autoHideGallery ?? true);
+const savedAction = computed(() => props.status.privacyAction ?? "hide");
+const autoHideGallery = ref(savedAutoHide.value);
+const privacyAction = ref<PrivacyAction>(savedAction.value);
+watch(savedAutoHide, (value) => (autoHideGallery.value = value));
+watch(savedAction, (value) => (privacyAction.value = value));
 const privacyOptions = computed<{ value: PrivacyAction; label: string }[]>(
   () => [
     { value: "hide", label: translate("快速隐藏") },
@@ -104,7 +111,14 @@ function save() {
       body: {
         locale: siteLocale.value,
         videoPosition: videoPosition.value,
-        privacyAction: privacyAction.value,
+        privacyAction:
+          privacyAction.value === savedAction.value
+            ? undefined
+            : privacyAction.value,
+        autoHideGallery:
+          autoHideGallery.value === savedAutoHide.value
+            ? undefined
+            : autoHideGallery.value,
         cleanImportTitles: importTitles.value === "clean",
         backupRetentionDays: backupRetentionDays.value,
         hours: hours.value,
@@ -178,6 +192,26 @@ function save() {
             />
             <small>{{
               $t("适用于所有成员。Shift + Esc 始终快速隐藏画廊。")
+            }}</small>
+          </div>
+          <div class="setting">
+            <span id="auto-hide-label">{{ $t("后台自动隐藏画廊") }}</span>
+            <button
+              type="button"
+              class="auto-hide"
+              role="switch"
+              aria-labelledby="auto-hide-label"
+              aria-describedby="auto-hide-hint"
+              :aria-checked="autoHideGallery"
+              @click="
+                autoHideGallery = !autoHideGallery;
+                note = '';
+              "
+            ></button>
+            <small id="auto-hide-hint">{{
+              $t(
+                "适用于所有成员。关闭后，从后台返回时通过会话校验即可继续浏览。手动隐藏仍然有效。",
+              )
             }}</small>
           </div>
           <div class="setting">
@@ -353,6 +387,31 @@ function save() {
   border-bottom: 1px solid var(--line);
   font-size: 14px;
 }
+.auto-hide {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  width: 44px;
+  height: 26px;
+  padding: 3px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--muted);
+  cursor: pointer;
+}
+.auto-hide::before {
+  content: "";
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: white;
+}
+.auto-hide[aria-checked="true"] {
+  justify-content: flex-end;
+  background: var(--button);
+}
 .setting small {
   grid-column: 1/-1;
   font-size: 12px;
@@ -397,6 +456,7 @@ function save() {
     grid-column: 1;
   }
   .setting :deep(.yo-select-trigger),
+  .setting .auto-hide,
   .setting input {
     grid-column: 2;
     grid-row: 1/3;

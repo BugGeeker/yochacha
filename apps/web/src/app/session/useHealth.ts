@@ -8,14 +8,19 @@ export function healthy(value: unknown) {
     value.status === "ok"
   );
 }
-export function useHealth() {
+export function useHealth(onStillHealthy: () => void) {
   const connected = ref<boolean | null>(null);
   let timer: number;
+  let sequence = 0;
   async function retry() {
+    const ticket = ++sequence;
     try {
-      connected.value = healthy(await health(AbortSignal.timeout(4000)));
+      const ok = healthy(await health(AbortSignal.timeout(4000)));
+      if (ticket !== sequence) return;
+      if (ok && connected.value) onStillHealthy();
+      connected.value = ok;
     } catch {
-      connected.value = false;
+      if (ticket === sequence) connected.value = false;
     }
   }
   onMounted(() => {

@@ -51,7 +51,7 @@ async function adminOnly(member, admin, target, encrypted) {
       adminPassword: pass,
       confirm: true,
     },
-    updateSettings: { hours: 12, encrypted },
+    updateSettings: { hours: 12, encrypted, autoHideGallery: false },
     listUsers: undefined,
     createUser: { username: "extra", password: pass },
     setFnosPermission: { enabled: true, username: target.username },
@@ -83,7 +83,12 @@ function checkStatus(status, ready, admin) {
     "fixed",
   ])
     assert.equal(Object.hasOwn(status, field), admin, field);
-  for (const field of ["videoPosition", "hours", "cleanImportTitles"])
+  for (const field of [
+    "videoPosition",
+    "hours",
+    "cleanImportTitles",
+    "autoHideGallery",
+  ])
     assert.equal(Object.hasOwn(status, field), ready, field);
   if (!ready) {
     assert.equal(status.processing, null);
@@ -136,6 +141,29 @@ async function run(encrypted) {
     const alice = await activate(a, "alice");
     const bob = await activate(b, "bob");
     await adminOnly(a, admin, bob, encrypted);
+    assert.equal((await a("status")).autoHideGallery, true);
+    const settings = { hours: 24, encrypted };
+    await admin(
+      "admin/settings",
+      { ...settings, autoHideGallery: false },
+      "PATCH",
+    );
+    assert.equal((await b("status")).autoHideGallery, false);
+    await admin(
+      "admin/settings",
+      { ...settings, privacyAction: "blur" },
+      "PATCH",
+    );
+    await s.restart();
+    const saved = await a("status");
+    assert.equal(saved.autoHideGallery, false);
+    assert.equal(saved.privacyAction, "blur");
+    await admin(
+      "admin/settings",
+      { ...settings, autoHideGallery: true },
+      "PATCH",
+    );
+    assert.equal((await b("status")).privacyAction, "blur");
 
     const image = fixture();
     const input = {

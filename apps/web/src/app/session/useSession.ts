@@ -6,7 +6,7 @@ import {
 } from "../../features/media/distribution";
 import { applyStatus } from "../../locale";
 import { subscribeEvents } from "@yochacha/api-client";
-import { ref, watch, onUnmounted } from "vue";
+import { computed, ref, watch, onUnmounted } from "vue";
 import { useRouter } from "vue-router";
 import {
   onExpired,
@@ -22,31 +22,56 @@ import { useHealth } from "./useHealth";
 import { useMaintenance } from "../maintenance/useMaintenance";
 export function useSession() {
   const router = useRouter();
-  const { connected, retry } = useHealth();
   const status = ref<Status>(),
     renamed = ref(false),
-    masked = ref(false),
+    mask = ref<"automatic" | "manual" | "leaving" | "changed">(),
+    checking = ref(false),
+    reconnecting = ref(false),
     failure = ref(""),
     pulse = ref(0);
+  // A lifecycle check can temporarily conceal a live view without asking the
+  // user to resume. Only an automatic mask follows the system preference.
+  const masked = computed(() =>
+    mask.value === "automatic"
+      ? status.value?.autoHideGallery !== false
+      : !!mask.value,
+  );
   let seq = 0;
+  let away = false;
+  let statusFailed = false;
+  // The status endpoint may recover without a health or event-stream transition.
+  const { connected, retry } = useHealth(() => {
+    if (statusFailed) void refresh();
+  });
   const { maintenance, restoring, task } = useMaintenance(
     status,
     failure,
-    masked,
+    () => {
+      seq++;
+      reconnecting.value = false;
+      checking.value = away && !!status.value?.user;
+      if (!status.value?.user || mask.value === "automatic")
+        mask.value = undefined;
+    },
   );
   const activity = useRenewal(() =>
-    masked.value || restoring.value ? null : status.value?.user,
+    masked.value || checking.value || restoring.value
+      ? null
+      : status.value?.user,
   );
-  async function resume() {
-    const original = status.value?.user?.sessionId;
-    await refresh();
-    if (failure.value || restoring.value || !status.value?.user) return;
-    masked.value = false;
-    if (original === status.value.user.sessionId) activity();
+  function automatic() {
+    if (!status.value?.user) return;
+    mask.value ??= "automatic";
+    checking.value = true;
   }
   const unsubscribe = onExpired(end);
-  async function refresh() {
+  const refresh = () => checkStatus(false);
+  const resume = () => checkStatus(true);
+  async function checkStatus(resumeRequested: boolean) {
+    if (mask.value === "leaving" || restoring.value || !connected.value) return;
+    statusFailed = false;
     const ticket = ++seq;
+    const previous = status.value?.user;
     const toneTicket = toneVersion();
     try {
       // Only retry transport failures on the read-only status request.
@@ -54,7 +79,7 @@ export function useSession() {
       let next: Status;
       for (let attempt = 0; ; attempt++) {
         try {
-          next = await getStatus();
+          next = await getStatus(AbortSignal.timeout(15000));
           break;
         } catch (error) {
           if (!(error instanceof TypeError) || attempt >= 2) throw error;
@@ -74,11 +99,35 @@ export function useSession() {
       applySkinTone(next, toneTicket);
       status.value = next;
       failure.value = "";
-      if (!next.user) masked.value = false;
+      const user = next.user;
+      reconnecting.value = false;
+      checking.value = away && !!user;
+      if (!user) {
+        mask.value = undefined;
+      } else if (
+        previous?.step === "ready" &&
+        user.step === "ready" &&
+        (previous.id !== user.id || previous.sessionId !== user.sessionId)
+      ) {
+        // Another tab replaced the cookie. Never resume the old view.
+        mask.value = "changed";
+        void router.replace("/");
+      } else if (!away && connected.value && !restoring.value) {
+        if (resumeRequested) {
+          mask.value = undefined;
+          if (user.step === "ready") activity();
+        } else if (
+          mask.value === "automatic" &&
+          (user.step !== "ready" || next.autoHideGallery === false)
+        ) {
+          mask.value = undefined;
+        }
+      }
     } catch (e) {
       if (ticket !== seq) return;
+      statusFailed = true;
       failure.value = message(e);
-      masked.value = true;
+      automatic();
     }
   }
   // Refresh the release tag and storage eligibility on settings navigation. A failed optional
@@ -103,8 +152,12 @@ export function useSession() {
     },
   );
   watch(connected, (ok) => {
-    if (ok) void refresh();
-    else if (status.value?.user) masked.value = true;
+    if (ok) recheck();
+    else {
+      seq++;
+      reconnecting.value = true;
+      automatic();
+    }
   });
   function end() {
     void router.replace("/");
@@ -112,7 +165,8 @@ export function useSession() {
     useDistribution("");
     applySkinTone();
     status.value = undefined;
-    masked.value = false;
+    mask.value = undefined;
+    checking.value = false;
     void refresh();
   }
   function renamedAccount() {
@@ -130,39 +184,68 @@ export function useSession() {
   }
   async function leave(lock: boolean) {
     confirmLogout.value = false;
-    masked.value = true;
+    seq++;
+    mask.value = "leaving";
     try {
       if (lock) await lockAll();
       else await withSessionCookie(() => logout());
       end();
     } catch (e) {
-      failure.value = message(e);
+      if (mask.value === "leaving") {
+        mask.value = "manual";
+        failure.value = message(e);
+      }
     }
   }
   function key(e: KeyboardEvent) {
     if (e.key === "Escape" && e.shiftKey && status.value?.user) {
       e.preventDefault();
       e.stopPropagation();
-      masked.value = true;
+      hide();
     }
   }
-  function visibility() {
-    if (!document.hidden) void refresh();
-  }
   function hide() {
-    if (status.value?.user) masked.value = true;
+    if (!status.value?.user || mask.value === "leaving") return;
+    // A pending click on Continue must not undo a newer manual hide.
+    seq++;
+    mask.value = "manual";
+    reconnecting.value = false;
+    checking.value = false;
+  }
+  function pageHide() {
+    away = true;
+    automatic();
+  }
+  function returned() {
+    away = false;
+    recheck();
+  }
+  function recheck() {
+    checking.value = !!status.value?.user;
+    if (connected.value === false) void retry();
+    else void refresh();
+  }
+  function pageShow(event: PageTransitionEvent) {
+    if ((event.persisted || away) && !document.hidden) returned();
+  }
+  function visibility() {
+    if (!document.hidden) return returned();
+    away = true;
+    checking.value = !!status.value?.user;
   }
   window.addEventListener("session-ended", end);
   window.addEventListener("username-changed", renamedAccount);
   window.addEventListener("keydown", key, true);
-  window.addEventListener("pagehide", hide);
+  window.addEventListener("pagehide", pageHide);
+  window.addEventListener("pageshow", pageShow);
   document.addEventListener("visibilitychange", visibility);
   onUnmounted(() => {
     unsubscribe();
     window.removeEventListener("session-ended", end);
     window.removeEventListener("username-changed", renamedAccount);
     window.removeEventListener("keydown", key, true);
-    window.removeEventListener("pagehide", hide);
+    window.removeEventListener("pagehide", pageHide);
+    window.removeEventListener("pageshow", pageShow);
     document.removeEventListener("visibilitychange", visibility);
   });
   watch(
@@ -179,9 +262,10 @@ export function useSession() {
           jobs: () => pulse.value++,
           disconnected() {
             if (restoring.value) return;
-            hide();
+            automatic();
             void refresh();
           },
+          reconnected: recheck,
         }),
       );
     },
@@ -192,6 +276,9 @@ export function useSession() {
     status,
     renamed,
     masked,
+    checking,
+    reconnecting,
+    leaving: computed(() => mask.value === "leaving"),
     failure,
     pulse,
     restoring,

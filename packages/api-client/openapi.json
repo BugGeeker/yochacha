@@ -862,6 +862,12 @@
       },
       "Config": {
         "properties": {
+          "autoHideGallery": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "backupRetentionDays": {
             "format": "int64",
             "type": [
@@ -3622,6 +3628,9 @@
       },
       "Status": {
         "properties": {
+          "autoHideGallery": {
+            "type": "boolean"
+          },
           "backupRetentionDays": {
             "format": "int64",
             "type": "integer"

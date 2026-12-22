@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { defineAsyncComponent } from "vue";
+import { defineAsyncComponent, watch } from "vue";
 import { distributionNotice } from "./features/media/distribution";
 import { progress } from "./features/backup/progress";
 import { Meter, Button, EyeOff, LockKeyhole, Mark } from "@yochacha/ui";
@@ -19,6 +19,9 @@ const {
   status,
   renamed,
   masked,
+  checking,
+  reconnecting,
+  leaving,
   failure,
   pulse,
   restoring,
@@ -32,6 +35,19 @@ const {
   leave,
 } = useSession();
 provideImageVisibility(status);
+// Keep the page and its scroll position mounted during a brief check. Cover
+// teleported dialogs too, and only reveal the DOM after Vue applies the result.
+watch(
+  () =>
+    checking.value &&
+    !masked.value &&
+    !failure.value &&
+    connected.value &&
+    !restoring.value,
+  (pending) =>
+    document.documentElement.classList.toggle("checking-session", !!pending),
+  { flush: "post" },
+);
 </script>
 <template>
   <main v-if="restoring" class="center stack">
@@ -61,7 +77,19 @@ provideImageVisibility(status);
       >{{ $t("重新连接") }}</Button
     >
   </main>
-  <main v-else-if="!status" class="center"><Mark /></main>
+  <!-- After a disconnect, wait for status before mounting any account data.
+       Shared views must also reload their grant on an ordinary return. -->
+  <main
+    v-else-if="
+      !status ||
+      leaving ||
+      reconnecting ||
+      (checking && !masked && $route.name === 'shared')
+    "
+    class="center"
+  >
+    <Mark />
+  </main>
   <main v-else-if="masked" class="center stack">
     <EyeOff />
     <h1>{{ $t("画廊已隐藏") }}</h1>
@@ -124,6 +152,14 @@ provideImageVisibility(status);
     @confirm="leave(false)"
   />
 </template>
+
+<style>
+.checking-session body,
+.checking-session body * {
+  visibility: hidden !important;
+  transition: none !important;
+}
+</style>
 
 <style scoped>
 .media-notice {

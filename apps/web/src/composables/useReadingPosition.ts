@@ -112,6 +112,11 @@ export function useReadingPosition(page: () => string, count: () => number) {
   });
   window.addEventListener("scroll", scroll, { passive: true });
   const save = () => capture();
+  // A phone may discard a background tab without firing pagehide.
+  const saveIfHidden = () => {
+    if (document.hidden) capture();
+  };
+  document.addEventListener("visibilitychange", saveIfHidden);
   window.addEventListener("pagehide", save, true);
   onBeforeUnmount(() => {
     capture();
@@ -121,6 +126,7 @@ export function useReadingPosition(page: () => string, count: () => number) {
     clearTimeout(settle);
     for (const event of inputs) window.removeEventListener(event, interrupt);
     window.removeEventListener("scroll", scroll);
+    document.removeEventListener("visibilitychange", saveIfHidden);
     window.removeEventListener("pagehide", save, true);
   });
   function begin() {

@@ -10,7 +10,7 @@ import {
 export function useMaintenance(
   status: Ref<Status | undefined>,
   failure: Ref<string>,
-  masked: Ref<boolean>,
+  onRestored: () => void,
 ) {
   const router = useRouter();
   const restoring = ref(false),
@@ -28,7 +28,6 @@ export function useMaintenance(
         if (!state.maintenance) {
           clearInterval(interval);
           interval = 0;
-          restoring.value = false;
           const initiator = proof;
           if (initiator && (state.setup || state.user)) {
             const detail = await restoreStatus({
@@ -42,8 +41,9 @@ export function useMaintenance(
           }
           proof = undefined;
           task.value = undefined;
-          masked.value = false;
           status.value = state;
+          onRestored();
+          restoring.value = false;
           if (!state.user) void router.replace("/");
           else if (state.user.admin && initiator)
             void router.replace({ query: { panel: "settings" } });

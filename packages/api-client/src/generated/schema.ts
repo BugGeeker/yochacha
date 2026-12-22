@@ -1637,6 +1637,7 @@ export interface components {
             items: components["schemas"]["Summary"][];
         };
         Config: {
+            autoHideGallery?: boolean | null;
             /** Format: int64 */
             backupRetentionDays?: number | null;
             cleanImportTitles?: boolean | null;
@@ -2313,6 +2314,7 @@ export interface components {
             password: string;
         };
         Status: {
+            autoHideGallery?: boolean;
             /** Format: int64 */
             backupRetentionDays?: number;
             cdn?: boolean | null;

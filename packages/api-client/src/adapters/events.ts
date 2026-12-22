@@ -1,25 +1,44 @@
 import { eventsUrl } from "../generated/client";
-// 网络中断由浏览器自动重连。收到锁定或维护事件时由服务终止当前订阅。
 export function subscribeEvents(handlers: {
   jobs: () => void;
   locked: () => void;
   maintenance: () => void;
   disconnected: () => void;
+  reconnected?: () => void;
 }) {
-  const source = new EventSource(eventsUrl());
   let previous = "";
-  const close = () => source.close();
-  for (const type of ["locked", "maintenance"] as const)
-    source.addEventListener(type, () => {
-      close();
-      handlers[type]();
+  let interrupted = false;
+  let retry: number | undefined;
+  let source: EventSource;
+  function close() {
+    clearTimeout(retry);
+    source.close();
+  }
+  function connect() {
+    source = new EventSource(eventsUrl());
+    for (const type of ["locked", "maintenance"] as const)
+      source.addEventListener(type, () => {
+        close();
+        handlers[type]();
+      });
+    source.addEventListener("jobs", (event) => {
+      if (event.data !== previous) {
+        previous = event.data;
+        handlers.jobs();
+      }
     });
-  source.addEventListener("jobs", (event) => {
-    if (event.data !== previous) {
-      previous = event.data;
-      handlers.jobs();
-    }
-  });
-  source.onerror = handlers.disconnected;
+    source.onerror = () => {
+      // 浏览器会自行重连网络中断的流。HTTP 错误可能彻底关闭订阅，需重新建立。
+      if (source.readyState === EventSource.CLOSED)
+        retry = window.setTimeout(connect, 3000);
+      if (!interrupted) handlers.disconnected();
+      interrupted = true;
+    };
+    source.onopen = () => {
+      if (interrupted) handlers.reconnected?.();
+      interrupted = false;
+    };
+  }
+  connect();
   return close;
 }
