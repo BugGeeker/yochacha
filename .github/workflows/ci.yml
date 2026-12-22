@@ -18,11 +18,13 @@ jobs:
         with:
           node-version: 22.22.3
       - run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg sqlite3 poppler-utils poppler-data
+          sudo sed -i "s|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g" /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y ffmpeg sqlite3 poppler-utils poppler-data
+      - run: |
           corepack enable
           pnpm install --frozen-lockfile
-          cargo fetch --locked
+      - run: cargo fetch --locked
       - run: ffprobe -v error -/headers /dev/stdin -version </dev/null
       - uses: actions/cache@v5
         with:
