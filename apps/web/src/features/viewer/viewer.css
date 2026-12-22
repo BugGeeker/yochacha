@@ -24,13 +24,29 @@
   touch-action: pan-y pinch-zoom;
   user-select: none;
 }
+.viewer[open].image-viewer {
+  animation: none;
+  overflow: hidden;
+}
+html:has(.image-viewer[open]) {
+  overflow: hidden;
+}
+.image-viewer .viewer-viewport {
+  touch-action: none;
+  overscroll-behavior: none;
+}
+.image-viewer .frame:not(.zoom) {
+  overflow: clip;
+}
+.image-viewer .frame img,
+.image-viewer .frame .tone-image,
+.image-viewer .viewer-slide.current > * {
+  transform: var(--image-transform, none);
+}
 html:has(.viewer[open]),
 .viewer[open],
 .viewer .frame {
   overscroll-behavior-x: none;
-}
-.viewer .frame.zoom {
-  touch-action: pan-y pinch-zoom;
 }
 .viewer-track {
   position: relative;

@@ -412,18 +412,26 @@ export function useGallery(
   watch(
     () => route.query.media,
     (id, prior) => {
-      if (!cid.value || loading.value) return;
-      if (typeof id === "string" && viewing.value == null) refresh();
-      // The viewer may have advanced far enough to evict the originating page.
-      const saved = history.state?.reading;
       if (
-        prior &&
-        !id &&
-        saved?.page === page.value &&
-        saved.anchor &&
-        !displayed.value.some((c) => c.id === saved.anchor)
+        cid.value &&
+        !loading.value &&
+        typeof id === "string" &&
+        viewing.value == null
       )
+        refresh();
+      // Back restores the reader's own history entry. Wait for the dialog to
+      // release focus and the scroll lock before measuring the original row.
+      const saved = history.state?.reading;
+      if (!prior || id || saved?.page !== page.value || !saved.anchor) return;
+      if (cid.value && !displayed.value.some((c) => c.id === saved.anchor)) {
+        // The viewer may have advanced far enough to evict the originating page.
         void load();
+      } else if (reading.value) {
+        void position.restore(
+          saved,
+          () => !route.query.media && saved.page === page.value,
+        );
+      }
     },
   );
   watch(page, () => void load(), { immediate: true });

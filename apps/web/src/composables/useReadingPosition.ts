@@ -54,16 +54,19 @@ export function useReadingPosition(page: () => string, count: () => number) {
     window.addEventListener(event, interrupt, { passive: true });
   // Prefer a stable item and fractional offset over a document coordinate.
   // A collection may discard the entire page above this item on the next render.
-  function snapshot(force = false): Position {
+  function snapshot(force = false, anchor?: string): Position {
     const pos: Position = { page: page(), y: window.scrollY, count: count() };
-    if (!force && !pos.y) return pos;
+    if (!force && !pos.y && !anchor) return pos;
     const reader = document.querySelector(".reader");
     const mark = innerHeight / 2;
     const bounds = reader?.getBoundingClientRect();
     const x = bounds ? bounds.left + bounds.width / 2 : innerWidth / 2;
-    let item = document
-      .elementFromPoint(x, mark)
-      ?.closest<HTMLElement>("[data-reading]");
+    // The tapped image can differ from the item at the screen centre.
+    let item =
+      (anchor && reader ? document.getElementById("read-" + anchor) : null) ??
+      document
+        .elementFromPoint(x, mark)
+        ?.closest<HTMLElement>("[data-reading]");
     // The center can fall in a gutter or be covered by a dialog.
     if (!item) {
       let best = Infinity;
@@ -86,10 +89,10 @@ export function useReadingPosition(page: () => string, count: () => number) {
     }
     return pos;
   }
-  function capture(updateLink = false) {
+  function capture(updateLink = false, anchor?: string) {
     if (returning) return;
     if (active !== page() || history.state?.current !== route.fullPath) return;
-    const pos = snapshot();
+    const pos = snapshot(false, anchor);
     const content = document.querySelector(".reader");
     history.replaceState({ ...history.state, reading: pos }, "");
     if (updateLink && content && !route.query.media && !route.query.panel) {
@@ -106,9 +109,11 @@ export function useReadingPosition(page: () => string, count: () => number) {
     clearTimeout(pending);
     pending = window.setTimeout(() => capture(true), 350);
   }
-  const release = router.beforeEach(() => {
+  const release = router.beforeEach((to, from) => {
     clearTimeout(pending);
-    capture();
+    const media =
+      to.path === from.path && !from.query.media ? to.query.media : undefined;
+    capture(false, typeof media === "string" ? media : undefined);
   });
   window.addEventListener("scroll", scroll, { passive: true });
   const save = () => capture();
@@ -156,12 +161,16 @@ export function useReadingPosition(page: () => string, count: () => number) {
     let y = pos?.y ?? 0;
     if (pos?.anchor) {
       const item = document.getElementById("read-" + pos.anchor);
-      if (item)
+      if (item) {
+        // Closing a modal can change the root scroll container. Flush layout
+        // before reading scrollY so both coordinates refer to the same frame.
+        const rect = item.getBoundingClientRect();
         y =
           window.scrollY +
-          item.getBoundingClientRect().top +
+          rect.top +
           item.offsetHeight * (pos.offset ?? 0) -
           innerHeight / 2;
+      }
     }
     if (pos) window.scrollTo(0, y);
     restoring.value = undefined;

@@ -126,12 +126,23 @@ const slides = computed<Slide[]>((prior) =>
 );
 const neighbor = (direction: -1 | 1) =>
   direction === 1 ? next.value : previous.value;
-const { track, start, drag, end, cancel, reset, move, toggleZoom } =
-  useViewerSwipe(
-    zoom,
-    (direction) => !!props.items[neighbor(direction)],
-    (direction) => emit("go", neighbor(direction)),
-  );
+const {
+  track,
+  pointerDown,
+  start,
+  drag,
+  end,
+  cancel,
+  reset,
+  move,
+  toggleZoom,
+} = useViewerSwipe(
+  zoom,
+  (direction) => !!props.items[neighbor(direction)],
+  (direction) => emit("go", neighbor(direction)),
+  () => card.value?.kind === "image",
+  () => emit("close"),
+);
 
 function stop() {
   if (video.value) {
@@ -181,12 +192,12 @@ watch(
 );
 onMounted(() => {
   previousOverflow = document.body.style.overflow;
-  box.value?.showModal();
   document.body.style.overflow = "hidden";
+  box.value?.showModal();
 });
 onBeforeUnmount(() => {
-  document.body.style.overflow = previousOverflow;
   box.value?.close();
+  document.body.style.overflow = previousOverflow;
   stop();
 });
 </script>
@@ -194,6 +205,7 @@ onBeforeUnmount(() => {
   <dialog
     ref="box"
     class="viewer"
+    :class="{ 'image-viewer': card?.kind === 'image' }"
     :aria-label="$t('作品预览')"
     @cancel.prevent="emit('close')"
     @keydown.left="card?.kind !== 'pdf' && move(-1)"
@@ -231,7 +243,7 @@ onBeforeUnmount(() => {
       </header>
       <div
         class="viewer-viewport"
-        @touchstart.passive="start"
+        @touchstart="start"
         @touchmove="drag"
         @touchend="end"
         @touchcancel="cancel"
@@ -241,6 +253,7 @@ onBeforeUnmount(() => {
             v-for="{ item, position, posterId } in slides"
             :key="item.id"
             class="viewer-slide"
+            :class="{ current: position === 0 }"
             aria-hidden="true"
             :style="{ transform: `translate3d(${position * 100}%, 0, 0)` }"
           >
@@ -308,6 +321,7 @@ onBeforeUnmount(() => {
               :class="{ pending: !loaded }"
               @load="ready"
               :retries="3"
+              @pointerdown="pointerDown"
               @click="toggleZoom"
               @error="fallback"
             />
