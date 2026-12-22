@@ -174,7 +174,7 @@ pub(super) async fn split_failed(tx: &mut Tx<'_>, task: &str, batch: &str) -> Re
         // Move only unfilled placeholders to a retry batch. Keep their original keys,
         // destination, and preference revision. Local upload completeness stays strict.
         let new = crate::state::id();
-        sqlx::query("INSERT INTO imports(id,owner,request,created,processing,revision,fnos_task) SELECT ?1,owner,?1,created,processing,revision,fnos_task FROM imports WHERE id=?2 AND fnos_task=?3").bind(&new).bind(batch).bind(task).execute(&mut **tx).await?;
+        sqlx::query("INSERT INTO imports(id,owner,request,created,processing,revision,fnos_task,title) SELECT ?1,owner,?1,created,processing,revision,fnos_task,title FROM imports WHERE id=?2 AND fnos_task=?3").bind(&new).bind(batch).bind(task).execute(&mut **tx).await?;
         sqlx::query("UPDATE assets SET batch=? WHERE batch=? AND original_size IS NULL AND id IN (SELECT asset FROM fnos_items WHERE task=? AND reason IS NOT NULL)").bind(&new).bind(batch).bind(task).execute(&mut **tx).await?;
     }
     Ok(())

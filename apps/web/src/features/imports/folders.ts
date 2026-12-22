@@ -81,6 +81,18 @@ export function parseFolder(folder: string, batch = false) {
   };
 }
 
+export function batchTitle(entries: Pick<Entry, "folder">[], locale?: string) {
+  const names = new Set<string>();
+  for (const entry of entries) {
+    const name = entry.folder.split("/")[0]?.trim();
+    if (name) names.add(name);
+  }
+  if (!names.size) return undefined;
+  return [...names]
+    .sort(new Intl.Collator(locale, { numeric: true }).compare)
+    .join("、");
+}
+
 // Resolve the collection once for all of its descendants. The existing
 // media layout is a hint for a directory with no files of its own, never
 // a filter on which of its children can follow.

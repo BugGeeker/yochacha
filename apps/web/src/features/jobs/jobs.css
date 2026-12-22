@@ -145,6 +145,17 @@ progress::-webkit-progress-value {
 .job strong {
   min-width: 0;
 }
+.job-name {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.job-name .path {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .notice {
   color: #f2c98d;
   font-size: 13px;

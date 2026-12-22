@@ -1488,6 +1488,7 @@ export interface components {
             items: components["schemas"]["Item"][];
             processing: components["schemas"]["Processing"];
             request: string;
+            title?: string | null;
         };
         Card: {
             author: string | null;
@@ -1798,6 +1799,7 @@ export interface components {
             processing: components["schemas"]["Processing"];
             request: string;
             scan: string;
+            title?: string | null;
         };
         FnosPage: {
             items: components["schemas"]["FnosEntry"][];
@@ -1874,6 +1876,7 @@ export interface components {
             issue?: number;
             kind: string;
             name: string;
+            path?: string | null;
             studio?: string | null;
             studioId?: string | null;
         };
@@ -1895,6 +1898,7 @@ export interface components {
             notice: string | null;
             /** Format: int64 */
             original: number;
+            path: string;
             /** Format: int64 */
             progress: number;
             state: components["schemas"]["JobState"];

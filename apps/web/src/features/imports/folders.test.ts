@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  batchTitle,
   groupFiles,
   parseFolder,
   groupKey,
@@ -546,4 +547,10 @@ it("外层没有散图仍保留两集，指定创作者或已有作品集优先"
   expect(
     groupFiles([file("甲/海岸 4K 70P1V 2GB")]).folders[0]!.group.title,
   ).toBe("海岸 4K");
+});
+
+it("批次名称取所选文件夹的顶层目录名", () => {
+  expect(batchTitle([file(""), file("")])).toBeUndefined();
+  expect(batchTitle([file("海岸"), file("海岸/图包")])).toBe("海岸");
+  expect(batchTitle([file("B/01"), file("A"), file("A/视频")])).toBe("A、B");
 });

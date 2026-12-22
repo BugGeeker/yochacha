@@ -14,17 +14,19 @@ test("大批次按需加载、历史筛选和移动端补传分页", async ({ pa
       headers: { "x-yochacha": "1" },
       data: await loginBody(s.base, login),
     });
-    const start = () =>
+    const start = (title) =>
       a("imports", {
         processing: {},
         request: password(),
+        ...(title ? { title } : {}),
         items: Array.from({ length: 41 }, (_, i) => ({
           kind: "image",
           name: "photo-" + i + ".png",
+          path: (title ? "旅行相册/" : "") + "photo-" + i + ".png",
         })),
       });
     const pending = await start(),
-      batch = await start();
+      batch = await start("旅行相册");
     const firstPage = await a("imports");
     expect(firstPage.total).toBe(2);
     expect(firstPage.items).toHaveLength(1);
@@ -57,10 +59,18 @@ test("大批次按需加载、历史筛选和移动端补传分页", async ({ pa
     const summary = await a("jobs?grouped=true");
     expect(summary.items).toEqual([]);
     expect(summary.groups).toMatchObject([
-      { id: batch.id, attention: 41, remaining: 41, total: 10041 },
+      {
+        id: batch.id,
+        title: "旅行相册",
+        attention: 41,
+        remaining: 41,
+        total: 10041,
+      },
     ]);
     expect(summary.incomplete).toBe(1);
     expect((await a("jobs")).groups).toEqual(summary.groups);
+    const detail = await a("jobs?batch=" + batch.id + "&limit=500");
+    expect(detail.items[0].path).toMatch(/^旅行相册\/photo-/);
     const notices = await a("jobs?notices=true");
     expect(notices.groups).toEqual([]);
     expect(notices.notices).toBe(1);
@@ -85,6 +95,7 @@ test("大批次按需加载、历史筛选和移动端补传分页", async ({ pa
     expect(requests.every((url) => url.includes("grouped=true"))).toBeTruthy();
     await panel.locator(".group-info").click();
     await expect(panel.locator(".job")).toHaveCount(20);
+    await expect(panel.locator(".job .path").first()).toHaveText("旅行相册");
     await click("下一页");
     await click("下一页");
     await expect(panel.locator(".job")).toHaveCount(1);

@@ -241,6 +241,12 @@
           },
           "request": {
             "type": "string"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -1603,6 +1609,12 @@
           },
           "scan": {
             "type": "string"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -1905,6 +1917,12 @@
           "name": {
             "type": "string"
           },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "studio": {
             "type": [
               "string",
@@ -1987,6 +2005,9 @@
             "format": "int64",
             "type": "integer"
           },
+          "path": {
+            "type": "string"
+          },
           "progress": {
             "format": "int64",
             "type": "integer"
@@ -2005,6 +2026,7 @@
         "required": [
           "id",
           "title",
+          "path",
           "batch",
           "expires",
           "state",

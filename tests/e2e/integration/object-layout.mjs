@@ -153,6 +153,7 @@ try {
         DROP VIEW collection_layout;
         DROP INDEX collection_series;
         ALTER TABLE collection_items DROP COLUMN series_position;
+        ALTER TABLE assets DROP COLUMN path;
         ALTER TABLE assets DROP COLUMN pending_manual;
         DROP TABLE pdf_positions;
         DROP INDEX assets_category;
@@ -168,6 +169,7 @@ try {
         ALTER TABLE assets DROP COLUMN pending_audience;
         DROP TABLE library_categories;
         DROP INDEX task_batches;
+        ALTER TABLE imports DROP COLUMN title;
         ALTER TABLE imports DROP COLUMN fnos_task;
         DROP TABLE fnos_groups;
         DROP TABLE fnos_items;
@@ -208,7 +210,7 @@ try {
   await wait(() => state()?.cursor);
   assert(!existsSync(stale) && existsSync(foreign));
   await s.stop();
-  assert.equal(query(library, "PRAGMA user_version")[0].user_version, 23);
+  assert.equal(query(library, "PRAGMA user_version")[0].user_version, 25);
   if (v13) {
     const result = spawnSync(v13, [], {
       encoding: "utf8",
@@ -267,7 +269,7 @@ try {
     server: true,
     source: v13 ? previous : snapshot,
   });
-  assert.equal(plan.manifest.schema, v13 ? 13 : 23);
+  assert.equal(plan.manifest.schema, v13 ? 13 : 25);
   await a("admin/restores/" + plan.id + "/start", {
     ...proof,
     confirm: true,
