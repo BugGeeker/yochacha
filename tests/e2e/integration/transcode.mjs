@@ -114,21 +114,31 @@ try {
   await commit(batch);
   assert.equal((await profile()).image.format, "original");
   assert.deepEqual((await profile()).video, settings.video);
-  const large = execFileSync("ffmpeg", [
-    "-v",
-    "error",
-    "-f",
-    "lavfi",
-    "-i",
-    "testsrc2=size=1200x200",
-    "-frames:v",
-    "1",
-    "-f",
-    "image2pipe",
-    "-c:v",
-    "png",
-    "pipe:1",
-  ]);
+  const chart = (size) =>
+    execFileSync("ffmpeg", [
+      "-v",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      "testsrc2=size=" + size,
+      "-frames:v",
+      "1",
+      "-f",
+      "image2pipe",
+      "-c:v",
+      "png",
+      "pipe:1",
+    ]);
+  // Exercise the image limit independently of the 8192px video guard.
+  await main(
+    await importFile(r, chart("8256x32"), "wide.png", "", "image", {
+      image: { format: "avif" },
+    }),
+    "av1",
+    8256,
+  );
+  const large = chart("1200x200");
   const avif = await main(
     await importFile(r, large, "large.png", "", "image", {
       image: { format: "avif" },

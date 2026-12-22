@@ -53,15 +53,13 @@ pub(in crate::jobs) async fn repair(
                 )
                 .await?;
             input.poster(input.probe().await?.duration).await?.0
-        } else {
-            let data = if mime == "image/avif" {
-                task.input(&task.orig, "mov").await?.still().await?
-            } else {
-                task.image_bytes().await?
-            };
+        } else if mime == "image/avif" {
+            let data = task.input(&task.orig, "mov").await?.still().await?;
             tokio::task::spawn_blocking(move || yo_media::thumbnail(&data))
                 .await??
                 .2
+        } else {
+            task.source_thumbnail().await?.2
         };
         task.save("thumb", "image/webp", &thumb, old).await
     }

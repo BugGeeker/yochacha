@@ -137,6 +137,22 @@ impl Source {
         Ok(data)
     }
     pub async fn probe(&self) -> Result<Info> {
+        self.probe_with_limit(8192).await
+    }
+
+    // Only called for our own newly encoded still, with the import's memory
+    // reservation held. Uploaded videos keep the tighter probe limit.
+    pub async fn validate_avif(&self, expected: (i64, i64)) -> Result<()> {
+        let info = self
+            .probe_with_limit(i64::from(crate::picture::MAX_IMAGE_SIDE))
+            .await?;
+        if (info.width, info.height) != expected || info.codec != "av1" || info.audio != 0 {
+            return Err(Failure::Verify);
+        }
+        self.validate().await
+    }
+
+    async fn probe_with_limit(&self, max_side: i64) -> Result<Info> {
         let args = [
             "-show_entries",
             "format=duration:stream=codec_type,codec_name,width,height,duration,pix_fmt,color_transfer,channels,sample_aspect_ratio,field_order:stream_side_data=rotation",
@@ -158,7 +174,7 @@ impl Source {
             video["width"].as_i64().ok_or(Failure::Probe)?,
             video["height"].as_i64().ok_or(Failure::Probe)?,
         );
-        if width < 1 || height < 1 || width > 8192 || height > 8192 {
+        if width < 1 || height < 1 || width > max_side || height > max_side {
             return Err(Failure::Probe);
         }
         if video["side_data_list"][0]["rotation"].as_i64().unwrap_or(0) % 180 != 0 {

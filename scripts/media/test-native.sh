@@ -16,6 +16,14 @@ for tool in ffmpeg ffprobe pdfinfo pdftoppm; do
     linux-*) if ldd "$root/bin/$tool" | grep -E 'not found|lib(avcodec|avformat|x264|SvtAv1Enc|dav1d|poppler|png|jpeg|openjp2|freetype|fontconfig|stdc\+\+)'; then exit 1; fi ;;
   esac
 done
+# Probe the formats used by still-image imports with the packaged build.
+for codec in mjpeg png gif; do
+  info=$(ffmpeg -v error -f lavfi -i testsrc2=size=64x48 -frames:v 1 -threads 1 -c:v "$codec" -f image2pipe pipe:1 |
+    "$root/bin/ffprobe" -v error -show_entries stream=codec_name,width,height -of csv=p=0 pipe:0)
+  [[ "$info" == "$codec,64,48" ]] || { echo "Invalid $codec probe: $info" >&2; exit 1; }
+done
+info=$("$root/bin/ffprobe" -v error -show_entries stream=codec_name,width,height -of csv=p=0 deploy/images/yochacha-collections.webp)
+[[ "$info" =~ ^webp,[1-9][0-9]*,[1-9][0-9]*$ ]] || { echo "Invalid WebP probe: $info" >&2; exit 1; }
 node tests/e2e/packaging/pdf-tools.mjs "$root"
 # System ffmpeg creates the input and checks the outputs only. Poison the
 # inherited search path of the gallery to catch a broken bundled tool path.

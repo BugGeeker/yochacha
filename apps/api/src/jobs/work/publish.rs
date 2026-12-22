@@ -66,15 +66,11 @@ impl Task<'_> {
         }
         if mime == "image/avif" {
             let f = self.input(obj, "mov").await?;
-            let info = f.probe().await?;
             let expected: (i64, i64) = sqlx::query_as("SELECT width,height FROM assets WHERE id=?")
                 .bind(self.a)
                 .fetch_one(&self.app.db)
                 .await?;
-            if (info.width, info.height) != expected || info.codec != "av1" {
-                return Err(Failure::Verify.into());
-            }
-            f.validate().await?;
+            f.validate_avif(expected).await?;
         }
         Ok(())
     }

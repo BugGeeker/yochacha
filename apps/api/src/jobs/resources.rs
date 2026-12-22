@@ -95,6 +95,18 @@ fn memory_mib() -> (u64, u64) {
     {
         return (bytes >> 20, bytes >> 20);
     }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        let mut status = MEMORYSTATUSEX {
+            dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: status is writable and dwLength describes this buffer.
+        if unsafe { GlobalMemoryStatusEx(&mut status) } != 0 {
+            return (status.ullTotalPhys >> 20, status.ullAvailPhys >> 20);
+        }
+    }
     (2048, 2048)
 }
 
@@ -136,7 +148,7 @@ impl Resources {
         }
     }
     pub(super) fn pressure(&self) -> bool {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         {
             memory_mib().1 < 384
         }
@@ -156,11 +168,18 @@ impl Resources {
             };
             rc == 0 && level >= 4
         }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
         {
             false
         }
     }
+    // Keep room for input, a repaired copy, transforms and encoder scratch.
+    // The decoder checks actual output size even when the partial header had no dimensions.
+    pub(super) fn decode_budget(permit: &OwnedSemaphorePermit, bytes: u64) -> u64 {
+        let reserved = (permit.num_permits() as u64) << 20;
+        reserved.saturating_sub(bytes.saturating_mul(2)) / 6
+    }
+
     // Reserve before decoding. Oversized or unknown images run alone.
     pub(super) async fn reserve(
         &self,
@@ -175,7 +194,8 @@ impl Resources {
                 .saturating_div(1 << 20)
         } else {
             pixels.map_or(self.budget as u64, |n| {
-                96 + (bytes >> 19) + (n.saturating_mul(36) >> 20)
+                // Allow 8 decoded bytes per pixel for 16-bit RGBA.
+                96 + (bytes >> 19) + (n.saturating_mul(48) >> 20)
             })
         };
         let amount = cost.min(u64::from(self.budget)) as u32;
@@ -200,6 +220,10 @@ mod tests {
         assert_eq!(Resources::new(16, 800).cores, 1);
         let large = r.reserve(Some(40_000_000), 0, false).await;
         assert!(r.memory.try_acquire_many(512).is_err());
+        assert!(Resources::decode_budget(&large, 0) > 192 << 20);
+        let small = Resources::new(1, 512).reserve(None, 0, false).await;
+        assert!(Resources::decode_budget(&small, 0) < 64 << 20);
+        assert_eq!(Resources::decode_budget(&small, 128 << 20), 0);
         drop(large);
         assert!(r.memory.try_acquire_many(r.budget).is_ok());
     }

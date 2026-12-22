@@ -3,6 +3,25 @@ use crate::jobs::work::{Failure, Task};
 use crate::objects::file_key;
 
 impl Task<'_> {
+    // Repair and legacy migration have no trusted dimensions yet.
+    pub(super) async fn source_thumbnail(&self) -> Result<(i64, i64, Vec<u8>)> {
+        let memory = self
+            .app
+            .resources
+            .reserve(None, self.orig.size, false)
+            .await;
+        let budget = crate::jobs::Resources::decode_budget(&memory, self.orig.size);
+        if budget == 0 {
+            return Err(Failure::ImageTooLarge.into());
+        }
+        let data = self.image_bytes().await?;
+        Ok(tokio::task::spawn_blocking(move || {
+            let _permit = memory;
+            yo_media::thumbnail_with_budget(&data, budget)
+        })
+        .await??)
+    }
+
     pub(super) async fn image_bytes(&self) -> Result<Vec<u8>> {
         self.g.check()?;
         if self.orig.size > 128 << 20 {
@@ -106,15 +125,19 @@ impl Task<'_> {
                 .reserve(pixels, self.orig.size, false)
                 .await;
             self.g.check()?;
+            if crate::jobs::Resources::decode_budget(&memory, self.orig.size) == 0 {
+                return Err(Failure::ImageTooLarge.into());
+            }
             self.image_bytes().await?
         };
         self.progress(15).await?;
         // Cancellation cannot stop a running blocking codec. Keep the reservation
         // until both the codec and the async publication path have returned.
+        let budget = crate::jobs::Resources::decode_budget(&memory, data.len() as u64);
         let encoding = memory.clone();
         let out = tokio::task::spawn_blocking(move || {
             let _permit = encoding;
-            yo_media::picture(data, output, width, quality, avif)
+            yo_media::picture_with_budget(data, output, width, quality, avif, budget)
         })
         .await??;
         self.progress(60).await?;
@@ -142,7 +165,7 @@ impl Task<'_> {
                     let bytes = self.image_bytes().await?;
                     let (w, h, _) = tokio::task::spawn_blocking(move || {
                         let _permit = memory;
-                        yo_media::thumbnail(&bytes)
+                        yo_media::thumbnail_with_budget(&bytes, budget)
                     })
                     .await??;
                     self.meta(w, h, 0.).await?;

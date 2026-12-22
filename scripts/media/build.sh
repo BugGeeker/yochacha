@@ -88,9 +88,9 @@ ninja -C dav-build -j "$jobs" install
   --enable-gpl --enable-libsvtav1 --enable-libx264 --enable-libdav1d --enable-zlib \
   --pkg-config-flags=--static --enable-network --enable-protocol=file,pipe,http,tcp \
   --enable-demuxer=concat,mov,matroska,image2,image2pipe,gif,image_gif_pipe,image_jpeg_pipe,image_png_pipe,image_webp_pipe --enable-muxer=mp4,image2pipe,null \
-  --enable-decoder=libdav1d,h264,hevc,vp8,vp9,mpeg4,mjpeg,prores,png,aac,alac,ac3,eac3,mp3,opus,vorbis,flac,pcm_s16le,pcm_s24le,pcm_s16be,pcm_s24be,pcm_f32le \
+  --enable-decoder=libdav1d,h264,hevc,vp8,vp9,mpeg4,mjpeg,prores,png,webp,aac,alac,ac3,eac3,mp3,opus,vorbis,flac,pcm_s16le,pcm_s24le,pcm_s16be,pcm_s24be,pcm_f32le \
   --enable-encoder=libsvtav1,libx264,aac,png,wrapped_avframe,pcm_s16le \
-  --enable-parser=aac,ac3,av1,h264,hevc,vp8,vp9,mpeg4video,mpegaudio,opus,vorbis,flac,mjpeg \
+  --enable-parser=aac,ac3,av1,h264,hevc,vp8,vp9,mpeg4video,mpegaudio,opus,vorbis,flac,mjpeg,png,gif,webp \
   --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,aac_adtstoasc,av1_frame_merge,extract_extradata \
   --enable-filter=scale,setsar,pad,select,transpose,hflip,vflip,rotate,format,aformat,aresample,null,anull \
   "${fopts[@]}" || { tail -70 ffbuild/config.log; exit 1; }

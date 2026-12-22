@@ -102,7 +102,7 @@ struct Decoded {
     animated: bool,
 }
 
-const MAX_IMAGE_SIDE: u32 = 16384;
+pub(crate) const MAX_IMAGE_SIDE: u32 = 16384;
 const MAX_IMAGE_BYTES: u64 = 512 << 20;
 
 fn image_failure(error: image::ImageError) -> Failure {
@@ -116,7 +116,7 @@ fn image_failure(error: image::ImageError) -> Failure {
 fn find_sos(input: &[u8], from: usize) -> Option<usize> {
     let mut pos = from;
     while pos + 1 < input.len() {
-        if input[pos] == 0xFF && input[pos + 1] == 0xDA && pos + 4 <= input.len() {
+        if input[pos] == 0xFF && input[pos + 1] == 0xDA && pos + 4 < input.len() {
             let length = usize::from(u16::from_be_bytes([input[pos + 2], input[pos + 3]]));
             let components = usize::from(input[pos + 4]);
             if (1..=4).contains(&components)
@@ -220,6 +220,12 @@ fn repair_jpeg(input: &[u8]) -> Cow<'_, [u8]> {
 }
 
 fn decode(input: &[u8]) -> Result<Decoded> {
+    // Previews and profile pictures have no large-import reservation.
+    decode_limited(input, 192 << 20)
+}
+
+fn decode_limited(input: &[u8], budget: u64) -> Result<Decoded> {
+    let budget = budget.min(MAX_IMAGE_BYTES);
     let repaired = repair_jpeg(input);
     let input = repaired.as_ref();
     let mut image = ImageReader::new(Cursor::new(input))
@@ -229,7 +235,7 @@ fn decode(input: &[u8]) -> Result<Decoded> {
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_IMAGE_SIDE);
     limits.max_image_height = Some(MAX_IMAGE_SIDE);
-    limits.max_alloc = Some(MAX_IMAGE_BYTES);
+    limits.max_alloc = Some(budget);
     // Inspect the container, not byte patterns in compressed pixels or comments.
     let (mut decoder, animated): (Box<dyn ImageDecoder + '_>, bool) = match format {
         Some(ImageFormat::Png) => {
@@ -254,7 +260,7 @@ fn decode(input: &[u8]) -> Result<Decoded> {
         }
     };
     decoder.set_limits(limits).map_err(image_failure)?;
-    if decoder.total_bytes() > MAX_IMAGE_BYTES {
+    if decoder.total_bytes() > budget {
         return Err(Failure::ImageTooLarge);
     }
     let orientation = decoder.orientation().map_err(image_failure)?;
@@ -319,7 +325,11 @@ pub fn profile_picture(input: &[u8], background: bool) -> Result<(Vec<u8>, Optio
 }
 
 pub fn thumbnail(input: &[u8]) -> Result<(i64, i64, Vec<u8>)> {
-    let Decoded { img, icc, .. } = decode(input)?;
+    thumbnail_with_budget(input, 192 << 20)
+}
+
+pub fn thumbnail_with_budget(input: &[u8], budget: u64) -> Result<(i64, i64, Vec<u8>)> {
+    let Decoded { img, icc, .. } = decode_limited(input, budget)?;
     let profile = icc.as_deref().filter(|p| classify(p) == Space::Wide);
     Ok((
         img.width() as i64,
@@ -461,12 +471,23 @@ pub fn picture(
     quality: Option<u8>,
     avif_input: bool,
 ) -> Result<Picture> {
+    picture_with_budget(input, output, max_width, quality, avif_input, 192 << 20)
+}
+
+pub fn picture_with_budget(
+    input: Vec<u8>,
+    output: Output,
+    max_width: Option<u32>,
+    quality: Option<u8>,
+    avif_input: bool,
+    budget: u64,
+) -> Result<Picture> {
     let Decoded {
         img,
         format,
         icc,
         animated,
-    } = decode(&input)?;
+    } = decode_limited(&input, budget)?;
     let bytes = input.len();
     drop(input);
     let width = img.width() as i64;
@@ -657,6 +678,20 @@ mod tests {
         let image = image::load_from_memory(&cache).unwrap();
         assert_eq!((image.width(), image.height()), (960, 600));
         assert!(reading_preview(b"broken").is_none());
+    }
+
+    #[test]
+    fn truncated_scan_headers_and_low_memory_are_recoverable() {
+        let header = [0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0];
+        for n in 0..header.len() {
+            assert_eq!(find_sos(&header[..n], 0), None);
+        }
+        assert_eq!(find_sos(&header, 0), Some(0));
+        assert!(matches!(
+            decode_limited(&png(), 32),
+            Err(Failure::ImageTooLarge)
+        ));
+        assert!(decode(&png()).is_ok());
     }
 
     #[test]

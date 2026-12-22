@@ -81,9 +81,7 @@ impl Task<'_> {
                 },
             )
         } else {
-            let data = self.image_bytes().await?;
-            let (w, h, _) =
-                tokio::task::spawn_blocking(move || yo_media::thumbnail(&data)).await??;
+            let (w, h, _) = self.source_thumbnail().await?;
             (w, h, 0.)
         };
         Ok(Checked {
