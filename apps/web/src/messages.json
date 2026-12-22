@@ -3362,6 +3362,12 @@
     "破棄できるタスクはありません。",
     "버릴 수 있는 작업이 없습니다."
   ],
+  "将放弃 {count} 个未完成任务并清理其库内文件。NAS 原件和已完成的作品不受影响。此操作无法撤销。": [
+    "將放棄 {count} 個未完成任務並清理其庫內檔案。NAS 原檔和已完成的作品不受影響。此操作無法復原。",
+    "Discard {count} unfinished tasks and remove their files from the library. NAS originals and completed items will be kept. This cannot be undone.",
+    "未完了のタスク {count} 件を破棄し、該当するライブラリ内のファイルを削除します。NAS の元ファイルと完了済みの作品は保持されます。この操作は取り消せません。",
+    "미완료 작업 {count}개를 포기하고 해당 라이브러리 파일을 삭제합니다. NAS 원본과 완료된 작품은 유지됩니다. 이 작업은 되돌릴 수 없습니다."
+  ],
   "将永久删除本批次中的 {count} 个未发布文件。已完成的文件会保留。此操作无法撤销。": [
     "將永久刪除本批次中的 {count} 個未發佈檔案。已完成的檔案會保留。此操作無法復原。",
     "This permanently deletes {count} unpublished files from this batch. Completed files will be kept. This cannot be undone.",
@@ -4076,11 +4082,11 @@
     "fnOS から取り込む",
     "fnOS에서 가져오기"
   ],
-  "后台复制并保留源文件，退出登录后仍会继续。可在「处理任务」查看进度。": [
-    "確認後會在背景複製，保留原檔。登出後仍會繼續，可在「處理任務」查看進度。",
-    "Files will be copied in the background. Originals stay in place. Copying continues after sign-out. Check progress in Tasks.",
-    "元ファイルを残してバックグラウンドでコピーします。ログアウト後も続行します。進捗は処理タスクで確認できます。",
-    "원본은 유지하고 백그라운드에서 복사합니다. 로그아웃 후에도 계속되며 처리 작업에서 진행 상황을 볼 수 있습니다."
+  "后台只读导入，退出登录后仍会继续。图片提交前请保持源文件和授权可用。": [
+    "背景唯讀匯入，登出後仍會繼續。圖片提交前請保持原檔和授權可用。",
+    "Read-only imports continue after sign-out. Keep source files and access available until images are submitted.",
+    "ログアウト後も読み取り専用で取り込みます。画像の登録が済むまで元ファイルとアクセス権を維持してください。",
+    "로그아웃 후에도 읽기 전용으로 가져옵니다. 이미지 등록이 끝날 때까지 원본과 접근 권한을 유지하세요."
   ],
   "未找到可导入的图片或视频": [
     "找不到可匯入的圖片或影片",
@@ -4088,7 +4094,6 @@
     "取り込める画像や動画がありません",
     "가져올 수 있는 이미지 또는 동영상이 없습니다"
   ],
-  "正在复制": ["正在複製", "Copying", "コピー中", "복사 중"],
   "部分文件未导入": [
     "部分檔案未匯入",
     "Files skipped",
@@ -4097,11 +4102,11 @@
   ],
   "已提交": ["已提交", "Submitted", "送信済み", "제출됨"],
   "已取消": ["已取消", "Cancelled", "キャンセル済み", "취소됨"],
-  "已复制待提交": [
-    "已複製待提交",
-    "Copied, awaiting submission",
-    "コピー済み・送信待ち",
-    "복사 완료, 제출 대기"
+  "已就绪待提交": [
+    "已就緒待提交",
+    "Ready to submit",
+    "登録待ち",
+    "등록 대기 중"
   ],
   "授权到期": [
     "授權到期",
@@ -4110,11 +4115,11 @@
     "권한 만료"
   ],
   "失败明细": ["失敗明細", "Failed files", "失敗したファイル", "실패한 파일"],
-  "将清理未提交的副本，已入库的作品不受影响。": [
-    "將清除未提交的副本，已入庫的作品不受影響。",
-    "Unsubmitted copies will be removed. Imported items will be kept.",
-    "未送信のコピーを削除します。取り込み済みの作品は残ります。",
-    "제출하지 않은 사본을 정리합니다. 이미 가져온 항목은 유지됩니다."
+  "将清理未提交的结果，已入库的作品不受影响。": [
+    "將清理未提交的結果，已入庫的作品不受影響。",
+    "Unsubmitted results will be removed. Imported items will be kept.",
+    "未登録の結果を削除します。登録済みの作品は残ります。",
+    "미등록 결과를 삭제합니다. 등록된 작품은 유지됩니다."
   ],
   "重试将读取该路径下的当前文件，请先核对。": [
     "重試時會讀取該路徑下的目前檔案，請先核對。",

@@ -129,7 +129,17 @@ pub(super) async fn start(
     sqlx::query("INSERT INTO fnos_tasks(id,owner,request,created,expires,total,state) VALUES(?,?,?,?,0,?,'running')").bind(&task).bind(&u.id).bind(&req.request).bind(now()).bind(req.order.len() as i64).execute(&mut *tx).await?;
     let mut seen = HashSet::new();
     let mut ordinal = 0i64;
-    for indexes in req.order.chunks(5000) {
+    // Keep committed segments out of the open-import cleanup domain.
+    let segment = if req
+        .order
+        .iter()
+        .any(|&n| scan.items.get(n).is_some_and(|f| f.kind == "image"))
+    {
+        32
+    } else {
+        5000
+    };
+    for indexes in req.order.chunks(segment) {
         let mut items = Vec::new();
         for &n in indexes {
             let f = scan
@@ -289,7 +299,9 @@ async fn retry_stamp(app: &App, u: &User, task: &str, asset: &str, epoch: i64) -
     if !roots.contains_key(&root) {
         return Err(conflict("请在 fnOS 应用设置中添加允许访问的路径"));
     }
+    let guard = super::metadata_guard(app, u, epoch).await?;
     tokio::task::spawn_blocking(move || {
+        let _guard = guard;
         paths::FnosRef { root, path }
             .open(&roots)
             .ok()
@@ -355,9 +367,7 @@ pub(super) async fn cancel(State(app): State<App>, u: User, Path(task): Path<Str
         .bind(&u.id)
         .fetch_one(&mut *tx)
         .await?;
-    if let Some(t) = app.fnos.running.lock().unwrap().get(&task) {
-        t.cancel()
-    }
+    app.fnos.cancel_task(&task).await;
     let objects = super::cleanup(&mut tx, &u.id, Some(&task)).await?;
     tx.commit().await?;
     drop(gate);

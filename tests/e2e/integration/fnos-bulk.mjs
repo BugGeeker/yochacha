@@ -1,4 +1,4 @@
-// Optional large-library check. Use a real SQLite database and restart mid-copy.
+// Optional large-library check. Use a real SQLite database and restart mid-import.
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -89,15 +89,15 @@ try {
   assert.equal(result.submitted, total, JSON.stringify(result));
   assert.equal(result.state, "done");
   const sql =
-    "SELECT count(DISTINCT collection),count(*),count(DISTINCT original_position),sum(original_position<>ordinal) FROM collection_items JOIN fnos_items USING(asset); SELECT count(*) FROM imports WHERE state='committed';";
+    "SELECT count(DISTINCT collection),count(*),count(DISTINCT original_position),sum(original_position<>ordinal) FROM collection_items JOIN fnos_items USING(asset); SELECT count(*) FROM imports WHERE state='committed' AND NOT EXISTS(SELECT 1 FROM assets WHERE batch=imports.id AND visible=0); SELECT count(*) FROM variants WHERE purpose IN ('source','candidate');";
   assert.equal(
     execFileSync("sqlite3", [join(service.data, "library.sqlite"), sql], {
       encoding: "utf8",
     }).trim(),
-    "1|12000|12000|0\n4",
+    "1|12000|12000|0\n376\n0",
   );
   console.log(
-    "fnOS 12000 files, restart, logout, 3 batches, one failed item retried and original order OK",
+    "fnOS 12000 files, restart, logout, ordered segments, one failed item retried and original order OK",
   );
 } finally {
   await service.close();

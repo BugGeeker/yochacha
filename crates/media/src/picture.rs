@@ -476,7 +476,7 @@ pub fn picture(
 }
 
 pub fn picture_with_budget(
-    input: Vec<u8>,
+    input: impl AsRef<[u8]>,
     output: Output,
     max_width: Option<u32>,
     quality: Option<u8>,
@@ -488,8 +488,8 @@ pub fn picture_with_budget(
         format,
         icc,
         animated,
-    } = decode_limited(&input, budget)?;
-    let bytes = input.len();
+    } = decode_limited(input.as_ref(), budget)?;
+    let bytes = input.as_ref().len();
     drop(input);
     let width = img.width() as i64;
     let height = img.height() as i64;

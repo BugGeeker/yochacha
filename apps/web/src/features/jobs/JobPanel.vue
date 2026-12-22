@@ -36,7 +36,8 @@ import {
 } from "@yochacha/ui";
 import { bytes } from "../../shared/format";
 import { useJobPages, tabs, size } from "./useJobPages";
-const fnosActive = ref(false);
+// Wait for the independent fnOS query before showing the empty state.
+const fnosActive = ref(true);
 const fnosTasks = ref<InstanceType<typeof FnosTasks>>();
 const props = defineProps<{ status: Status; pulse: number }>();
 const emit = defineEmits<{ close: []; refresh: [] }>();
@@ -393,6 +394,8 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
             <div
               v-if="
                 !(status.fnosImport && fnosActive) &&
+                !data.activity?.running &&
+                !data.activity?.queued &&
                 !count &&
                 !data.total &&
                 !data.covers.pending &&

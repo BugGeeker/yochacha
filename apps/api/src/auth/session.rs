@@ -287,7 +287,7 @@ pub(super) async fn renew(
 pub async fn revoke(app: &App, uid: &str) {
     // Account updates delete persisted sessions in the same transaction via
     // revoke_login_sessions. Account deletion uses ON DELETE CASCADE.
-    app.fnos.stop(uid);
+    app.fnos.stop(uid).await;
     app.login_limits.forget(uid);
     app.sessions.write().await.retain(|_, u| {
         if u.id == uid {

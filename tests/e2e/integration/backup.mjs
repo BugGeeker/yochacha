@@ -265,6 +265,33 @@ for (const encrypted of [false, true]) {
       selection,
     });
     await guest(downloads + "/" + ticket.id);
+    // Leave a verified direct result awaiting an audience confirmation at
+    // snapshot time. Restore must neither publish it nor retain NAS access.
+    const ownerRoot = (await a("fnos/roots")).items[0].source;
+    const scan = await a("fnos/scans", {
+      items: [{ ...ownerRoot, path: sourcePath }],
+    });
+    const paused = await a("fnos/imports", {
+      scan: scan.id,
+      request: password(),
+      order: [0],
+      processing: { image: { format: "webp" } },
+      destinations: [
+        {
+          folder: "",
+          group: "existing:" + album.id,
+          catalog: { audience: "" },
+        },
+      ],
+    });
+    const pausedTask = async (api) =>
+      (await api("fnos/imports")).items.find((item) => item.id === paused.id);
+    for (let i = 0; i < 200 && (await pausedTask(a)).state === "running"; i++)
+      await sleep(100);
+    const ready = await pausedTask(a);
+    assert.equal(ready.state, "waiting");
+    assert.equal(ready.copied, 1);
+    assert.equal(ready.submitted, 0);
     const path = "admin/backups";
     await a(
       path,
@@ -348,8 +375,8 @@ for (const encrypted of [false, true]) {
       token,
     );
     const plan = await b(preview, source, "POST", 200, token);
-    assert.equal(plan.manifest.schema, 27);
-    assert.equal(plan.manifest.assets, 3);
+    assert.equal(plan.manifest.schema, 28);
+    assert.equal(plan.manifest.assets, 4);
     await b(
       "admin/restores/" + plan.id + "/start",
       { ...unlock, password: "", backupPassword },
@@ -417,6 +444,11 @@ for (const encrypted of [false, true]) {
     );
     assert.equal(restoredNas.state, "cancelled");
     assert.equal(restoredNas.failed, 0);
+    const cancelled = await pausedTask(b);
+    assert.equal(cancelled.state, "cancelled");
+    assert.equal(cancelled.copied, 0);
+    assert.equal(cancelled.submitted, 0);
+    assert.equal((await b(cpath)).items.length, 1);
     assert.deepEqual((await b("studios")).items[0].profile, profile);
     for (const [i, path] of photos.entries()) {
       assert.deepEqual(await b(path), images[i]);

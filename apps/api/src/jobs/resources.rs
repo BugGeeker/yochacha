@@ -18,6 +18,7 @@ pub(crate) enum Performance {
 pub(crate) struct Resources {
     pub(crate) cores: usize,
     slots: AtomicUsize,
+    busy: Arc<AtomicUsize>,
     budget: u32,
     memory: Arc<Semaphore>,
 }
@@ -110,7 +111,35 @@ fn memory_mib() -> (u64, u64) {
     (2048, 2048)
 }
 
+pub(crate) struct Slot(Arc<AtomicUsize>);
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Release);
+    }
+}
 impl Resources {
+    // Both schedulers claim a slot before dispatching work, even when the
+    // performance setting is changed while an older job is still running.
+    pub(super) fn try_slot(&self, cap: usize) -> Option<Slot> {
+        self.busy
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                (n < cap).then_some(n + 1)
+            })
+            .ok()?;
+        Some(Slot(self.busy.clone()))
+    }
+    pub(crate) fn capacity_now(&self) -> usize {
+        if self.pressure() { 1 } else { self.slots() }
+    }
+    pub(crate) async fn slot(&self) -> Slot {
+        loop {
+            if let Some(s) = self.try_slot(self.capacity_now()) {
+                return s;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        }
+    }
+
     pub(crate) fn detect() -> Self {
         let cpus = std::thread::available_parallelism().map_or(1, usize::from);
         Self::new(cpus, memory_mib().0)
@@ -119,6 +148,7 @@ impl Resources {
         let budget = (mib / 2).clamp(128, 8192) as u32;
         Self {
             slots: AtomicUsize::new(1),
+            busy: Default::default(),
             cores: cpus.clamp(1, 8).min((budget / 384).max(1) as usize),
             budget,
             memory: Arc::new(Semaphore::new(budget as usize)),
@@ -175,13 +205,13 @@ impl Resources {
     }
     // Keep room for input, a repaired copy, transforms and encoder scratch.
     // The decoder checks actual output size even when the partial header had no dimensions.
-    pub(super) fn decode_budget(permit: &OwnedSemaphorePermit, bytes: u64) -> u64 {
+    pub(crate) fn decode_budget(permit: &OwnedSemaphorePermit, bytes: u64) -> u64 {
         let reserved = (permit.num_permits() as u64) << 20;
         reserved.saturating_sub(bytes.saturating_mul(2)) / 6
     }
 
     // Reserve before decoding. Oversized or unknown images run alone.
-    pub(super) async fn reserve(
+    pub(crate) async fn reserve(
         &self,
         pixels: Option<u64>,
         bytes: u64,
@@ -212,6 +242,17 @@ impl Resources {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn both_queues_share_slots_across_capacity_changes() {
+        let r = Resources::new(8, 8192);
+        let library = r.try_slot(2).unwrap();
+        let direct = r.try_slot(2).unwrap();
+        assert!(r.try_slot(2).is_none());
+        drop(library);
+        assert!(r.try_slot(1).is_none());
+        drop(direct);
+        assert!(r.try_slot(1).is_some());
+    }
     #[tokio::test]
     async fn limits() {
         let r = Resources::new(4, 3900);

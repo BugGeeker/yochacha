@@ -50,6 +50,9 @@ impl Pool {
         if (is_video && !video) || self.active.values().any(|v| v.0 == a) {
             return Ok(false);
         }
+        let Some(slot) = app.resources.try_slot(cap) else {
+            return Ok(false);
+        };
         let grant = app.grants.read().await.get(&a).cloned();
         let Some(g) = grant.filter(|x| x.check().is_ok()) else {
             sqlx::query("UPDATE jobs SET state='waiting' WHERE asset=? AND state='pending'")
@@ -73,6 +76,7 @@ impl Pool {
         let id = self
             .tasks
             .spawn(async move {
+                let _slot = slot;
                 let _access = access;
                 execute(&task, &asset, g).await
             })

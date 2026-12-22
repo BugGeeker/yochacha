@@ -37,6 +37,7 @@ struct Task<'a> {
     orig: Object,
 }
 mod cleanup;
+pub(crate) mod direct;
 mod image;
 mod pdf;
 mod previews;
@@ -51,6 +52,17 @@ struct Outcome {
     candidate: Option<Object>,
     notice: Option<&'static str>,
 }
+impl JobOutcome {
+    fn converted(same_format: bool, resized: bool) -> Self {
+        if !same_format {
+            Self::Transcoded
+        } else if resized {
+            Self::Resized
+        } else {
+            Self::Reencoded
+        }
+    }
+}
 impl Outcome {
     fn source(notice: Option<&'static str>) -> Self {
         Self {
@@ -63,13 +75,7 @@ impl Outcome {
     fn converted(candidate: Object, same_format: bool, resized: bool) -> Self {
         Self {
             reading: None,
-            kind: if !same_format {
-                JobOutcome::Transcoded
-            } else if resized {
-                JobOutcome::Resized
-            } else {
-                JobOutcome::Reencoded
-            },
+            kind: JobOutcome::converted(same_format, resized),
             candidate: Some(candidate),
             notice: None,
         }

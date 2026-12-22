@@ -1,4 +1,5 @@
 mod browse;
+mod image;
 mod paths;
 mod tasks;
 mod worker;
@@ -30,8 +31,10 @@ pub(crate) struct Runtime {
     scans: Mutex<HashMap<String, Arc<browse::Scan>>>,
     tokens: Mutex<HashMap<String, CancellationToken>>,
     running: Mutex<HashMap<String, CancellationToken>>,
+    active_images: Mutex<HashMap<String, String>>,
     scanning: Semaphore,
     copying: Semaphore,
+    reads: Arc<tokio::sync::RwLock<()>>,
 }
 impl Default for Runtime {
     fn default() -> Self {
@@ -39,12 +42,23 @@ impl Default for Runtime {
             running: Default::default(),
             scans: Default::default(),
             tokens: Default::default(),
+            active_images: Default::default(),
             scanning: Semaphore::new(2),
             copying: Semaphore::new(2),
+            reads: Default::default(),
         }
     }
 }
 impl Runtime {
+    pub(crate) fn active_images(&self, owner: &str) -> Vec<String> {
+        self.active_images
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, uid)| *uid == owner)
+            .map(|(a, _)| a.clone())
+            .collect()
+    }
     pub(crate) fn reap(&self) {
         let time = now();
         self.scans.lock().unwrap().retain(|_, s| s.expires > time);
@@ -57,11 +71,20 @@ impl Runtime {
             .or_default()
             .clone()
     }
-    pub(crate) fn stop(&self, owner: &str) {
+    pub(crate) async fn cancel_task(&self, task: &str) {
+        if let Some(t) = self.running.lock().unwrap().get(task) {
+            t.cancel()
+        }
+        drop(self.reads.write().await);
+    }
+    pub(crate) async fn stop(&self, owner: &str) {
         if let Some(t) = self.tokens.lock().unwrap().remove(owner) {
             t.cancel()
         }
         self.scans.lock().unwrap().retain(|_, s| s.owner != owner);
+        // The blocking pool can still own an in-flight read after cancellation.
+        // Wait for its descriptor operation before acknowledging revocation.
+        drop(self.reads.write().await);
     }
 }
 pub(super) struct Permit {
@@ -94,6 +117,20 @@ impl Permit {
         Ok(())
     }
 }
+// Directory listing and explicit retry inspect filesystem metadata before
+// a task Permit exists. Bind the read to the same generation as the request.
+async fn metadata_guard(
+    app: &App,
+    u: &User,
+    epoch: i64,
+) -> Result<tokio::sync::OwnedRwLockReadGuard<()>> {
+    let _gate = app.gate.lock().await;
+    if access(app, u).await? != epoch {
+        return Err(denied());
+    }
+    Ok(app.fnos.reads.clone().read_owned().await)
+}
+
 async fn access(app: &App, u: &User) -> Result<i64> {
     if !enabled() {
         return Err(missing());
@@ -134,7 +171,7 @@ async fn permission(
     .await?;
     let mut objects = vec![];
     if !req.enabled {
-        app.fnos.stop(&id);
+        app.fnos.stop(&id).await;
         objects = cleanup(&mut tx, &id, None).await?;
     }
     tx.commit().await?;
@@ -209,4 +246,45 @@ pub(super) fn routes() -> OpenApiRouter<App> {
         .routes(routes!(tasks::detail, tasks::cancel))
         .routes(routes!(tasks::retry))
         .routes(routes!(tasks::authorize))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn revocation_cancels_queued_reads_and_drains_in_flight_reads() {
+        let runtime = Arc::new(Runtime::default());
+        let old = runtime.token("owner").child_token();
+        let other = runtime.token("other");
+        let reading = runtime.reads.read().await;
+        let revoke = tokio::spawn({
+            let runtime = runtime.clone();
+            async move { runtime.stop("owner").await }
+        });
+        old.cancelled().await;
+        assert!(!revoke.is_finished());
+        drop(reading);
+        revoke.await.unwrap();
+        assert!(!other.is_cancelled());
+        assert!(!runtime.token("owner").is_cancelled());
+        assert!(old.is_cancelled());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn permit_expires_even_if_wall_clock_stands_still() {
+        let permit = Permit {
+            owner: "u".into(),
+            task: "t".into(),
+            encrypted: false,
+            cancel: CancellationToken::new(),
+            keys: HashMap::new(),
+            end: now() + 3600,
+            deadline: tokio::time::Instant::now() + std::time::Duration::from_secs(2),
+            epoch: 1,
+        };
+        assert!(permit.check().is_ok());
+        tokio::time::advance(std::time::Duration::from_secs(2)).await;
+        assert!(permit.check().is_err());
+    }
 }

@@ -13,7 +13,7 @@ mod source;
 mod work;
 pub(crate) use authorization::{Grant, expire};
 pub(crate) use scheduler::worker;
-pub(crate) use work::fill_reading;
+pub(crate) use work::{direct, fill_reading};
 
 #[derive(serde::Serialize, utoipa::ToSchema, sqlx::Type)]
 #[serde(rename_all = "lowercase")]

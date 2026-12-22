@@ -36,8 +36,11 @@ pub(super) async fn events(State(app): State<App>, u: User) -> impl IntoResponse
                 break;
             }
             let counts = sqlx::query_as::<_, (i64, i64)>(
-                "SELECT count(*), coalesce(sum(progress),0) FROM jobs j
-                 CROSS JOIN assets a ON a.id=j.asset WHERE a.owner=? AND j.state!='done'",
+                "SELECT count(*),coalesce(sum(progress),0) FROM (
+                 SELECT j.progress FROM jobs j CROSS JOIN assets a ON a.id=j.asset WHERE a.owner=?1 AND j.state!='done'
+                 UNION ALL SELECT CASE WHEN d.asset IS NULL THEN 0 ELSE 95 END FROM fnos_tasks t
+                 JOIN fnos_items f ON f.task=t.id LEFT JOIN fnos_ready d ON d.asset=f.asset
+                 WHERE t.owner=?1 AND t.state IN ('running','partial','waiting') AND f.submitted=0)",
             )
             .bind(&uid)
             .fetch_one(&app.db)

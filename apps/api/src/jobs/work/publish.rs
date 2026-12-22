@@ -40,7 +40,16 @@ impl Task<'_> {
                 wrapped,
                 size: w.finish().await?,
             };
-            self.verify_image(&obj, mime, data).await?;
+            self.verify_bytes(&obj, data).await?;
+            if mime == "image/avif" {
+                let f = self.input(&obj, "mov").await?;
+                let expected: (i64, i64) =
+                    sqlx::query_as("SELECT width,height FROM assets WHERE id=?")
+                        .bind(self.a)
+                        .fetch_one(&self.app.db)
+                        .await?;
+                f.validate_avif(expected).await?;
+            }
             self.publish(&obj, purpose, mime, checksum, analysis, old)
                 .await?;
             Ok(obj)
@@ -51,7 +60,10 @@ impl Task<'_> {
         }
         result
     }
-    pub(super) async fn verify_image(&self, obj: &Object, mime: &str, data: &[u8]) -> Result<()> {
+    pub(super) async fn verify_bytes(&self, obj: &Object, data: &[u8]) -> Result<()> {
+        if obj.size != data.len() as u64 {
+            return Err(Failure::Verify.into());
+        }
         let k = file_key(self.a, &obj.v, self.g.key.as_ref(), obj.wrapped.clone())?;
         let mut r = self.app.store.read(&obj.v, k, obj.size).await?;
         let mut pos = 0;
@@ -63,14 +75,6 @@ impl Task<'_> {
                 return Err(Failure::Verify.into());
             }
             pos += b.len() as u64;
-        }
-        if mime == "image/avif" {
-            let f = self.input(obj, "mov").await?;
-            let expected: (i64, i64) = sqlx::query_as("SELECT width,height FROM assets WHERE id=?")
-                .bind(self.a)
-                .fetch_one(&self.app.db)
-                .await?;
-            f.validate_avif(expected).await?;
         }
         Ok(())
     }

@@ -1,6 +1,14 @@
 use crate::http::error::Result;
 use crate::jobs::work::{Failure, Task};
 use crate::objects::file_key;
+use axum::body::Bytes;
+use std::sync::Arc;
+type Memory = Arc<tokio::sync::OwnedSemaphorePermit>;
+pub(super) struct Rendered {
+    pub picture: yo_media::Picture,
+    pub source_size: Option<(i64, i64)>,
+    pub memory: Memory,
+}
 
 impl Task<'_> {
     // Repair and legacy migration have no trusted dimensions yet.
@@ -55,92 +63,12 @@ impl Task<'_> {
         settings: crate::imports::settings::ImageSettings,
         pixels: Option<u64>,
     ) -> Result<super::Outcome> {
-        use crate::imports::settings::ImageFormat;
-        use yo_media::Output;
-        let memory;
-        let avif = mime == "image/avif";
-        let mut output = match settings.format {
-            ImageFormat::Original => Output::Original,
-            ImageFormat::Avif => Output::Avif,
-            ImageFormat::Webp => Output::Webp,
-        };
-        if matches!(
-            (mime, output),
-            ("image/avif", Output::Avif) | ("image/webp", Output::Webp)
-        ) {
-            // The normal original path still handles explicit quality or downsizing.
-            output = Output::Original;
-        }
-        let mut notice = None;
-        let mut width = settings.max_width;
-        let mut quality = settings.quality;
-        let mut source_size = None;
-        let data = if avif {
-            let src = self.input(&self.orig, "mov").await?;
-            let info = src.probe().await?;
-            if info.codec != "av1" || info.audio != 0 {
-                return Err(Failure::Probe.into());
-            }
-            let area = info
-                .width
-                .checked_mul(info.height)
-                .and_then(|n| u64::try_from(n).ok());
-            memory = self
-                .app
-                .resources
-                .reserve(area, self.orig.size, false)
-                .await;
-            self.g.check()?;
-            source_size = Some((info.width, info.height));
-            let convert = output != Output::Original
-                || quality.is_some()
-                || width.is_some_and(|w| i64::from(w) < info.width);
-            let full = if convert {
-                let bytes = self.image_bytes().await?;
-                let protected = !info.still_sdr || !yo_media::simple_avif(&bytes);
-                drop(bytes);
-                if protected {
-                    None
-                } else {
-                    src.full_frame(&info).await.ok()
-                }
-            } else {
-                None
-            };
-            if let Some(frame) = full {
-                frame
-            } else {
-                if convert {
-                    notice = Some("无法安全转换 AVIF")
-                }
-                output = Output::Original;
-                quality = None;
-                width = None;
-                src.still().await?
-            }
-        } else {
-            memory = self
-                .app
-                .resources
-                .reserve(pixels, self.orig.size, false)
-                .await;
-            self.g.check()?;
-            if crate::jobs::Resources::decode_budget(&memory, self.orig.size) == 0 {
-                return Err(Failure::ImageTooLarge.into());
-            }
-            self.image_bytes().await?
-        };
-        self.progress(15).await?;
-        // Cancellation cannot stop a running blocking codec. Keep the reservation
-        // until both the codec and the async publication path have returned.
-        let budget = crate::jobs::Resources::decode_budget(&memory, data.len() as u64);
-        let encoding = memory.clone();
-        let out = tokio::task::spawn_blocking(move || {
-            let _permit = encoding;
-            yo_media::picture_with_budget(data, output, width, quality, avif, budget)
-        })
-        .await??;
-        self.progress(60).await?;
+        let Rendered {
+            picture: out,
+            source_size,
+            memory,
+        } = self.render(mime, settings, pixels, None).await?;
+        let budget = crate::jobs::Resources::decode_budget(&memory, self.orig.size);
         if self.existing("thumb").await?.is_none() {
             self.save("thumb", "image/webp", &out.thumb, None).await?;
         }
@@ -149,7 +77,7 @@ impl Task<'_> {
             self.meta(original_size.0, original_size.1, 0.).await?;
             return Ok(super::Outcome {
                 reading: out.reading,
-                ..super::Outcome::source(out.fallback.or(notice))
+                ..super::Outcome::source(out.fallback)
             });
         };
         self.meta(out.width, out.height, 0.).await?;
@@ -174,5 +102,138 @@ impl Task<'_> {
             }
             Err(e) => Err(e),
         }
+    }
+    pub(super) async fn render(
+        &self,
+        mime: &str,
+        settings: crate::imports::settings::ImageSettings,
+        pixels: Option<u64>,
+        direct: Option<(Bytes, Memory)>,
+    ) -> Result<Rendered> {
+        use crate::imports::settings::ImageFormat;
+        use yo_media::Output;
+        let memory;
+        let avif = mime == "image/avif";
+        let mut output = match settings.format {
+            ImageFormat::Original => Output::Original,
+            ImageFormat::Avif => Output::Avif,
+            ImageFormat::Webp => Output::Webp,
+        };
+        if matches!(
+            (mime, output),
+            ("image/avif", Output::Avif) | ("image/webp", Output::Webp)
+        ) {
+            // The normal original path still handles explicit quality or downsizing.
+            output = Output::Original;
+        }
+        let mut notice = None;
+        let mut width = settings.max_width;
+        let mut quality = settings.quality;
+        let mut source_size = None;
+        let data = if avif {
+            let src = match &direct {
+                Some((data, _)) => super::Input::memory(data.clone(), self.g).await?,
+                None => self.input(&self.orig, "mov").await?,
+            };
+            let info = src.probe().await?;
+            if info.codec != "av1" || info.audio != 0 {
+                return Err(Failure::Probe.into());
+            }
+            let area = info
+                .width
+                .checked_mul(info.height)
+                .and_then(|n| u64::try_from(n).ok());
+            memory = match &direct {
+                Some((_, permit)) => permit.clone(),
+                None => {
+                    self.app
+                        .resources
+                        .reserve(area, self.orig.size, false)
+                        .await
+                }
+            };
+            self.g.check()?;
+            if direct.is_some()
+                && area.is_none_or(|n| {
+                    n.saturating_mul(4)
+                        > crate::jobs::Resources::decode_budget(&memory, self.orig.size)
+                })
+            {
+                return Err(Failure::ImageTooLarge.into());
+            }
+            source_size = Some((info.width, info.height));
+            let convert = output != Output::Original
+                || quality.is_some()
+                || width.is_some_and(|w| i64::from(w) < info.width);
+            let full = if convert {
+                let bytes = match &direct {
+                    Some((bytes, _)) => bytes.clone(),
+                    None => Bytes::from(self.image_bytes().await?),
+                };
+                let protected = !info.still_sdr || !yo_media::simple_avif(&bytes);
+                drop(bytes);
+                if protected {
+                    None
+                } else {
+                    src.full_frame(&info).await.ok()
+                }
+            } else {
+                None
+            };
+            if let Some(frame) = full {
+                Bytes::from(frame)
+            } else {
+                if convert {
+                    notice = Some("无法安全转换 AVIF")
+                }
+                output = Output::Original;
+                quality = None;
+                width = None;
+                Bytes::from(src.still().await?)
+            }
+        } else {
+            memory = match &direct {
+                Some((_, permit)) => permit.clone(),
+                None => {
+                    self.app
+                        .resources
+                        .reserve(pixels, self.orig.size, false)
+                        .await
+                }
+            };
+            self.g.check()?;
+            if crate::jobs::Resources::decode_budget(&memory, self.orig.size) == 0 {
+                return Err(Failure::ImageTooLarge.into());
+            }
+            match &direct {
+                Some((bytes, _)) => bytes.clone(),
+                None => Bytes::from(self.image_bytes().await?),
+            }
+        };
+        if direct.is_none() {
+            self.progress(15).await?;
+        } else {
+            self.g.check()?;
+        }
+        // Cancellation cannot stop a running blocking codec. Keep the reservation
+        // until both the codec and the async publication path have returned.
+        let budget = crate::jobs::Resources::decode_budget(&memory, data.len() as u64);
+        let encoding = memory.clone();
+        let mut out = tokio::task::spawn_blocking(move || {
+            let _permit = encoding;
+            yo_media::picture_with_budget(data, output, width, quality, avif, budget)
+        })
+        .await??;
+        if direct.is_none() {
+            self.progress(60).await?;
+        } else {
+            self.g.check()?;
+        }
+        out.fallback = out.fallback.or(notice);
+        Ok(Rendered {
+            picture: out,
+            source_size,
+            memory,
+        })
     }
 }

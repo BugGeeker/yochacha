@@ -12,7 +12,7 @@ pub(super) struct Activity {
     minutes: Option<i64>,
 }
 
-pub(super) async fn snapshot(tx: &mut Tx<'_>, owner: &str) -> Result<Activity> {
+pub(super) async fn snapshot(tx: &mut Tx<'_>, owner: &str, active: &[String]) -> Result<Activity> {
     let (running, queued, images, videos): (i64, i64, i64, i64) = sqlx::query_as(
         "SELECT count(*) FILTER(WHERE j.state='running'),count(*) FILTER(WHERE j.state='pending'),
                 count(*) FILTER(WHERE a.kind='image'),count(*) FILTER(WHERE a.kind='video')
@@ -20,6 +20,16 @@ pub(super) async fn snapshot(tx: &mut Tx<'_>, owner: &str) -> Result<Activity> {
          WHERE j.state!='done' AND j.state IN ('running','pending') AND a.owner=?",
     )
     .bind(owner)
+    .fetch_one(&mut **tx)
+    .await?;
+    // Open fnOS images are not ordinary jobs. Count each once until its
+    // transaction atomically replaces it with a completed job.
+    let (direct,processing):(i64,i64) = sqlx::query_as(
+        "SELECT count(*), count(*) FILTER(WHERE f.asset IN (SELECT value FROM json_each(?1))) FROM fnos_tasks t JOIN fnos_items f ON f.task=t.id
+        JOIN assets a ON a.id=f.asset WHERE t.owner=?2 AND t.state='running'
+        AND f.submitted=0 AND f.reason IS NULL AND a.kind='image' AND a.original_size IS NULL",
+    )
+    .bind(serde_json::json!(active).to_string()).bind(owner)
     .fetch_one(&mut **tx)
     .await?;
     let mut result = Activity {
@@ -48,6 +58,11 @@ pub(super) async fn snapshot(tx: &mut Tx<'_>, owner: &str) -> Result<Activity> {
         if running + queued > images + videos {
             result.minutes = None;
         }
+    }
+    if direct > 0 {
+        result.running += processing;
+        result.queued += direct - processing;
+        result.minutes = None;
     }
     Ok(result)
 }

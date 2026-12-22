@@ -74,7 +74,9 @@ pub(super) async fn list(
     let epoch = access(&app, &u).await?;
     let paths = paths::roots(&u.id, epoch).await?;
     let root = req.source.root.clone();
+    let guard = super::metadata_guard(&app, &u, epoch).await?;
     let page = tokio::task::spawn_blocking(move || -> Result<_> {
+        let _guard = guard;
         let dir = req.source.open(&paths)?;
         let items = req.source.list(&dir)?;
         Ok(FnosPage {
@@ -244,7 +246,11 @@ pub(super) async fn scan(
         .scanning
         .try_acquire()
         .map_err(|_| conflict("请稍后重试"))?;
-    let stop = app.fnos.token(&u.id).child_token();
+    let stop = {
+        let _gate = app.gate.lock().await;
+        recheck(&app, &u, epoch).await?;
+        app.fnos.token(&u.id).child_token()
+    };
     let _cleanup = stop.clone().drop_guard();
     selection.items.sort_by_key(|s| s.path.len());
     let stack = selection
@@ -269,7 +275,9 @@ pub(super) async fn scan(
         u.check()?;
         let roots = paths::roots(&u.id, epoch).await?;
         let cancel = stop.clone();
+        let guard = app.fnos.reads.clone().read_owned().await;
         state = tokio::task::spawn_blocking(move || -> Result<_> {
+            let _guard = guard;
             collect(&roots, &mut state.0, &mut state.1, &mut state.2, &cancel)?;
             Ok(state)
         })

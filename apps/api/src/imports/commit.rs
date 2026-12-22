@@ -73,7 +73,7 @@ pub(super) async fn finish(
         super::fnos::split_failed(&mut tx, task, batch).await?;
     }
     let rows = sqlx::query(
-        "SELECT id,kind,grouping,pending_key,pending_album_category,pending_cover,pending_manual,pending_audience,pending_creator,pending_creators,pending_studio_id,pending_studio,pending_issue,wrapped,original_size FROM assets WHERE batch=? ORDER BY position",
+        "SELECT id,kind,EXISTS(SELECT 1 FROM fnos_ready WHERE asset=assets.id) direct,grouping,pending_key,pending_album_category,pending_cover,pending_manual,pending_audience,pending_creator,pending_creators,pending_studio_id,pending_studio,pending_issue,wrapped,original_size FROM assets WHERE batch=? ORDER BY position",
     )
     .bind(batch)
     .fetch_all(&mut *tx)
@@ -94,6 +94,8 @@ pub(super) async fn finish(
     let mut groups = HashMap::<_, String>::new();
     let mut studios = HashMap::new();
     let mut grants = Vec::new();
+    let mut published = std::collections::HashSet::new();
+    let mut images = 0;
     for r in &rows {
         let a: String = r.get("id");
         let media_key = u.key(&a, r.get("wrapped"))?;
@@ -193,7 +195,10 @@ pub(super) async fn finish(
                     .execute(&mut *tx)
                     .await?;
             }
-            if r.get::<&str, _>("kind") == "pdf"
+            // An absent audience must not authorize an existing shared album.
+            // A new fnOS group inherits later shares, including on retry.
+            if (u.task().is_some() && group.starts_with("existing:"))
+                || r.get::<&str, _>("kind") == "pdf"
                 || r.get::<Option<&str>, _>("pending_audience").is_some()
             {
                 let seen = review
@@ -235,6 +240,13 @@ pub(super) async fn finish(
                 .execute(&mut *tx)
                 .await?;
         }
+        if u.task().is_some() && r.get::<bool, _>("direct") {
+            jobs::direct::publish(&mut tx, &a).await?;
+            images += 1;
+            published.insert(u.owner().to_owned());
+            published.extend(sqlx::query_scalar::<_,String>("SELECT s.recipient FROM shares s JOIN collection_items i ON i.collection=s.collection WHERE i.asset=?").bind(&a).fetch_all(&mut *tx).await?);
+            continue;
+        }
         sqlx::query("INSERT INTO jobs(asset,state,updated) VALUES(?,'pending',?)")
             .bind(&a)
             .bind(now())
@@ -270,5 +282,12 @@ pub(super) async fn finish(
     u.check()?;
     tx.commit().await?;
     app.grants.write().await.extend(grants);
+    if !published.is_empty() {
+        app.media_activity.record(images);
+        let mut events = app.cover_events.lock().unwrap();
+        for uid in published {
+            *events.entry(uid).or_default() += 1;
+        }
+    }
     ok()
 }

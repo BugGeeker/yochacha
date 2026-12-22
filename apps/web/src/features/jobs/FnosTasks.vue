@@ -6,6 +6,9 @@ import {
   fnosFailures,
   listFnosImports,
   retryFnos,
+  previewDiscard,
+  confirmDiscard,
+  type DiscardPlan,
   type FnosFailure,
   type FnosTask,
 } from "@yochacha/api-client";
@@ -24,8 +27,26 @@ const opened = ref(""),
   confirming = ref(""),
   offset = ref(0),
   failureOffset = ref(0);
+const discard = shallowRef<DiscardPlan>();
+function review(id: string, all: boolean) {
+  void run(async () => {
+    discard.value = await previewDiscard({
+      batch: "fnos:" + id,
+      query: { all },
+    });
+    confirming.value = id;
+  });
+}
+function confirm(id: string) {
+  const body = discard.value;
+  act(() =>
+    body
+      ? confirmDiscard({ batch: "fnos:" + id, body })
+      : cancelFnosImport({ id }),
+  );
+}
 const states: Record<string, string> = {
-  running: "正在复制",
+  running: "处理中…",
   waiting: "等待授权",
   partial: "部分文件未导入",
   done: "已提交",
@@ -42,7 +63,12 @@ async function load(at = offset.value): Promise<void> {
   if (at > 0 && !items.length) return load(0);
   more.value = hasMore;
   offset.value = at;
+  const finished =
+    !props.history &&
+    rows.value.some((t) => t.state === "running") &&
+    !items.some((t) => t.state === "running");
   rows.value = items;
+  if (finished) emit("refresh");
   emit("active", items.length > 0);
 }
 function page(at: number) {
@@ -68,6 +94,7 @@ function act(fn: () => Promise<unknown>) {
 }
 defineExpose({ refresh: () => page(0) });
 onMounted(() => {
+  emit("active", true);
   page(0);
   if (props.history) return;
   timer = setInterval(() => {
@@ -121,12 +148,12 @@ onUnmounted(() => {
         v-if="t.state === 'running'"
         :value="t.submitted + t.copied + t.failed"
         :max="t.total"
-        :aria-label="$t('正在复制')"
+        :aria-label="$t('处理中…')"
       />
       <small v-if="!history"
         >{{ $t("已提交") }} {{ t.submitted }} / {{ t.total }}
         <template v-if="t.copied">
-          · {{ $t("已复制待提交") }} {{ t.copied }}</template
+          · {{ $t("已就绪待提交") }} {{ t.copied }}</template
         >
         <template v-if="t.failed">
           · {{ $t("未完成") }} {{ t.failed }}</template
@@ -151,21 +178,47 @@ onUnmounted(() => {
           @click="opened === t.id ? (opened = '') : show(t.id)"
           >{{ $t("失败明细") }}</Button
         >
-        <Button variant="ghost" :disabled="busy" @click="confirming = t.id">{{
-          $t("取消导入")
+        <Button
+          v-if="t.failed || t.state === 'waiting'"
+          variant="ghost"
+          :disabled="busy"
+          @click="review(t.id, false)"
+          >{{ $t("放弃异常任务") }}</Button
+        >
+        <Button variant="ghost" :disabled="busy" @click="review(t.id, true)">{{
+          $t("停止并放弃全部未完成任务")
         }}</Button>
+        <Button
+          variant="ghost"
+          :disabled="busy"
+          @click="
+            discard = undefined;
+            confirming = t.id;
+          "
+          >{{ $t("取消导入") }}</Button
+        >
       </div>
       <div v-if="confirming === t.id" class="inline">
-        <small>{{ $t("将清理未提交的副本，已入库的作品不受影响。") }}</small>
+        <template v-if="discard">
+          <strong>{{
+            discard.all ? $t("停止并放弃全部未完成任务") : $t("放弃异常任务")
+          }}</strong>
+          <small>{{
+            $t(
+              "将放弃 {count} 个未完成任务并清理其库内文件。NAS 原件和已完成的作品不受影响。此操作无法撤销。",
+              { count: discard.assets.length },
+            )
+          }}</small>
+        </template>
+        <small v-else>{{
+          $t("将清理未提交的结果，已入库的作品不受影响。")
+        }}</small>
         <Button :disabled="busy" @click="confirming = ''">{{
           $t("返回")
         }}</Button>
-        <Button
-          :disabled="busy"
-          variant="danger"
-          @click="act(() => cancelFnosImport({ id: t.id }))"
-          >{{ $t("取消导入") }}</Button
-        >
+        <Button :disabled="busy" variant="danger" @click="confirm(t.id)">{{
+          discard ? $t("确认放弃") : $t("取消导入")
+        }}</Button>
       </div>
       <template v-if="opened === t.id && confirming !== t.id">
         <small>{{ $t("重试将读取该路径下的当前文件，请先核对。") }}</small>

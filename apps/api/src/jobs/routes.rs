@@ -127,7 +127,8 @@ pub(super) async fn list(
         .bind(filter.offset)
         .fetch_all(&mut *tx)
         .await?;
-        let activity = super::metrics::snapshot(&mut tx, &u.id).await?;
+        let activity =
+            super::metrics::snapshot(&mut tx, &u.id, &app.fnos.active_images(&u.id)).await?;
         tx.commit().await?;
         let total = rows.first().map_or(0, |r| r.get("groups_count"));
         let groups = rows

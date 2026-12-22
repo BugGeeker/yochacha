@@ -35,10 +35,18 @@ impl Drop for Input {
 }
 
 #[derive(Clone)]
+enum Content {
+    Library {
+        store: Store,
+        v: String,
+        key: Option<Key>,
+    },
+    Memory(Bytes),
+}
+
+#[derive(Clone)]
 struct Handle {
-    store: Store,
-    v: String,
-    key: Option<Key>,
+    content: Content,
     size: u64,
     token: String,
     stop: CancellationToken,
@@ -54,6 +62,23 @@ impl Input {
         format: &'static str,
         g: &Grant,
     ) -> Result<Self> {
+        Self::serve(
+            Content::Library {
+                store,
+                v: v.to_owned(),
+                key,
+            },
+            size,
+            format,
+            g,
+        )
+        .await
+    }
+    pub(super) async fn memory(bytes: Bytes, g: &Grant) -> Result<Self> {
+        let size = bytes.len() as u64;
+        Self::serve(Content::Memory(bytes), size, "mov", g).await
+    }
+    async fn serve(content: Content, size: u64, format: &'static str, g: &Grant) -> Result<Self> {
         let stop = g.cancel.child_token();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -64,9 +89,7 @@ impl Input {
         );
         let authorization = crypto::encode(&crypto::random());
         let state = Handle {
-            store,
-            v: v.into(),
-            key,
+            content,
             size,
             token: authorization.clone(),
             stop: stop.clone(),
@@ -101,9 +124,24 @@ async fn read(State(s): State<Handle>, h: HeaderMap) -> Result<Response> {
     let Some(span) = Span::parse(range, s.size) else {
         return Ok(crate::http::range::unsatisfied(s.size));
     };
-    let mut r = s.store.read(&s.v, s.key, s.size).await?;
     let response = crate::http::range::headers(span, s.size, range.is_some())
         .header(header::CACHE_CONTROL, "no-store");
+    let mut r = match s.content {
+        Content::Memory(bytes) => {
+            // Serve zero-copy ranges from this asset only. No filesystem
+            // path or library key is available to the AVIF decoder.
+            let stream = async_stream::stream! {
+                let mut pos=span.start;
+                while pos<=span.end && !s.stop.is_cancelled() && s.end>now(){
+                    let next=(pos+256*1024).min(span.end+1);
+                    yield Ok::<_,std::io::Error>(bytes.slice(pos as usize..next as usize));
+                    pos=next;
+                }
+            };
+            return Ok(response.body(Body::from_stream(stream)).unwrap());
+        }
+        Content::Library { store, v, key } => store.read(&v, key, s.size).await?,
+    };
     let stream = chunks(span, s.stop, s.end, now, async move |pos, end| {
         r.part(pos, end).await
     });
