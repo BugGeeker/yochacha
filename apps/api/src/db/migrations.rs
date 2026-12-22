@@ -411,3 +411,28 @@ async fn upgrade_v16_links_original_profile_once_and_leaves_uncredited_albums_em
         2
     );
 }
+
+#[tokio::test]
+async fn upgrade_v23_preserves_filename_fallback() {
+    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    migrate_to(&mut tx, 23).await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO users(id,username,hash,admin,first_login) VALUES('u','owner','',1,0);
+         INSERT INTO imports(id,owner,request,created) VALUES('b','u','r',0);
+         INSERT INTO assets(id,owner,batch,name,title,kind,grouping,position,created)
+         VALUES('a','u','b','01.jpg','海岸','image','',0,0);",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    migrate(&mut tx).await.unwrap();
+    let row = sqlx::query_as::<_, (String, String, String)>(
+        "SELECT coalesce(i.title,a.name),coalesce(a.path,a.name),a.title
+         FROM imports i JOIN assets a ON a.batch=i.id WHERE a.id='a'",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(row, ("01.jpg".into(), "01.jpg".into(), "海岸".into()));
+}

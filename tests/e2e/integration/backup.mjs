@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
+  mkdir,
   mkdtemp,
   rm,
   open,
@@ -100,8 +101,26 @@ for (const encrypted of [false, true]) {
     const guestId = (await a("admin/users")).items.find((u) => !u.admin).id;
     const permission = "admin/users/" + guestId + "/fnos-import";
     await a(permission, { enabled: true, username: member.username }, "PUT");
+    await mkdir(join(nas, "family", "album"), { recursive: true });
+    const sourcePath = "family/album/test.png";
+    await writeFile(join(nas, sourcePath), src);
     await writeFile(join(nas, "moved.png"), src);
     const root = (await guest("fnos/roots")).items[0].source;
+    const selectedFolder = await guest("fnos/scans", {
+      items: [{ ...root, path: "family/album" }],
+    });
+    await guest("fnos/imports", {
+      scan: selectedFolder.id,
+      request: password(),
+      order: [0],
+      processing: {},
+      destinations: [{ folder: "album", group: "" }],
+    });
+    const paths = async (api) =>
+      (await api("jobs?history=true")).items.map((j) => j.path);
+    for (let i = 0; i < 200 && !(await paths(guest)).includes(sourcePath); i++)
+      await sleep(100);
+    assert((await paths(guest)).includes(sourcePath));
     const previewNas = await guest("fnos/scans", {
       items: [{ ...root, path: "moved.png" }],
     });
@@ -330,7 +349,7 @@ for (const encrypted of [false, true]) {
     );
     const plan = await b(preview, source, "POST", 200, token);
     assert.equal(plan.manifest.schema, 25);
-    assert.equal(plan.manifest.assets, 2);
+    assert.equal(plan.manifest.assets, 3);
     await b(
       "admin/restores/" + plan.id + "/start",
       { ...unlock, password: "", backupPassword },
@@ -384,6 +403,14 @@ for (const encrypted of [false, true]) {
     assert.equal((await b("status")).skinTone, "sakura");
     assert.equal((await receiver("status")).fnosImport, false);
     await receiver("fnos/imports", undefined, "GET", 403);
+    assert((await paths(receiver)).includes(sourcePath));
+    assert(!(await paths(b)).includes(sourcePath));
+    await receiver(
+      "fnos/scans",
+      { items: [{ ...root, path: sourcePath }] },
+      "POST",
+      403,
+    );
     await b(permission, { enabled: true, username: member.username }, "PUT");
     const restoredNas = (await receiver("fnos/imports")).items.find(
       (t) => t.id === taskNas.id,

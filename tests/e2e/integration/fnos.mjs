@@ -203,6 +203,18 @@ async function run(encrypted) {
     );
     await set(false);
     await b("fnos/roots", undefined, "GET", 403);
+    await b("fnos/list", list, "POST", 403);
+    await b(url + "/retry", { asset: failed.asset }, "POST", 403);
+    const historyPath = async (api) =>
+      (await api("jobs?history=true")).items.find((j) => j.id === failed.asset)
+        ?.path;
+    assert.equal(await historyPath(b), "相册/2.png");
+    assert.equal(await historyPath(a), undefined);
+    await s.restart();
+    await b("sessions", member);
+    await a("sessions", owner);
+    assert.equal(await historyPath(b), "相册/2.png");
+    await b("fnos/roots", undefined, "GET", 403);
     await set(true);
     await b("fnos/list", list, "POST", 403);
     await b("fnos/imports", start(staleScan), "POST", 404);
