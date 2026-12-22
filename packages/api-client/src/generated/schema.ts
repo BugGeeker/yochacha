@@ -1915,10 +1915,16 @@ export interface components {
             /** Format: int64 */
             expires: number;
             id: string;
+            /**
+             * Format: int64
+             * @description Plaintext bytes of the verified, published main file only.
+             */
+            mainSize: number | null;
             mime: string | null;
             notice: string | null;
             /** Format: int64 */
-            original: number;
+            original: number | null;
+            outcome: components["schemas"]["JobOutcome"] | null;
             path: string;
             /** Format: int64 */
             progress: number;
@@ -1927,6 +1933,8 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        /** @enum {string} */
+        JobOutcome: "kept" | "transcoded" | "resized" | "reencoded";
         Jobs: {
             activity?: components["schemas"]["Activity"] | null;
             /** Format: int64 */

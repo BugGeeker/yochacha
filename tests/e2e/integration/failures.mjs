@@ -102,6 +102,8 @@ try {
     });
     const job = await published(a, id);
     assert(job.notice, JSON.stringify(job));
+    assert.equal(job.outcome, "kept");
+    assert.equal(job.mainSize, src.length);
     retained.push([id, src]);
   }
   await writeFile(marker, "none");
@@ -184,26 +186,19 @@ try {
   assert((await published(a, gifId)).notice);
   // Read the same persisted notice under five account preferences.
   for (const [locale, expected] of [
-    ["zh-CN", "动画或特殊图片格式，已保留原文件"],
-    ["zh-TW", "動畫或特殊圖片格式，已保留原始檔"],
-    [
-      "ja-JP",
-      "アニメーション画像または特殊な画像形式のため、元ファイルを保持しました。",
-    ],
-    [
-      "ko-KR",
-      "애니메이션 이미지이거나 특수한 이미지 형식이어서 원본을 보관했습니다.",
-    ],
-    [
-      "en-US",
-      "The original was kept because the image is animated or uses a special format.",
-    ],
+    ["zh-CN", "动画或特殊图片格式"],
+    ["zh-TW", "動畫或特殊圖片格式"],
+    ["ja-JP", "アニメーション画像または特殊な画像形式です。"],
+    ["ko-KR", "애니메이션 이미지이거나 특수한 이미지 형식입니다."],
+    ["en-US", "The image is animated or uses a special format."],
   ]) {
     await a("me/language", { locale }, "PATCH");
     const history = await a("jobs?history=true&notices=true");
     const entry = history.items.find((item) => item.id === gifId);
     assert.equal(entry.notice, expected);
     assert.equal(entry.state, "done");
+    assert.equal(entry.outcome, "kept");
+    assert.equal(entry.mainSize, gif.length);
   }
   retained.push([gifId, gif]);
   const v = await playback(gifId);
@@ -417,6 +412,16 @@ try {
     await sleep(50);
   }
   await readFile(join(dir, "second"));
+  const unfinished = (await a("jobs?batch=" + live.id)).items;
+  assert.deepEqual(
+    unfinished.map((job) => job.state),
+    ["running", "pending"],
+  );
+  for (const job of unfinished) {
+    assert.equal(job.original, src.length);
+    assert.equal(job.mainSize, null);
+    assert.equal(job.outcome, null);
+  }
   assert.equal((await a(route + "?all=true")).assets.length, 2);
   await a(route, preview);
   assert.equal((await a("jobs?batch=" + live.id)).total, 0);

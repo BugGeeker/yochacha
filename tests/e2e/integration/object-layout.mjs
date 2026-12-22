@@ -153,6 +153,7 @@ try {
         DROP VIEW collection_layout;
         DROP INDEX collection_series;
         ALTER TABLE collection_items DROP COLUMN series_position;
+        ALTER TABLE jobs DROP COLUMN outcome;
         ALTER TABLE assets DROP COLUMN path;
         ALTER TABLE assets DROP COLUMN pending_manual;
         DROP TABLE pdf_positions;
@@ -210,7 +211,13 @@ try {
   await wait(() => state()?.cursor);
   assert(!existsSync(stale) && existsSync(foreign));
   await s.stop();
-  assert.equal(query(library, "PRAGMA user_version")[0].user_version, 25);
+  assert.equal(query(library, "PRAGMA user_version")[0].user_version, 26);
+  const [legacy] = query(
+    library,
+    "SELECT count(*) n,count(outcome) classified FROM jobs WHERE state='done'",
+  );
+  assert(legacy.n > 0);
+  assert.equal(legacy.classified, 0);
   if (v13) {
     const result = spawnSync(v13, [], {
       encoding: "utf8",
@@ -269,7 +276,7 @@ try {
     server: true,
     source: v13 ? previous : snapshot,
   });
-  assert.equal(plan.manifest.schema, v13 ? 13 : 25);
+  assert.equal(plan.manifest.schema, v13 ? 13 : 26);
   await a("admin/restores/" + plan.id + "/start", {
     ...proof,
     confirm: true,

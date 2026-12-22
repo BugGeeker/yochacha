@@ -85,31 +85,27 @@ impl Task<'_> {
             return Ok(Outcome::source(None));
         }
         if !info.simple || info.duration <= 0. {
-            return Ok(Outcome::source(Some(
-                "视频含特殊轨道或色彩信息，已保留原文件",
-            )));
+            return Ok(Outcome::source(Some("视频含特殊轨道或色彩信息")));
         }
         let size = dimensions(info.width, info.height, settings.resolution);
-        if mime == "video/mp4"
-            && info.mp4_audio
-            && settings.quality.is_none()
-            && size == (info.width, info.height)
+        let resized = size != (info.width, info.height);
+        let same_format = mime == "video/mp4"
             && matches!(
                 (settings.format, info.codec.as_str()),
                 (VideoFormat::H264, "h264") | (VideoFormat::Av1, "av1")
-            )
-        {
+            );
+        if same_format && info.mp4_audio && settings.quality.is_none() && !resized {
             return Ok(Outcome::source(None));
         }
         match self.encode(&src, &info, &settings, size).await {
             Ok(obj) => {
                 self.meta(size.0, size.1, info.duration).await?;
-                Ok(Outcome::converted(obj))
+                Ok(Outcome::converted(obj, same_format, resized))
             }
             Err(e) if e.0 == axum::http::StatusCode::UNPROCESSABLE_ENTITY => {
                 self.g.check()?;
                 src.validate().await?;
-                Ok(Outcome::source(Some("视频转换失败，已保留原文件")))
+                Ok(Outcome::source(Some("视频转换失败")))
             }
             Err(e) => Err(e),
         }

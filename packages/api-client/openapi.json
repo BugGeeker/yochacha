@@ -2013,6 +2013,14 @@
           "id": {
             "type": "string"
           },
+          "mainSize": {
+            "description": "Plaintext bytes of the verified, published main file only.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "mime": {
             "type": [
               "string",
@@ -2027,7 +2035,21 @@
           },
           "original": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/JobOutcome",
+                "description": "Null for unfinished jobs and historical jobs without a recorded outcome."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "path": {
             "type": "string"
@@ -2057,12 +2079,23 @@
           "progress",
           "attempt",
           "original",
+          "mainSize",
+          "outcome",
           "total",
           "error",
           "notice",
           "mime"
         ],
         "type": "object"
+      },
+      "JobOutcome": {
+        "enum": [
+          "kept",
+          "transcoded",
+          "resized",
+          "reencoded"
+        ],
+        "type": "string"
       },
       "JobState": {
         "enum": [

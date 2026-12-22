@@ -142,6 +142,12 @@ progress::-webkit-progress-value {
 .job small {
   flex-shrink: 0;
 }
+.job-size {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.3em;
+  font-variant-numeric: tabular-nums;
+}
 .job strong {
   min-width: 0;
 }

@@ -13,6 +13,7 @@ import {
   previewDiscard,
   confirmDiscard,
   type DiscardPlan,
+  type JobOutcome,
   pauseJob,
   retryCovers,
   authorizeBatch,
@@ -95,6 +96,12 @@ function discardConfirmed() {
     await confirmDiscard({ batch: id, body });
   });
 }
+const resultLabels = {
+  transcoded: "转码后",
+  resized: "缩放后",
+  reencoded: "重编码后",
+  kept: "已保留原件",
+} satisfies Record<JobOutcome, string>;
 const text = {
   pending: "排队中",
   running: "处理中…",
@@ -441,10 +448,18 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
               :value="j.progress"
               :label="j.progress + '%'"
             />
-            <small
-              >{{ $t("原始") }} {{ bytes(j.original) }}
-              {{ $t("· 当前媒体合计") }} {{ bytes(j.total) }}</small
-            >
+            <small class="job-size">
+              <span v-if="j.original != null"
+                >{{ $t("原始") }} {{ bytes(j.original) }}</span
+              >
+              <span v-else>{{ $t("原始大小未知") }}</span>
+              <span v-if="j.state === 'done' && j.mainSize != null">
+                · {{ $t(j.outcome ? resultLabels[j.outcome] : "入库后") }}
+                <template v-if="j.outcome !== 'kept'">{{
+                  bytes(j.mainSize)
+                }}</template>
+              </span>
+            </small>
             <small v-if="j.mime">{{
               j.mime.split("/")[1]?.toUpperCase()
             }}</small>

@@ -1,6 +1,6 @@
 use crate::http::error::{Error, Result};
-use crate::jobs::Grant;
 use crate::jobs::source::Input;
+use crate::jobs::{Grant, JobOutcome};
 use crate::objects;
 use crate::state::{App, now};
 use axum::http::StatusCode;
@@ -18,7 +18,7 @@ impl From<Failure> for Error {
                 Failure::Image(_) => "图片无法解码",
                 Failure::ImageTooLarge => "图片尺寸过大，超出处理上限",
                 Failure::Storage(_) => "媒体写入失败",
-                Failure::Verify => "输出验证失败，已保留原件",
+                Failure::Verify => "输出验证失败",
             },
         )
     }
@@ -46,6 +46,7 @@ mod publish;
 pub(super) use previews::repair;
 mod video;
 struct Outcome {
+    kind: JobOutcome,
     reading: Option<Vec<u8>>,
     candidate: Option<Object>,
     notice: Option<&'static str>,
@@ -54,13 +55,21 @@ impl Outcome {
     fn source(notice: Option<&'static str>) -> Self {
         Self {
             reading: None,
+            kind: JobOutcome::Kept,
             candidate: None,
             notice,
         }
     }
-    fn converted(candidate: Object) -> Self {
+    fn converted(candidate: Object, same_format: bool, resized: bool) -> Self {
         Self {
             reading: None,
+            kind: if !same_format {
+                JobOutcome::Transcoded
+            } else if resized {
+                JobOutcome::Resized
+            } else {
+                JobOutcome::Reencoded
+            },
             candidate: Some(candidate),
             notice: None,
         }
@@ -126,7 +135,7 @@ pub async fn run(app: &App, a: &str, g: &Grant) -> Result<()> {
                 } else {
                     t.image(mime, Default::default(), pixels).await?;
                 }
-                outcome = Outcome::source(Some("转换结果无法验证，已保留原文件"));
+                outcome = Outcome::source(Some("转换结果无法验证"));
                 source_digest
             }
         },
@@ -168,7 +177,7 @@ pub async fn run(app: &App, a: &str, g: &Grant) -> Result<()> {
         .bind(a)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("UPDATE jobs SET progress=100,state='done',updated=?,notice=?,error=NULL WHERE asset=? AND state='running' RETURNING asset").bind(now()).bind(outcome.notice).bind(a).fetch_one(&mut *tx).await?;
+    sqlx::query("UPDATE jobs SET progress=100,state='done',updated=?,notice=?,outcome=?,error=NULL WHERE asset=? AND state='running' RETURNING asset").bind(now()).bind(outcome.notice).bind(outcome.kind).bind(a).fetch_one(&mut *tx).await?;
     sqlx::query("UPDATE collections SET revision=revision+1 WHERE id IN (SELECT collection FROM collection_items WHERE asset=?)").bind(a).execute(&mut *tx).await?;
     let readers=sqlx::query_scalar::<_,String>("SELECT DISTINCT s.recipient FROM shares s JOIN collection_items i ON i.collection=s.collection WHERE i.asset=?").bind(a).fetch_all(&mut *tx).await?;
     sqlx::query("INSERT OR REPLACE INTO cover_queue(collection) SELECT i.collection FROM collection_items i JOIN collections c ON c.id=i.collection WHERE i.asset=? AND c.cover IS NULL").bind(a).execute(&mut *tx).await?;

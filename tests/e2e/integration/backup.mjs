@@ -348,7 +348,7 @@ for (const encrypted of [false, true]) {
       token,
     );
     const plan = await b(preview, source, "POST", 200, token);
-    assert.equal(plan.manifest.schema, 25);
+    assert.equal(plan.manifest.schema, 26);
     assert.equal(plan.manifest.assets, 3);
     await b(
       "admin/restores/" + plan.id + "/start",

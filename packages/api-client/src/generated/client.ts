@@ -58,6 +58,7 @@ export type Incomplete = components["schemas"]["Incomplete"];
 export type Item = components["schemas"]["Item"];
 export type Items = components["schemas"]["Items"];
 export type Job = components["schemas"]["Job"];
+export type JobOutcome = components["schemas"]["JobOutcome"];
 export type JobState = components["schemas"]["JobState"];
 export type Jobs = components["schemas"]["Jobs"];
 export type Kind = components["schemas"]["Kind"];

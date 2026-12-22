@@ -11,6 +11,7 @@ import {
   fixture,
   importFile,
   password,
+  published,
   server,
 } from "../support/api.mjs";
 
@@ -58,6 +59,11 @@ for (const encrypted of [false, true]) {
       (await readFile(path)).includes(small.subarray(0, 32)),
       !encrypted,
     );
+    const original = await published(owner, id);
+    assert.equal(original.outcome, "kept");
+    assert.equal(original.original, jpg.length);
+    assert.equal(original.mainSize, jpg.length);
+    assert(original.total > jpg.length + small.length);
     assert.deepEqual(await owner(file), jpg);
     assert.deepEqual(await owner(file + "?reading=999"), jpg);
     assert.deepEqual(
@@ -144,6 +150,44 @@ for (const encrypted of [false, true]) {
     const repaired = b + "," + thumb(id);
     await owner(batch + repaired);
     assert.deepEqual(await owner(file), jpg);
+    // Compare the API to the downloaded plaintext, including same-format edits.
+    for (const [image, expected] of [
+      [{ format: "webp", maxWidth: 800 }, "transcoded"],
+      [{ format: "original", maxWidth: 800, quality: 70 }, "resized"],
+      [{ format: "original", quality: 70 }, "reencoded"],
+    ]) {
+      const asset = await importFile(owner, jpg, "edit.jpg", "", "image", {
+        image,
+      });
+      const job = await published(owner, asset);
+      const track = await owner("assets/" + asset + "/playback");
+      const bytes = await owner("assets/" + asset + "/variants/" + track.id);
+      const stored = await readFile(objectPath(s.data, track.id));
+      assert.equal(job.original, jpg.length);
+      assert.equal(job.outcome, expected);
+      assert.equal(job.mainSize, bytes.length);
+      assert(job.total > job.mainSize);
+      assert.equal(stored.length > bytes.length, encrypted);
+    }
+
+    // Fail only the candidate's final verification in this disposable database.
+    db.exec(`CREATE TRIGGER reject_candidate AFTER INSERT ON integrity
+      WHEN EXISTS(SELECT 1 FROM variants WHERE id=NEW.id AND purpose='candidate')
+      BEGIN UPDATE integrity SET digest=zeroblob(32) WHERE id=NEW.id; END;`);
+    await owner("me/language", { locale: "zh-CN" }, "PATCH");
+    const fallback = await importFile(owner, jpg, "retry.jpg", "", "image", {
+      image: { format: "webp" },
+    });
+    db.exec("DROP TRIGGER reject_candidate");
+    const job = await published(owner, fallback);
+    assert.equal(job.outcome, "kept");
+    assert.equal(job.notice, "转换结果无法验证");
+    assert.equal(job.mainSize, jpg.length);
+    const track = await owner("assets/" + fallback + "/playback");
+    assert.deepEqual(
+      await owner("assets/" + fallback + "/variants/" + track.id),
+      jpg,
+    );
     await owner("vault/lock", {});
     await owner(reading, undefined, "GET", 401);
     await owner(batch + repaired, undefined, "GET", 401, {

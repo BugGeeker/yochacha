@@ -54,8 +54,19 @@ test("大批次按需加载、历史筛选和移动端补传分页", async ({ pa
       FROM seq CROSS JOIN assets WHERE batch=? AND position=0`,
       ).run(batch.id);
       db.exec(
-        "INSERT INTO jobs(asset,state,updated,notice) SELECT id,'done',position,CASE WHEN position=42 THEN '保留原件' END FROM assets WHERE id LIKE 'history-%';COMMIT",
+        "INSERT INTO jobs(asset,state,updated,notice) SELECT id,'done',position,CASE WHEN position=42 THEN '保留原件' END FROM assets WHERE id LIKE 'history-%';",
       );
+      db.prepare(
+        "UPDATE jobs SET state='failed',updated=2,error='输出验证失败，已保留原件' WHERE asset=?",
+      ).run(batch.items[0]);
+      db.exec(`
+        UPDATE assets SET original_size=NULL WHERE id='history-10000';
+        UPDATE assets SET original_size=0 WHERE id='history-9999';
+        UPDATE jobs SET outcome='transcoded' WHERE asset IN ('history-9999','history-9998','history-9997');
+        INSERT INTO variants(id,asset,purpose,mime,size,verified)
+          SELECT id,id,'main','image/webp',2048,id!='history-9997' FROM assets
+          WHERE id IN ('history-9999','history-9998','history-9997');
+        COMMIT;`);
     } finally {
       db.close();
     }
@@ -73,6 +84,18 @@ test("大批次按需加载、历史筛选和移动端补传分页", async ({ pa
     expect(summary.incomplete).toBe(1);
     expect((await a("jobs")).groups).toEqual(summary.groups);
     const detail = await a("jobs?batch=" + batch.id + "&limit=500");
+    expect(detail.items[0]).toMatchObject({
+      state: "failed",
+      original: 512,
+      mainSize: null,
+      outcome: null,
+    });
+    expect(detail.items[1]).toMatchObject({
+      state: "waiting",
+      original: 512,
+      mainSize: null,
+      outcome: null,
+    });
     expect(detail.items[0].path).toMatch(/^旅行相册\/photo-/);
     const notices = await a("jobs?notices=true");
     expect(notices.groups).toEqual([]);
@@ -98,6 +121,12 @@ test("大批次按需加载、历史筛选和移动端补传分页", async ({ pa
     expect(requests.every((url) => url.includes("grouped=true"))).toBeTruthy();
     await panel.locator(".group-info").click();
     await expect(panel.locator(".job")).toHaveCount(20);
+    await expect(panel.locator(".job-size")).toHaveText(
+      Array(20).fill("原始 1 KB"),
+    );
+    await expect(panel.locator(".job").first().locator("p")).toHaveText(
+      "输出验证失败",
+    );
     await expect(panel.locator(".job .path").first()).toHaveText("旅行相册");
     await click("下一页");
     await click("下一页");
@@ -110,6 +139,17 @@ test("大批次按需加载、历史筛选和移动端补传分页", async ({ pa
     await click("返回");
     await click("历史记录");
     await expect(panel.locator(".job")).toHaveCount(20);
+    const sizes = panel.locator(".job-size");
+    await expect(sizes.nth(0)).toHaveText("原始大小未知");
+    await expect(sizes.nth(1).locator("span")).toHaveText([
+      "原始 0 KB",
+      "· 转码后 2 KB",
+    ]);
+    await expect(sizes.nth(2).locator("span")).toHaveText([
+      "原始 1 KB",
+      "· 转码后 2 KB",
+    ]);
+    await expect(sizes.nth(3)).toHaveText("原始 1 KB");
     await click("仅看提示");
     await expect(panel.locator(".job")).toHaveCount(1);
     await page.setViewportSize({ width: 320, height: 620 });
@@ -187,6 +227,9 @@ test("手机设置并发上限，任务概览只计算可执行项目", async ({
     await expect(activity).toContainText("项/分钟");
     await expect(activity).toContainText("预计剩余");
     await page.locator(".group-info").click();
+    await expect(page.locator(".job-size")).toHaveText(
+      Array(3).fill("原始大小未知"),
+    );
     const progress = page.locator(".job").getByRole("progressbar").first();
     await expect(progress).toHaveAttribute("aria-valuenow", "0");
     const live = new DatabaseSync(join(s.data, "library.sqlite"));

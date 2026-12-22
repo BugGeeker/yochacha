@@ -24,6 +24,7 @@ fn rgba(img: &DynamicImage) -> Cow<'_, [u8]> {
 }
 
 pub struct Picture {
+    pub resized: bool,
     pub width: i64,
     pub height: i64,
     pub thumb: Vec<u8>,
@@ -496,6 +497,7 @@ pub fn picture_with_budget(
     // Even a preview shared with a recipient must respect the requested width.
     let space = icc.as_deref().map(classify);
     let mut result = Picture {
+        resized: false,
         width,
         height,
         thumb: preview_webp(
@@ -523,16 +525,16 @@ pub fn picture_with_budget(
         format
     };
     if animated {
-        result.fallback = Some("动画或特殊图片格式，已保留原文件");
+        result.fallback = Some("动画或特殊图片格式");
         return Ok(result);
     }
     if img.color().bits_per_pixel() > u16::from(img.color().channel_count()) * 8 {
-        result.fallback = Some("图片位深超过 8 位，已保留原文件");
+        result.fallback = Some("图片位深超过 8 位");
         return Ok(result);
     }
     let profile = match space {
         Some(Space::Unknown) => {
-            result.fallback = Some("无法识别色彩配置，已保留原文件");
+            result.fallback = Some("无法识别色彩配置");
             return Ok(result);
         }
         Some(Space::Wide) => icc.as_deref(),
@@ -555,9 +557,10 @@ pub fn picture_with_budget(
             if !avif_input && profile.is_none() {
                 result.reading = reading_webp(&resized, data.0.len());
             }
+            result.resized = result.width != width || result.height != height;
             result.output = Some(data)
         }
-        Err(_) => result.fallback = Some("图片编码失败，已保留原文件"),
+        Err(_) => result.fallback = Some("图片编码失败"),
     }
     Ok(result)
 }
@@ -597,7 +600,7 @@ mod tests {
             for format in [Output::Webp, Output::Original, Output::Avif] {
                 let out = picture(input.clone(), format, Some(16), None, false).unwrap();
                 if space == Space::Unknown {
-                    assert_eq!(out.fallback, Some("无法识别色彩配置，已保留原文件"));
+                    assert_eq!(out.fallback, Some("无法识别色彩配置"));
                     assert!(out.output.is_none());
                     continue;
                 }
@@ -623,7 +626,7 @@ mod tests {
             .write_to(&mut buf, ImageFormat::Png)
             .unwrap();
         let out = picture(buf.into_inner(), Output::Webp, None, None, false).unwrap();
-        assert_eq!(out.fallback, Some("图片位深超过 8 位，已保留原文件"));
+        assert_eq!(out.fallback, Some("图片位深超过 8 位"));
         assert!(out.output.is_none());
     }
 

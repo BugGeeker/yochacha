@@ -67,6 +67,9 @@ for (const encrypted of [false, true]) {
         "failed",
         "a changed upload must not be transcoded or published",
       );
+      assert.equal(job.original, input.length);
+      assert.equal(job.mainSize, null);
+      assert.equal(job.outcome, null);
       assert.equal(version(asset, "source"), source);
       assert.equal(version(asset, "candidate"), undefined);
       assert.equal(version(asset, "main"), undefined);

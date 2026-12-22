@@ -1,6 +1,6 @@
 use crate::auth::User;
 use crate::http::error::{Reply, Result, Success, conflict, denied, ok};
-use crate::jobs::{Grant, covers};
+use crate::jobs::{Grant, JobOutcome, covers};
 use crate::objects;
 use crate::state::{App, now};
 use axum::Json;
@@ -28,7 +28,15 @@ struct Job {
     state: JobState,
     progress: i64,
     attempt: i64,
-    original: i64,
+    #[schema(required)]
+    original: Option<i64>,
+    /// Plaintext bytes of the verified, published main file only.
+    #[serde(rename = "mainSize")]
+    #[schema(required)]
+    main_size: Option<i64>,
+    /// Null for unfinished jobs and historical jobs without a recorded outcome.
+    #[schema(required)]
+    outcome: Option<JobOutcome>,
     total: i64,
     #[schema(required)]
     error: Option<String>,
@@ -168,7 +176,7 @@ pub(super) async fn list(
     };
     let rows=sqlx::query(sqlx::AssertSqlSafe(format!("WITH page AS (
         SELECT a.id,a.title,a.batch,i.expires,j.state,j.progress,j.error,j.attempt,a.original_size,
-               j.notice,j.updated,j.rowid seq,{priority} priority,
+               j.notice,j.outcome,j.updated,j.rowid seq,{priority} priority,
                coalesce(nullif(a.path,''),a.name) path
         FROM jobs j JOIN assets a ON j.asset=a.id JOIN imports i ON a.batch=i.id
         WHERE a.owner=?1 AND {scope} AND (NOT ?3 OR j.notice IS NOT NULL)
@@ -176,8 +184,10 @@ pub(super) async fn list(
     )
     SELECT page.*,
         (SELECT coalesce(sum(size),0) FROM variants WHERE asset=page.id AND purpose IN ('main','thumb','reader960','source')) total,
-        (SELECT mime FROM variants WHERE asset=page.id AND purpose='main' AND verified=1) mime
-    FROM page ORDER BY priority,updated DESC,seq DESC")))
+        m.mime,m.size main_size,CASE WHEN m.id IS NOT NULL THEN page.outcome END verified_outcome
+    FROM page LEFT JOIN variants m ON page.state='done' AND m.asset=page.id
+        AND m.purpose='main' AND m.verified=1
+    ORDER BY priority,updated DESC,seq DESC")))
         .bind(&u.id).bind(&filter.batch).bind(filter.notices).bind(limit).bind(filter.offset).fetch_all(&mut *tx).await?;
     tx.commit().await?;
 
@@ -193,9 +203,16 @@ pub(super) async fn list(
             progress: r.get("progress"),
             attempt: r.get("attempt"),
             original: r.get("original_size"),
+            main_size: r.get("main_size"),
+            outcome: r.get("verified_outcome"),
             total: r.get("total"),
             error: r
                 .get::<Option<&str>, _>("error")
+                // Older workers reported retention even if verifying the source failed.
+                .map(|key| match key {
+                    "输出验证失败，已保留原件" => "输出验证失败",
+                    other => other,
+                })
                 .map(|key| crate::http::language::message(key).to_owned()),
             notice: r
                 .get::<Option<&str>, _>("notice")

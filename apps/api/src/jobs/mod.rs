@@ -14,6 +14,17 @@ mod work;
 pub(crate) use authorization::{Grant, expire};
 pub(crate) use scheduler::worker;
 pub(crate) use work::fill_reading;
+
+#[derive(serde::Serialize, utoipa::ToSchema, sqlx::Type)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(type_name = "TEXT", rename_all = "lowercase")]
+enum JobOutcome {
+    Kept,
+    Transcoded,
+    Resized,
+    Reencoded,
+}
+
 pub(crate) fn routes() -> OpenApiRouter<App> {
     OpenApiRouter::new()
         .routes(routes!(routes::list))

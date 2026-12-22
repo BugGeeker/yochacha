@@ -31,7 +31,7 @@ try {
   const put = (b, i, data) =>
     r("imports/" + b.id + "/items/" + b.items[i], data, "PUT");
   const commit = (b) => r("imports/" + b.id + "/commit", {});
-  const main = async (id, codec, width) => {
+  const main = async (id, codec, width, outcome = "transcoded") => {
     const j = await published(r, id);
     assert.equal(j.notice, null, j.notice);
     const path = "assets/" + id;
@@ -44,6 +44,9 @@ try {
       ["main", "thumb"],
     );
     const data = await r(path + "/variants/" + track.id);
+    assert.equal(j.outcome, outcome);
+    assert.equal(j.mainSize, data.length);
+    assert(j.total > j.mainSize);
     // ffprobe can finish reading MP4 headers before stdin drains (EPIPE).
     const sample = join(s.data, "probe-media");
     await writeFile(sample, data);
@@ -106,11 +109,11 @@ try {
   assert.deepEqual(await profile(), settings);
   await main(batch.items[0], "webp", 302);
   await main(batch.items[1], "av1", 320);
-  assert((await main(old.items[0], "png", 604)).equals(image));
+  assert((await main(old.items[0], "png", 604, "kept")).equals(image));
   const id = await importFile(r, image, "small.png", "", "image", {
     image: { format: "original", maxWidth: 302, quality: 68 },
   });
-  await main(id, "png", 302);
+  await main(id, "png", 302, "resized");
   await commit(batch);
   assert.equal((await profile()).image.format, "original");
   assert.deepEqual((await profile()).video, settings.video);
@@ -152,6 +155,7 @@ try {
     }),
     "av1",
     1200,
+    "kept",
   );
   assert(kept.equals(avif));
   const webp = await main(
@@ -169,6 +173,7 @@ try {
         }),
         "webp",
         1000,
+        "kept",
       )
     ).equals(webp),
   );
@@ -180,6 +185,7 @@ try {
         }),
         "h264",
         320,
+        "kept",
       )
     ).equals(video),
   );
@@ -189,6 +195,7 @@ try {
     }),
     "h264",
     320,
+    "reencoded",
   );
   assert(
     (
@@ -196,8 +203,39 @@ try {
         await importFile(r, video, "keep.mp4", "", "video"),
         "h264",
         320,
+        "kept",
       )
     ).equals(video),
+  );
+  // The container and codec stay the same, but the resolution limit applies.
+  const hd = execFileSync("ffmpeg", [
+    "-v",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    "color=size=1600x900:duration=1",
+    "-f",
+    "lavfi",
+    "-i",
+    "sine=duration=1",
+    "-c:v",
+    "libx264",
+    "-c:a",
+    "aac",
+    "-movflags",
+    "frag_keyframe+empty_moov",
+    "-f",
+    "mp4",
+    "pipe:1",
+  ]);
+  await main(
+    await importFile(r, hd, "large.mp4", "", "video", {
+      video: { format: "h264", resolution: 720 },
+    }),
+    "h264",
+    1280,
+    "resized",
   );
   console.log(
     "PASS batch settings, cross-session preference, publication, AVIF input, single-file codecs and thumbnails",

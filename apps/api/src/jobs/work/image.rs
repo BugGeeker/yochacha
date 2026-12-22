@@ -111,7 +111,7 @@ impl Task<'_> {
                 frame
             } else {
                 if convert {
-                    notice = Some("无法安全转换 AVIF，已保留原文件")
+                    notice = Some("无法安全转换 AVIF")
                 }
                 output = Output::Original;
                 quality = None;
@@ -145,7 +145,7 @@ impl Task<'_> {
             self.save("thumb", "image/webp", &out.thumb, None).await?;
         }
         let original_size = source_size.unwrap_or((out.width, out.height));
-        let Some((data, mime)) = out.output else {
+        let Some((data, output_mime)) = out.output else {
             self.meta(original_size.0, original_size.1, 0.).await?;
             return Ok(super::Outcome {
                 reading: out.reading,
@@ -153,10 +153,10 @@ impl Task<'_> {
             });
         };
         self.meta(out.width, out.height, 0.).await?;
-        match self.save("candidate", mime, &data, None).await {
+        match self.save("candidate", output_mime, &data, None).await {
             Ok(obj) => Ok(super::Outcome {
                 reading: out.reading,
-                ..super::Outcome::converted(obj)
+                ..super::Outcome::converted(obj, mime == output_mime, out.resized)
             }),
             Err(err) if err.0 == axum::http::StatusCode::UNPROCESSABLE_ENTITY => {
                 if let Some((w, h)) = source_size {
@@ -170,9 +170,7 @@ impl Task<'_> {
                     .await??;
                     self.meta(w, h, 0.).await?;
                 }
-                Ok(super::Outcome::source(Some(
-                    "转换结果无法验证，已保留原文件",
-                )))
+                Ok(super::Outcome::source(Some("转换结果无法验证")))
             }
             Err(e) => Err(e),
         }

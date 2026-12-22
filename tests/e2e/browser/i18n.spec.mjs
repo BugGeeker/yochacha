@@ -28,10 +28,27 @@ test("五种语言读取同一条历史提示和中断的备份，保留用户�
     // Simulate an older library and a backup interrupted by a restart.
     await s.stop();
     const db = new DatabaseSync(join(s.data, "library.sqlite"));
-    db.prepare("UPDATE jobs SET notice=? WHERE asset=?").run(
+    db.prepare("UPDATE jobs SET outcome=NULL,notice=? WHERE asset=?").run(
       "无法安全转换 AVIF，已保留原文件",
       asset,
     );
+    for (const [index, outcome] of [
+      "transcoded",
+      "resized",
+      "reencoded",
+      "kept",
+    ].entries()) {
+      db.prepare(
+        `INSERT INTO assets(id,owner,batch,name,title,kind,grouping,position,created,original_size)
+        SELECT ?,owner,batch,name,?,kind,grouping,?,created,9017754 FROM assets WHERE id=?`,
+      ).run(outcome, outcome, index + 1, asset);
+      db.prepare(
+        "INSERT INTO jobs(asset,state,updated,outcome) VALUES(?,'done',?,?)",
+      ).run(outcome, 10 - index, outcome);
+      db.prepare(
+        "INSERT INTO variants(id,asset,purpose,mime,size,verified) VALUES(?,?,'main','image/webp',?,1)",
+      ).run(outcome, outcome, outcome === "kept" ? 9017754 : 2411725);
+    }
     db.close();
     const control = new DatabaseSync(
       join(s.data, "transfers", "control.sqlite"),
@@ -48,6 +65,41 @@ test("五种语言读取同一条历史提示和中断的备份，保留用户�
       headers,
       data: await loginBody(s.base, login),
     });
+    const labels = {
+      "zh-CN": ["原始", "入库后", "转码后", "缩放后", "重编码后", "已保留原件"],
+      "zh-TW": [
+        "原始",
+        "匯入後",
+        "轉碼後",
+        "縮放後",
+        "重新編碼後",
+        "已保留原始檔",
+      ],
+      "en-US": [
+        "Source",
+        "Imported",
+        "Transcoded",
+        "Resized",
+        "Re-encoded",
+        "Original kept",
+      ],
+      "ja-JP": [
+        "元ファイル",
+        "取り込み後",
+        "変換後",
+        "サイズ変更後",
+        "再エンコード後",
+        "元ファイルを保持",
+      ],
+      "ko-KR": [
+        "원본",
+        "가져온 후",
+        "변환 후",
+        "크기 조정 후",
+        "재인코딩 후",
+        "원본 보관됨",
+      ],
+    };
     for (const [locale, jobs, history, notice, backup, error] of [
       [
         "zh-CN",
@@ -114,7 +166,30 @@ test("五种语言读取同一条历史提示和中断的备份，保留用户�
       await expect(page.locator("html")).toHaveAttribute("lang", locale);
       await page.getByRole("button", { name: jobs, exact: true }).click();
       await page.getByRole("button", { name: history, exact: true }).click();
-      await expect(page.locator(".job strong")).toHaveText("保存");
+      await expect(page.locator(".job strong").first()).toHaveText("保存");
+      const [original, imported, converted, resized, reencoded, kept] =
+        labels[locale];
+      const sizes = page.locator(".job-size");
+      await expect(sizes.first()).toContainText(imported);
+      for (const [i, label] of [
+        converted,
+        resized,
+        reencoded,
+        kept,
+      ].entries()) {
+        await expect(sizes.nth(i + 1).locator("span")).toHaveText([
+          original + " 8.6 MB",
+          "· " + label + (label === kept ? "" : " 2.3 MB"),
+        ]);
+      }
+      const viewport = page.viewportSize();
+      await page.setViewportSize({ width: 320, height: 660 });
+      expect(
+        await sizes.evaluateAll((rows) =>
+          rows.every((row) => row.scrollWidth <= row.clientWidth),
+        ),
+      ).toBe(true);
+      await page.setViewportSize(viewport);
       await expect(page.locator(".job p.notice")).toHaveText(notice);
       await page.goto(s.base + "/settings");
       await page.getByRole("button", { name: backup, exact: true }).click();
