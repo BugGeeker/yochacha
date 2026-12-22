@@ -7,6 +7,7 @@ export const CreatorField = defineAsyncComponent(
   () => import("./forms/CreatorField.vue"),
 );
 export { default as TextField } from "./forms/TextField.vue";
+export { Input } from "./shadcn-vue/input";
 export { default as Meter } from "./feedback/Meter.vue";
 export { default as Mark } from "./base/Mark.vue";
 export { Menu } from "@ark-ui/vue/menu";

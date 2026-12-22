@@ -138,6 +138,13 @@ export function provideFavorites(user: string, refresh?: () => void) {
     { immediate: true },
   );
   watch(
+    () => route.query.media,
+    () => {
+      // Browser Back can remove the preview hosting the folder picker.
+      if (prompt.value?.mode === "choose") prompt.value = undefined;
+    },
+  );
+  watch(
     () => route.fullPath,
     () => (picked.value = undefined),
   );
@@ -156,10 +163,20 @@ export function provideFavorites(user: string, refresh?: () => void) {
       throw e;
     } finally {
       saving.delete(id);
+      if (!mounted.has(id)) members.delete(id);
       changed();
     }
   }
-  async function toggle(card: Card, destination = user) {
+  async function removeFromFolder(card: Card, source: string) {
+    if (!source || saving.has(card.id)) return;
+    try {
+      await change(card, [], [source]);
+      notify(source === user ? "已取消喜欢" : "已从收藏夹移除");
+    } catch (e) {
+      notify(message(e));
+    }
+  }
+  async function toggle(card: Card) {
     try {
       if (saving.has(card.id)) return;
       let list = members.get(card.id);
@@ -175,19 +192,9 @@ export function provideFavorites(user: string, refresh?: () => void) {
           saving.delete(card.id);
         }
       }
-      const remove = destination !== user || list.includes(destination);
-      await change(
-        card,
-        remove ? [] : [destination],
-        remove ? [destination] : [],
-      );
-      notify(
-        destination !== user
-          ? "已从收藏夹移除"
-          : remove
-            ? "已取消喜欢"
-            : "已加入我喜欢的作品",
-      );
+      if (list.includes(user)) return removeFromFolder(card, user);
+      await change(card, [user], []);
+      notify("已加入我喜欢的作品");
     } catch (e) {
       notify(message(e));
     }
@@ -206,6 +213,7 @@ export function provideFavorites(user: string, refresh?: () => void) {
     notify,
     observe,
     toggle,
+    removeFromFolder,
     change,
     loadFolders,
     changed,

@@ -8,14 +8,14 @@
   border: 0;
   padding: 0;
 }
-.viewer header {
+.viewer > header {
   padding: 12px 18px;
   height: 65px;
 }
-.viewer header small {
+.viewer > header small {
   white-space: nowrap;
 }
-.viewer header span {
+.viewer > header span {
   flex: 1;
 }
 .viewer-viewport {

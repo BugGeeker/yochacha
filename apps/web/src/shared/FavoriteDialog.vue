@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref } from "vue";
-import { Button, CheckBoxField, Plus, X } from "@yochacha/ui";
+import { computed, onMounted, ref } from "vue";
+import { Button, CheckBoxField, Modal, Plus, TextField } from "@yochacha/ui";
 import {
   createFavoriteFolder,
   deleteFavoriteFolder,
@@ -13,11 +13,14 @@ import { message } from "./format";
 const { prompt, folders, notify, loadFolders, change, changed, picked } =
   useFavorites();
 const action = prompt.value!;
-const box = ref<HTMLDialogElement>();
+// The viewer is in the browser's top layer. A body portal would be inert behind it.
+const portalTarget =
+  document.querySelector<HTMLElement>("dialog.viewer[open]") ?? undefined;
 const busy = ref(false),
   ready = ref(action.mode !== "choose"),
   error = ref("");
 const name = ref(action.mode === "rename" ? (action.folder.name ?? "") : "");
+const requiresName = action.mode === "rename" || action.mode === "create";
 const selected = ref(new Set<string>());
 let original = new Set<string>();
 const options = computed(() =>
@@ -33,7 +36,6 @@ const title = {
   delete: "删除收藏夹",
 }[action.mode];
 onMounted(async () => {
-  box.value?.showModal();
   if (action.mode === "choose") {
     try {
       const [, rows] = await Promise.all([
@@ -48,7 +50,6 @@ onMounted(async () => {
     }
   }
 });
-onBeforeUnmount(() => box.value?.close());
 function check(id: string, checked: boolean) {
   if (action.mode === "move") selected.value.clear();
   if (checked) selected.value.add(id);
@@ -63,7 +64,8 @@ async function create() {
   check(id, true);
 }
 async function submit(onlyCreate = false) {
-  if (busy.value || !ready.value) return;
+  if (busy.value || !ready.value || (requiresName && !name.value.trim()))
+    return;
   busy.value = true;
   error.value = "";
   try {
@@ -119,25 +121,17 @@ async function submit(onlyCreate = false) {
 }
 </script>
 <template>
-  <dialog
-    ref="box"
-    class="modal favorite-dialog"
-    aria-labelledby="favorite-title"
-    @cancel.prevent="!busy && (prompt = undefined)"
-    @keydown.stop
+  <Modal
+    class="favorite-dialog"
+    :title="$t(title)"
+    :open="true"
+    :busy="busy"
+    :portal-target="portalTarget"
+    @update:open="!$event && !busy && (prompt = undefined)"
+    @keydown.left.stop
+    @keydown.right.stop
   >
-    <header class="row">
-      <h2 id="favorite-title">{{ $t(title) }}</h2>
-      <button
-        class="icon"
-        :aria-label="$t('关闭')"
-        :disabled="busy"
-        @click="prompt = undefined"
-      >
-        <X />
-      </button>
-    </header>
-    <form class="stack" @submit.prevent="submit()">
+    <form class="stack" novalidate @submit.prevent="submit()">
       <template v-if="action.mode === 'delete'">
         <strong>{{ action.folder.name }}</strong>
         <p>{{ $t("只删除此收藏夹，原作品和其他收藏夹不受影响。") }}</p>
@@ -161,20 +155,14 @@ async function submit(onlyCreate = false) {
             >
           </div>
         </template>
-        <div class="row">
-          <input
+        <div class="folder-name">
+          <TextField
             v-model="name"
+            :label="$t('收藏夹名称')"
             :disabled="busy || !ready"
-            :placeholder="
-              $t(
-                action.mode === 'choose' || action.mode === 'move'
-                  ? '新建收藏夹'
-                  : '收藏夹名称',
-              )
-            "
-            :aria-label="$t('收藏夹名称')"
+            :placeholder="requiresName ? undefined : $t('新建收藏夹')"
             maxlength="120"
-            :required="action.mode === 'rename' || action.mode === 'create'"
+            :required="requiresName"
           />
           <Button
             v-if="action.mode === 'choose' || action.mode === 'move'"
@@ -197,10 +185,11 @@ async function submit(onlyCreate = false) {
         >
         <Button
           type="submit"
-          variant="primary"
+          :variant="action.mode === 'delete' ? 'danger' : 'primary'"
           :disabled="
             busy ||
             !ready ||
+            (requiresName && !name.trim()) ||
             (action.mode === 'move' && !selected.size && !name.trim())
           "
           >{{
@@ -215,17 +204,9 @@ async function submit(onlyCreate = false) {
         >
       </footer>
     </form>
-  </dialog>
+  </Modal>
 </template>
 <style scoped>
-.favorite-dialog {
-  color: var(--fg);
-  margin: auto;
-  width: min(440px, calc(100% - 24px));
-}
-.favorite-dialog::backdrop {
-  background: #070813af;
-}
 .choices {
   display: grid;
   gap: 2px;
@@ -241,7 +222,12 @@ small {
   margin-left: 6px;
   color: var(--muted);
 }
-input {
+.folder-name {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+.folder-name :deep(.field) {
   flex: 1;
   min-width: 0;
 }
@@ -250,10 +236,12 @@ footer {
   margin-top: 8px;
 }
 @media (max-width: 600px) {
-  .favorite-dialog {
-    margin: auto auto 0;
+  :global(.positioner:has(> .favorite-dialog)) {
+    padding: 0;
+    align-items: end;
+  }
+  :global(.modal.favorite-dialog) {
     width: 100%;
-    max-width: 100%;
     border-radius: 22px 22px 0 0;
     padding: 20px 18px calc(20px + env(safe-area-inset-bottom));
   }

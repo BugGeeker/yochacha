@@ -12,7 +12,7 @@ import { Images, Image, Film, Play, ActionMenu, Check } from "@yochacha/ui";
 import { videoDuration } from "../media/videoCaption";
 import { coverPosition } from "../media/coverPosition";
 import { useFavorites } from "../../shared/favorites";
-const { active, folder, toggle } = useFavorites();
+const { active, folder, removeFromFolder } = useFavorites();
 const props = defineProps<{
   items: Card[];
   presentation?: string;
@@ -211,7 +211,11 @@ watch(
           ><Play />{{ videoDuration(c.duration) || $t("视频") }}</span
         >
       </button>
-      <FavoriteActions v-if="!picked" :card="c" overlay />
+      <FavoriteActions
+        v-if="!picked && (c.kind === 'video' || c.kind === 'collection')"
+        :card="c"
+        overlay
+      />
       <div class="row">
         <RouterLink
           v-if="c.kind === 'collection'"
@@ -232,7 +236,7 @@ watch(
         <ActionMenu
           v-if="active && folder && !picked"
           :items="[{ value: 'remove', label: $t('从此收藏夹移除') }]"
-          @select="toggle(c, folder)"
+          @select="removeFromFolder(c, folder)"
         />
         <ActionMenu
           v-else-if="!active && !c.grant && !picked"

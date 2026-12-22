@@ -101,7 +101,11 @@ const { idle, remember } = useRetainedImages(
           @open="emit('select', i)"
         />
       </div>
-      <FavoriteActions v-if="near.has(item.id)" :card="item" overlay />
+      <FavoriteActions
+        v-if="item.kind === 'video' && near.has(item.id)"
+        :card="item"
+        overlay
+      />
       <button
         v-if="item.kind === 'video' && near.has(item.id)"
         class="icon video-expand"

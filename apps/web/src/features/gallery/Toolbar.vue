@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import PrivacyButton from "../../shared/PrivacyButton.vue";
 import { watch, ref, onMounted, onUnmounted } from "vue";
-import { Button, PanelLeft, ArrowLeft, Search, Upload } from "@yochacha/ui";
+import {
+  Button,
+  Input,
+  PanelLeft,
+  ArrowLeft,
+  Search,
+  Upload,
+} from "@yochacha/ui";
 import type { Mode } from "./useGalleryRoute";
 const props = defineProps<{
   cid: string;
@@ -76,7 +83,7 @@ defineExpose({
         >{{ progress }} / {{ count }}</small
       >
       <label v-else-if="!cid && mode !== 'shared'" class="search"
-        ><Search /><input
+        ><Search /><Input
           type="search"
           :placeholder="
             mode === 'favorites'

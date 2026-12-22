@@ -9,13 +9,13 @@ import {
   Button,
   ActionMenu,
   CheckBoxField,
+  SelectField,
   ArrowLeft,
 } from "@yochacha/ui";
 import type { Card } from "@yochacha/api-client";
 import { useFavorites } from "../../shared/favorites";
 import { listImageUrl } from "../media/listImages";
 import { translate } from "../../locale";
-import CompactSelect from "../../shared/CompactSelect.vue";
 const props = defineProps<{ items: Card[] }>();
 const { folders, folder, current, prompt, picked } = useFavorites();
 const route = useRoute(),
@@ -25,7 +25,7 @@ const choices = [
     key: "kind",
     label: "类型",
     values: [
-      ["", "全部类型"],
+      ["all", "全部类型"],
       ["image", "图片"],
       ["video", "视频"],
       ["collection", "作品集"],
@@ -35,7 +35,7 @@ const choices = [
     key: "source",
     label: "来源",
     values: [
-      ["", "全部来源"],
+      ["all", "全部来源"],
       ["own", "自己的作品"],
       ["shared", "与我共享"],
     ],
@@ -52,16 +52,18 @@ const choices = [
   },
 ] as const;
 const filters = computed(() =>
-  choices.map((group) => ({
-    ...group,
+  choices.map(({ key, label, values }) => ({
+    key,
+    label: translate(label),
+    options: values.map(([value, text]) => ({ value, label: translate(text) })),
     selected:
-      group.values.find(([key]) => key === route.query[group.key]) ??
-      group.values[0],
+      values.find(([value]) => value === route.query[key])?.[0] ?? values[0][0],
   })),
 );
-function filter(key: string, event: Event) {
-  const value = (event.target as HTMLSelectElement).value;
-  void router.replace({ query: { ...route.query, [key]: value || undefined } });
+function filter(key: string, value: string) {
+  void router.replace({
+    query: { ...route.query, [key]: value === "all" ? undefined : value },
+  });
 }
 function manage(key: string) {
   if (current.value && (key === "rename" || key === "delete"))
@@ -81,14 +83,15 @@ function selectAll() {
   <section class="favorite-shelf">
     <div class="row heading">
       <div class="inline name">
-        <button
+        <Button
           v-if="folder"
+          variant="ghost"
           class="icon"
           :aria-label="$t('返回我的收藏')"
           @click="router.push('/favorites')"
         >
           <ArrowLeft />
-        </button>
+        </Button>
         <h1 class="truncate">
           {{ folder ? (current?.name ?? $t("我喜欢的作品")) : $t("我的收藏") }}
         </h1>
@@ -138,21 +141,14 @@ function selectAll() {
     </div>
     <div class="tools inline" v-if="!picked">
       <h2 v-if="!folder" class="inline"><Bookmark />{{ $t("全部收藏") }}</h2>
-      <CompactSelect
+      <SelectField
         v-for="group in filters"
         :key="group.key"
-        :text="translate(group.selected[1])"
-      >
-        <select
-          :aria-label="$t(group.label)"
-          :value="group.selected[0]"
-          @change="filter(group.key, $event)"
-        >
-          <option v-for="[key, label] in group.values" :value="key" :key="key">
-            {{ $t(label) }}
-          </option>
-        </select>
-      </CompactSelect>
+        :label="group.label"
+        :options="group.options"
+        :model-value="group.selected"
+        @update:model-value="filter(group.key, $event)"
+      />
     </div>
     <div v-else class="batch inline">
       <CheckBoxField
@@ -265,6 +261,10 @@ small {
 .tools h2 svg {
   color: var(--accent);
 }
+.tools :deep(.yo-select-trigger) {
+  min-width: 0;
+  max-width: 100%;
+}
 .batch {
   padding: 10px;
   position: sticky;
@@ -300,8 +300,13 @@ small {
   .tools {
     gap: 5px;
   }
-  .tools :deep(.compact-select) {
-    max-width: 32%;
+  .tools :deep(.yo-select-trigger) {
+    flex: 1 1 0;
+    gap: 4px;
+    padding-inline: 8px;
+  }
+  .tools :deep(.yo-select-trigger svg) {
+    flex: none;
   }
 }
 </style>

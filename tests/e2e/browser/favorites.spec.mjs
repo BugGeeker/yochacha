@@ -43,16 +43,44 @@ for (const width of [1280, 375]) {
       await button("登录").click();
       const tile = page.locator(".tile").filter({ hasText: "blue" });
       const dialog = page.locator(".favorite-dialog");
+      const viewer = page.locator("dialog.viewer");
       await expect(tile).toBeVisible();
+      await expect(tile.locator(".favorite-actions")).toHaveCount(0);
+      await expect(
+        page
+          .locator(".tile")
+          .filter({ hasText: "海岸" })
+          .locator(".favorite-actions"),
+      ).toBeVisible();
       await shot("before");
-      await button("喜欢", tile).click();
-      await expect(button("取消喜欢", tile)).toHaveAttribute(
+      await tile.locator(".preview").click();
+      await button("喜欢", viewer).click();
+      await expect(button("取消喜欢", viewer)).toHaveAttribute(
         "aria-pressed",
         "true",
       );
-      await button("收藏到收藏夹", tile).click();
+      await button("收藏到收藏夹", viewer).click();
+      await expect(dialog).toHaveRole("dialog");
+      await expect(page.locator(".favorite-toast")).toHaveCount(0);
+      await expect(dialog.getByLabel("收藏夹名称")).toHaveAttribute(
+        "data-slot",
+        "input",
+      );
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(viewer).toBeVisible();
+      await button("收藏到收藏夹", viewer).click();
       await dialog.getByRole("checkbox", { name: /人像/ }).click();
       await dialog.getByLabel("收藏夹名称").fill("年度御姐");
+      await page.keyboard.press("ArrowLeft");
+      await expect(dialog).toContainText("blue");
+      const inputBox = await dialog.getByLabel("收藏夹名称").boundingBox();
+      const addBox = await button("新建收藏夹", dialog).boundingBox();
+      expect(addBox.x).toBeGreaterThanOrEqual(inputBox.x + inputBox.width);
+      expect(addBox.y + addBox.height).toBeCloseTo(
+        inputBox.y + inputBox.height,
+        0,
+      );
       await button("新建收藏夹", dialog).click();
       await expect(
         dialog.getByRole("checkbox", { name: /年度御姐/ }),
@@ -60,16 +88,37 @@ for (const width of [1280, 375]) {
       await shot("dialog");
       await button("保存", dialog).click();
       await expect(dialog).not.toBeVisible();
-      await expect(button("收藏到收藏夹", tile)).toHaveAttribute(
+      await expect(button("收藏到收藏夹", viewer)).toHaveAttribute(
         "aria-pressed",
         "true",
       );
-      await button("取消喜欢", tile).click();
-      await expect(button("喜欢", tile)).toBeEnabled();
+      await button("关闭预览").click();
+      await page.goto(s.base + "/media?view=read");
+      const photo = page.locator(".reader .read-image");
+      await expect(photo).toBeVisible();
+      await expect(page.locator(".reader .favorite-actions")).toHaveCount(0);
+      await photo.click();
+      await expect(button("收藏到收藏夹", viewer)).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      await button("取消喜欢", viewer).click();
+      await expect(button("喜欢", viewer)).toBeEnabled();
+      await button("关闭预览").click();
+      await expect(photo).toBeVisible();
+      await expect(page.locator(".reader .favorite-actions")).toHaveCount(0);
+      await button("缩略图").click();
+      await expect(tile).toBeVisible();
+      await expect(tile.locator(".favorite-actions")).toHaveCount(0);
       await nav();
       const shelf = page.locator(".favorite-shelf");
+      await button("新建收藏夹", shelf).click();
+      await dialog.getByLabel("收藏夹名称").fill("   ");
+      await expect(button("保存", dialog)).toBeDisabled();
+      await button("取消", dialog).click();
       await expect(shelf.getByText("年度御姐")).toBeVisible();
       await expect(tile).toBeVisible();
+      await expect(tile.locator(".favorite-actions")).toHaveCount(0);
       await expect(
         page.locator(".folder").filter({ hasText: "我喜欢的作品" }),
       ).toContainText("0 项作品");
@@ -84,18 +133,39 @@ for (const width of [1280, 375]) {
         remove: [],
       });
       await expect(button("海岸")).toBeVisible();
-      await page.getByLabel("类型", { exact: true }).selectOption("image");
+      const select = async (label, option) => {
+        const trigger = shelf.getByRole("combobox", {
+          name: label,
+          exact: true,
+        });
+        await trigger.click();
+        await page.getByRole("option", { name: option, exact: true }).click();
+        await expect(trigger).toHaveText(option);
+      };
+      await expect(shelf.locator(".yo-select-trigger")).toHaveCount(3);
+      await select("类型", "图片");
       await expect(button("海岸")).toHaveCount(0);
+      await select("来源", "与我共享");
+      await expect(tile).toHaveCount(0);
+      await select("排序", "名称降序");
+      await select("来源", "全部来源");
+      await expect(tile).toBeVisible();
+      await select("类型", "全部类型");
+      await expect(button("海岸")).toBeVisible();
+      await expect(page).toHaveURL(/order=reverse/);
+      expect(new URL(page.url()).searchParams.has("source")).toBe(false);
+      expect(new URL(page.url()).searchParams.has("kind")).toBe(false);
+      await select("类型", "图片");
       await page.getByLabel("搜索收藏").fill("blue");
       await page.waitForURL(/filter=/);
       await tile.locator(".preview").click();
-      const viewer = page.locator("dialog.viewer");
       await button("收藏到收藏夹", viewer).click();
       await expect(
         dialog.getByRole("checkbox", { name: /人像/ }),
       ).toHaveAttribute("aria-checked", "true");
-      await button("取消", dialog).click();
-      await button("关闭预览").click();
+      await page.goBack();
+      await expect(viewer).toHaveCount(0);
+      await expect(dialog).toHaveCount(0);
       await shelf.getByText("年度御姐").click();
       await button("批量移动").click();
       await tile.locator(".preview").click();
@@ -164,6 +234,7 @@ test("撤销共享后关闭已打开的视频，移除封面与搜索结果", as
     await page.getByRole("button", { name: "登录", exact: true }).click();
     await page.getByRole("button", { name: "我的收藏", exact: true }).click();
     await expect(page.locator(".folder img")).toBeVisible();
+    await expect(page.locator(".tile .favorite-actions")).toBeVisible();
     await page.locator(".tile .preview").click();
     await expect(page.locator("dialog.viewer video")).toBeVisible();
     await admin(path + "/" + grant, undefined, "DELETE");
@@ -212,6 +283,9 @@ test("手机五种语言下展示当前账号的收藏夹", async ({ page }) => 
       await page.goto(s.base + "/favorites");
       await expect(page.locator(".folder")).toContainText(label);
       await expect(page.locator(".tile")).toHaveCount(1);
+      await expect(
+        page.locator(".favorite-shelf .yo-select-trigger"),
+      ).toHaveCount(3);
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(360);

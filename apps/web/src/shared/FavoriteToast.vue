@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { useFavorites } from "./favorites";
-const { notice } = useFavorites();
+const { notice, prompt } = useFavorites();
 </script>
 <template>
-  <p v-if="notice" class="favorite-toast" role="status">{{ $t(notice) }}</p>
+  <p v-if="notice && !prompt" class="favorite-toast" role="status">
+    {{ $t(notice) }}
+  </p>
 </template>
 <style scoped>
 .favorite-toast {
