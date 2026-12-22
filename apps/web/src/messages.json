@@ -3842,6 +3842,12 @@
     "許可は{count}時間有効です。ライブラリをロックすると処理が一時停止します。",
     "승인은 {count}시간 동안 유효합니다. 라이브러리를 잠그면 처리가 일시 중지됩니다."
   ],
+  "暂存回收": [
+    "清理暫存檔",
+    "Temporary file cleanup",
+    "一時ファイルのクリーンアップ",
+    "임시 파일 정리"
+  ],
   "临时文件默认保留 {count} 天": [
     "暫存檔預設保留 {count} 天",
     "Temporary files are kept for {count} days by default",

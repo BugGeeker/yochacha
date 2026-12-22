@@ -18,6 +18,8 @@ const CAPACITY: usize = 65_536;
 pub(crate) struct LoginPow {
     key: crypto::Key,
     started: Instant,
+    #[cfg(test)]
+    elapsed_offset: u64,
     used: Mutex<BTreeSet<(u64, String)>>,
 }
 
@@ -26,6 +28,8 @@ impl Default for LoginPow {
         Self {
             key: crypto::random(),
             started: Instant::now(),
+            #[cfg(test)]
+            elapsed_offset: 0,
             used: Mutex::default(),
         }
     }
@@ -109,6 +113,8 @@ impl LoginPow {
         // Check expiration and consume atomically, before any account lookup.
         let mut used = self.used.lock().await;
         let tick = self.started.elapsed().as_secs();
+        #[cfg(test)]
+        let tick = tick + self.elapsed_offset;
         Self::prune(&mut used, tick);
         c.check_time(tick, now())?;
         let entry = (c.tick, c.salt);
@@ -236,7 +242,8 @@ mod tests {
     async fn correctly_signed_proof_is_rejected_after_its_lifetime() {
         let mut pow = LoginPow::default();
         let proof = serde_json::from_value(pow.test_proof()).unwrap();
-        pow.started -= std::time::Duration::from_secs(LIFETIME);
+        // A fresh Windows runner may have less uptime than LIFETIME.
+        pow.elapsed_offset = LIFETIME;
         assert_eq!(pow.consume(proof).await, Err(POW_EXPIRED));
         assert!(pow.used.lock().await.is_empty());
     }
