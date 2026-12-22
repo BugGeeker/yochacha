@@ -12,6 +12,7 @@ mod session;
 mod setup;
 pub(crate) use setup::require_tools;
 mod status;
+mod storage;
 use crate::state::App;
 pub(crate) use credentials::Kdf;
 use credentials::{Credentials, hashed, password_valid, username_valid, validate};
@@ -45,6 +46,7 @@ pub(crate) fn routes() -> OpenApiRouter<App> {
         .routes(routes!(admin::list, admin::create))
         .routes(routes!(admin::rename_member, admin::delete_member))
         .routes(routes!(admin::settings))
+        .routes(routes!(storage::usage))
         .routes(routes!(keys::change))
         .routes(routes!(security::rename))
         .routes(routes!(security::update))

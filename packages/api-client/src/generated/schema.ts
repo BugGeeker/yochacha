@@ -271,6 +271,23 @@ export interface paths {
         patch: operations["updateSettings"];
         trace?: never;
     };
+    "/api/admin/storage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 当前库各类文件的字节数。媒体按所属作品分类，含预览和加密开销。 */
+        get: operations["getLibraryUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/users": {
         parameters: {
             query?: never;
@@ -2171,6 +2188,16 @@ export interface components {
             name: string;
             presentation: string;
         };
+        LibraryUsage: {
+            /** Format: int64 */
+            database: number;
+            /** Format: int64 */
+            images: number;
+            /** Format: int64 */
+            pdf: number;
+            /** Format: int64 */
+            videos: number;
+        };
         LoginChallenge: {
             /** Format: int64 */
             expires: number;
@@ -3272,6 +3299,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Success"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getLibraryUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryUsage"];
                 };
             };
             400: components["responses"]["Error"];

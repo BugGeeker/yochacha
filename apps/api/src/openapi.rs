@@ -60,6 +60,7 @@ pub(crate) fn document() -> Value {
                         | "/api/admin/users/{id}"
                         | "/api/admin/users/{id}/fnos-import"
                         | "/api/admin/settings"
+                        | "/api/admin/storage"
                         | "/api/admin/cdn"
                         | "/api/admin/cdn/probe"
                 ) =>

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
+import { objectPath } from "../support/objects.mjs";
 import schema from "../../../packages/api-client/openapi.json" with { type: "json" };
 import {
   client,
@@ -52,6 +53,7 @@ async function adminOnly(member, admin, target, encrypted) {
       confirm: true,
     },
     updateSettings: { hours: 12, encrypted, autoHideGallery: false },
+    getLibraryUsage: undefined,
     listUsers: undefined,
     createUser: { username: "extra", password: pass },
     setFnosPermission: { enabled: true, username: target.username },
@@ -128,6 +130,10 @@ async function run(encrypted) {
   }
   try {
     await activate(admin, "admin", true);
+    await anonymous("admin/storage", undefined, "GET", 401);
+    const empty = await admin("admin/storage");
+    assert(empty.database > 0);
+    assert.equal(empty.images + empty.videos + empty.pdf, 0);
     checkStatus(await anonymous("status"), false, false);
     await anonymous("admin/backups", undefined, "GET", 403, {
       "x-setup-token": s.token,
@@ -201,6 +207,15 @@ async function run(encrypted) {
     await b(ap + "/tags", { tags: ["private"] }, "PUT");
     await b(cp + "/tags", { tags: ["private"] }, "PUT");
     const detail = await b(cp);
+    const main = (await b(ap + "/playback")).id;
+    const media = await Promise.all(
+      [main, detail.items[0].thumbnail].map((id) =>
+        stat(objectPath(s.data, id)),
+      ),
+    );
+    const usage = await admin("admin/storage");
+    assert.equal(usage.images, media[0].size + media[1].size);
+    assert.equal(usage.videos + usage.pdf, 0);
     const { revision, creatorId, studioId } = detail;
     assert(studioId);
     assert.deepEqual((await a("studios")).items, []);
@@ -237,7 +252,6 @@ async function run(encrypted) {
     assert.deepEqual((await a("creators")).items, []);
     assert.deepEqual((await a("gallery?studioId=" + studioId)).items, []);
     assert.deepEqual((await a("creators?studioId=" + studioId)).items, []);
-    const main = (await b(ap + "/playback")).id;
     const file = ap + "/variants/" + main;
     const thumb = ap + "/variants/" + detail.items[0].thumbnail;
     assert(creatorId && detail.items[0].thumbnail);

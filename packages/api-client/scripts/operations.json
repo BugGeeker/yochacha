@@ -40,6 +40,7 @@
   ["PATCH", "/api/admin/users/{id}", "renameMember"],
   ["DELETE", "/api/admin/users/{id}", "deleteMember"],
   ["PATCH", "/api/admin/settings", "updateSettings"],
+  ["GET", "/api/admin/storage", "getLibraryUsage"],
   ["POST", "/api/me/password", "changePassword"],
   ["PATCH", "/api/me/skin-tone", "setSkinTone"],
   ["PATCH", "/api/me/username", "renameUser"],

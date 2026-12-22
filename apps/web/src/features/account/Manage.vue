@@ -2,6 +2,7 @@
 import FpkIpv6Alert from "./FpkIpv6Alert.vue";
 import { updateSettings } from "@yochacha/api-client";
 import Members from "./Members.vue";
+import LibrarySize from "./LibrarySize.vue";
 import ReleaseFooter from "./ReleaseFooter.vue";
 import CdnPanel from "./CdnPanel.vue";
 import BackupPanel from "../backup/BackupPanel.vue";
@@ -313,6 +314,7 @@ function save() {
           >
         </div>
       </form>
+      <LibrarySize v-if="tab === 'storage'" />
     </div>
     <ReleaseFooter :version="status.version" :tag="status.updateTag" />
   </main>

@@ -2538,6 +2538,33 @@
         ],
         "type": "object"
       },
+      "LibraryUsage": {
+        "properties": {
+          "database": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "images": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pdf": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "videos": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "images",
+          "videos",
+          "pdf",
+          "database"
+        ],
+        "type": "object"
+      },
       "LoginChallenge": {
         "properties": {
           "expires": {
@@ -5840,6 +5867,48 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "tags": [
+          "用户与设置"
+        ]
+      }
+    },
+    "/api/admin/storage": {
+      "get": {
+        "operationId": "getLibraryUsage",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryUsage"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "当前库各类文件的字节数。媒体按所属作品分类，含预览和加密开销。",
         "tags": [
           "用户与设置"
         ]

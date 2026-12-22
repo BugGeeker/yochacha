@@ -75,6 +75,7 @@ export type Jobs = components["schemas"]["Jobs"];
 export type Kind = components["schemas"]["Kind"];
 export type Language = components["schemas"]["Language"];
 export type LibraryCategory = components["schemas"]["LibraryCategory"];
+export type LibraryUsage = components["schemas"]["LibraryUsage"];
 export type LoginChallenge = components["schemas"]["LoginChallenge"];
 export type LoginProof = components["schemas"]["LoginProof"];
 export type LoginRequest = components["schemas"]["LoginRequest"];
