@@ -19,7 +19,7 @@ pub(crate) fn routes() -> OpenApiRouter<App> {
         .routes(routes!(organize::preview))
         .routes(routes!(organize::commit))
         .routes(routes!(metadata::edit, dissolve::remove_collection))
-        .routes(routes!(metadata::edit_asset))
+        .routes(routes!(metadata::edit_asset, metadata::delete_asset))
         .routes(routes!(membership::membership))
         .routes(routes!(membership::order))
         .routes(routes!(shares::share, shares::grants))

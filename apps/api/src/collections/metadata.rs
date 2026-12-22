@@ -3,6 +3,7 @@ use super::{membership::queue_cover, tags::write_tags};
 use crate::auth::User;
 use crate::gallery::title;
 use crate::http::error::{Reply, Result, Success, conflict, missing, ok};
+use crate::objects::discard;
 use crate::state::{App, Tx, id, now};
 use crate::studios;
 use axum::Json;
@@ -260,6 +261,87 @@ pub(super) async fn edit_asset(
     }
     u.check()?;
     tx.commit().await?;
+    ok()
+}
+
+#[utoipa::path(
+    delete,
+    path = "/assets/{id}",
+    operation_id = "deleteAsset",
+    params(("id" = String, Path)),
+    responses((status = 200, body = Success))
+)]
+pub(super) async fn delete_asset(State(app): State<App>, u: User, Path(a): Path<String>) -> Reply {
+    let gate = app.gate.lock().await;
+    let mut tx = app.transaction().await?;
+    sqlx::query("SELECT 1 FROM assets WHERE id=? AND owner=? AND visible=1")
+        .bind(&a)
+        .bind(&u.id)
+        .fetch_one(&mut *tx)
+        .await?;
+    // 冻结该媒体涉及的作品集和文件列表；删除资产后关联行由外键级联清理。
+    let collections = sqlx::query_scalar::<_, String>(
+        "SELECT collection FROM collection_items WHERE asset=?1
+         UNION
+         SELECT id FROM collections WHERE owner=?2 AND cover=?1",
+    )
+    .bind(&a)
+    .bind(&u.id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let objects = sqlx::query_scalar::<_, String>("SELECT id FROM variants WHERE asset=?")
+        .bind(&a)
+        .fetch_all(&mut *tx)
+        .await?;
+    sqlx::query("INSERT OR IGNORE INTO staging(id) SELECT id FROM variants WHERE asset=?")
+        .bind(&a)
+        .execute(&mut *tx)
+        .await?;
+    if !collections.is_empty() {
+        let ids = serde_json::json!(collections).to_string();
+        sqlx::query(
+            "UPDATE collections SET revision=revision+1,
+                cover=CASE WHEN cover=?1 THEN NULL ELSE cover END
+             WHERE owner=?2 AND id IN (SELECT value FROM json_each(?3))",
+        )
+        .bind(&a)
+        .bind(&u.id)
+        .bind(&ids)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("DELETE FROM cover_queue WHERE collection IN (SELECT value FROM json_each(?))")
+            .bind(&ids)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "INSERT OR REPLACE INTO cover_queue(collection)
+             SELECT id FROM collections
+             WHERE owner=?1 AND cover IS NULL AND id IN (SELECT value FROM json_each(?2))",
+        )
+        .bind(&u.id)
+        .bind(&ids)
+        .execute(&mut *tx)
+        .await?;
+    }
+    sqlx::query("DELETE FROM tags WHERE owner=? AND kind='asset' AND target=?")
+        .bind(&u.id)
+        .bind(&a)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM assets WHERE id=? AND owner=? AND visible=1")
+        .bind(&a)
+        .bind(&u.id)
+        .execute(&mut *tx)
+        .await?;
+    u.check()?;
+    tx.commit().await?;
+    drop(gate);
+    // 先提交可恢复的清理记录，文件删除中断时由启动恢复重试。
+    for v in objects {
+        if discard(&app, &v).await.is_err() {
+            tracing::warn!("Deferred media object cleanup until restart");
+        }
+    }
     ok()
 }
 

@@ -80,6 +80,7 @@
   ["POST", "/api/imports/{batch}/commit", "commitImport"],
   ["POST", "/api/imports/{batch}/review", "reviewImport"],
   ["DELETE", "/api/imports/{batch}", "abortImport"],
+  ["DELETE", "/api/assets/{id}", "deleteAsset"],
   ["GET", "/api/assets/thumbnails", "thumbnailBatch"],
   ["GET", "/api/assets/{id}/playback", "playback"],
   ["GET", "/api/assets/{id}/variants/{version}", "variant"],
