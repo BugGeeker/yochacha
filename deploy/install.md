@@ -81,6 +81,16 @@ FPK 通过 [fnOS 共享授权接口](https://developer.fnnas.com/api/authorizati
 
 **旧 Docker 型 FPK 迁移**　先导出完整加密备份，离线保存并试恢复。停止旧应用，确认卸载时保留 `yochacha-fnos-library` 卷。安装原生 FPK 后从备份恢复，核对数据再处理旧卷。原生版不会自动接管 Docker 卷。
 
+### fnOS 导入排障
+
+若导入中断，请从 `/var/apps/yochacha/var/service.log` 提取首次报错前后约 30 秒的相关行。若刚重启，检查 `service.log.old`。只需提供以下信息。
+
+- 应用版本、带时区的时间、当时的总数、已提交数和待提交数。
+- 「数据库操作失败」的 `kind` 原值和 `sqlite_code`（若有），保留 `None`。仅凭这条提示无法判断数据库是否被锁。
+- 同一任务相邻的 `fnOS input failed`、`fnOS commit failed`、进度保存失败或重启事件。保留阶段、序号、批量、`wait_ms` 和 `elapsed_ms`（若有）。前者包含等待连接和获取写事务的时间，后者记录事务开始至提交返回的耗时。
+
+将任务、批次和请求 ID 分别替换为一致的代号。去掉路径、文件名、账号、地址、令牌和密钥，无需上传完整日志或数据库。
+
 ## 从源码构建 Docker 镜像
 
 在源码根目录的 `.env` 中为本机 HTTP 设置 `YOCHACHA_SECURE=0`，再运行以下命令。请为测试实例选用独立的项目名和端口。

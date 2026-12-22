@@ -4,6 +4,7 @@ mod authorization;
 mod covers;
 mod discard;
 mod events;
+pub(crate) use events::changed;
 mod metrics;
 mod resources;
 mod routes;

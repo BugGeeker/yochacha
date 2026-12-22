@@ -228,7 +228,8 @@ async function run(encrypted, legacy) {
       () => status(append),
       (t) => t.state !== "running",
     );
-    assert.equal(refused.state, "waiting");
+    assert.equal(refused.state, "blocked");
+    assert.equal(refused.cause, "other");
     assert.equal(refused.submitted, 0);
     assert.equal(refused.error, "共享范围已变化，请重新确认");
     await a("fnos/imports/" + append, undefined, "DELETE");

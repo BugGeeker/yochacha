@@ -163,6 +163,9 @@ fn open_root(path: &Path, flags: OFlags) -> Result<std::os::fd::OwnedFd> {
 
 #[cfg(windows)]
 impl FnosRef {
+    pub(super) fn input(&self, _: &Roots) -> Result<File> {
+        Err(denied())
+    }
     pub(super) fn open(&self, _: &Roots) -> Result<File> {
         Err(denied())
     }
@@ -179,11 +182,19 @@ impl FnosRef {
     // Traverse by descriptor. No string prefix comparison, canonicalize/open race,
     // symlinks, or blocking reads from a FIFO.
     pub(super) fn open(&self, roots: &Roots) -> Result<File> {
+        self.open_with(roots, false)
+    }
+    pub(super) fn input(&self, roots: &Roots) -> Result<File> {
+        self.open_with(roots, true)
+    }
+    fn open_with(&self, roots: &Roots, importing: bool) -> Result<File> {
         validate(&self.path)?;
         let root = roots.get(&self.root).ok_or_else(denied)?;
+        let directory_error = || conflict("源目录不可访问");
         let flags =
             OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::NOCTTY;
-        let mut fd = open_root(root, flags | OFlags::DIRECTORY)?;
+        let mut fd = open_root(root, flags | OFlags::DIRECTORY)
+            .map_err(|e| if importing { directory_error() } else { e })?;
         let mut parts = self.path.split('/').filter(|p| !p.is_empty()).peekable();
         while let Some(part) = parts.next() {
             let directory = parts.peek().is_some();
@@ -207,7 +218,13 @@ impl FnosRef {
                 },
                 Mode::empty(),
             )
-            .map_err(|_| missing())?;
+            .map_err(|_| {
+                if importing && directory {
+                    directory_error()
+                } else {
+                    missing()
+                }
+            })?;
         }
         let f = File::from(fd);
         let meta = f.metadata().map_err(|_| missing())?;

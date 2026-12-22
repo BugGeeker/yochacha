@@ -56,7 +56,7 @@ impl Task<'_> {
         }
         .await;
         if result.is_err() {
-            let _ = crate::objects::discard(self.app, &v).await;
+            crate::objects::discard_staged(self.app, &v).await;
         }
         result
     }

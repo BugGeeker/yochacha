@@ -17,7 +17,7 @@ use utoipa::ToSchema;
 
 // A directory lookup may have waited on a slow NAS or the external gateway.
 // Never return metadata if the member was revoked (even if granted again).
-async fn recheck(app: &App, u: &User, epoch: i64) -> Result<()> {
+pub(super) async fn recheck(app: &App, u: &User, epoch: i64) -> Result<()> {
     if access(app, u).await? != epoch {
         return Err(missing());
     }

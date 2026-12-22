@@ -58,7 +58,8 @@ pub(super) async fn finish(
 ) -> Reply {
     let _gate = app.gate.lock().await;
     u.check()?;
-    let mut tx = app.transaction().await?;
+    let mut tx = app.import_transaction(u.task(), "commit").await?;
+    let started = std::time::Instant::now();
     let state: String =
         sqlx::query_scalar("SELECT state FROM imports WHERE owner=? AND id=? AND fnos_task IS ?")
             .bind(u.owner())
@@ -73,7 +74,7 @@ pub(super) async fn finish(
         super::fnos::split_failed(&mut tx, task, batch).await?;
     }
     let rows = sqlx::query(
-        "SELECT id,kind,EXISTS(SELECT 1 FROM fnos_ready WHERE asset=assets.id) direct,grouping,pending_key,pending_album_category,pending_cover,pending_manual,pending_audience,pending_creator,pending_creators,pending_studio_id,pending_studio,pending_issue,wrapped,original_size FROM assets WHERE batch=? ORDER BY position",
+        "SELECT id,kind,EXISTS(SELECT 1 FROM fnos_items WHERE asset=assets.id AND retried=1) retried,EXISTS(SELECT 1 FROM fnos_ready WHERE asset=assets.id) direct,grouping,pending_key,pending_album_category,pending_cover,pending_manual,pending_audience,pending_creator,pending_creators,pending_studio_id,pending_studio,pending_issue,wrapped,original_size FROM assets WHERE batch=? ORDER BY position",
     )
     .bind(batch)
     .fetch_all(&mut *tx)
@@ -96,6 +97,13 @@ pub(super) async fn finish(
     let mut grants = Vec::new();
     let mut published = std::collections::HashSet::new();
     let mut images = 0;
+    // The metadata has already been snapshotted above. Clear the same batch
+    // in one statement inside the atomic commit, before publishing any images.
+    sqlx::query("UPDATE assets SET pending_key=NULL,pending_album_category=NULL,pending_audience=NULL,pending_cover=0,pending_manual=0,pending_creator='',pending_creators=NULL,pending_studio_id=NULL,pending_studio=NULL,pending_issue=0 WHERE batch=? AND visible=0")
+        .bind(batch)
+        .execute(&mut *tx)
+        .await?;
+
     for r in &rows {
         let a: String = r.get("id");
         let media_key = u.key(&a, r.get("wrapped"))?;
@@ -134,17 +142,13 @@ pub(super) async fn finish(
             category,
             r.get::<Option<&str>, _>("pending_key"),
         );
-        sqlx::query("UPDATE assets SET pending_key=NULL,pending_album_category=NULL,pending_audience=NULL,pending_cover=0,pending_manual=0,pending_creator='',pending_creators=NULL,pending_studio_id=NULL,pending_studio=NULL,pending_issue=0 WHERE id=? AND visible=0")
-            .bind(&a)
-            .execute(&mut *tx)
-            .await?;
         // Only allow detaching or re-confirming an existing destination. Never
         // reassign an uploaded item to a new collection through a review.
         let detach = group
             .strip_prefix("existing:")
             .is_some_and(|id| review.as_ref().is_some_and(|r| r.private.contains(id)));
         if !group.is_empty() && !detach {
-            let mapped = if let Some(task) = u.task() {
+            let mapped = if let Some(task) = u.task().filter(|_| !groups.contains_key(&key)) {
                 let key = if category.is_none() && key.2.is_none() {
                     serde_json::to_string(&key.0)
                 } else {
@@ -184,7 +188,6 @@ pub(super) async fn finish(
                     .bind(&cid)
                     .execute(&mut *tx)
                     .await?;
-                groups.insert(key, cid.clone());
                 cid
             };
             if let Some((task, key, None)) = mapped {
@@ -195,6 +198,7 @@ pub(super) async fn finish(
                     .execute(&mut *tx)
                     .await?;
             }
+            groups.entry(key).or_insert_with(|| cid.clone());
             // An absent audience must not authorize an existing shared album.
             // A new fnOS group inherits later shares, including on retry.
             if (u.task().is_some() && group.starts_with("existing:"))
@@ -232,7 +236,9 @@ pub(super) async fn finish(
                 Some(batch),
             )
             .await?;
-            if let Some(task) = u.task() {
+            if let Some(task) = u.task()
+                && r.get::<bool, _>("retried")
+            {
                 super::fnos::restore_order(&mut tx, task, &a, &cid).await?;
             }
             sqlx::query("UPDATE collections SET revision=revision+1 WHERE id=?")
@@ -247,12 +253,17 @@ pub(super) async fn finish(
             published.extend(sqlx::query_scalar::<_,String>("SELECT s.recipient FROM shares s JOIN collection_items i ON i.collection=s.collection WHERE i.asset=?").bind(&a).fetch_all(&mut *tx).await?);
             continue;
         }
-        sqlx::query("INSERT INTO jobs(asset,state,updated) VALUES(?,'pending',?)")
-            .bind(&a)
-            .bind(now())
-            .execute(&mut *tx)
-            .await?;
-        grants.push((a.clone(), jobs::Grant::new(u.owner(), end, media_key)));
+        grants.push((a, jobs::Grant::new(u.owner(), end, media_key)));
+    }
+    // Keep rowid order for the scheduler. Direct images already have a done
+    // job and never appear in grants. Stay below SQLite's legacy bind limit.
+    let updated = now();
+    for chunk in grants.chunks(400) {
+        let mut insert = sqlx::QueryBuilder::new("INSERT INTO jobs(asset,state,updated) ");
+        insert.push_values(chunk, |mut row, (asset, _)| {
+            row.push_bind(asset).push("'pending'").push_bind(updated);
+        });
+        insert.build().execute(&mut *tx).await?;
     }
     super::settings::Processing::remember(&mut tx, batch, u.owner()).await?;
     sqlx::query("UPDATE imports SET state='committed',expires=? WHERE id=?")
@@ -281,6 +292,18 @@ pub(super) async fn finish(
     }
     u.check()?;
     tx.commit().await?;
+    if let Some(task) = u.task() {
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+        if elapsed_ms >= 500 || rows.len() >= 1000 {
+            tracing::info!(
+                task,
+                batch,
+                items = rows.len(),
+                elapsed_ms,
+                "fnOS batch commit"
+            );
+        }
+    }
     app.grants.write().await.extend(grants);
     if !published.is_empty() {
         app.media_activity.record(images);

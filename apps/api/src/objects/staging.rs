@@ -124,6 +124,23 @@ async fn clean_batch(app: &App, chunk: &[String], stats: &mut Recovery) -> Resul
     Ok(())
 }
 
+// Error paths may see an ambiguous COMMIT. Only the owner of a new,
+// unpublished staging ID may call this after its writer has stopped.
+pub(crate) async fn discard_staged(app: &App, v: &str) {
+    if Uuid::parse_str(v).is_ok_and(|id| id.to_string() == v)
+        && sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM staging WHERE id=?1)
+             AND NOT EXISTS(SELECT 1 FROM variants WHERE id=?1)",
+        )
+        .bind(v)
+        .fetch_one(&app.db)
+        .await
+        .unwrap_or(false)
+    {
+        let _ = discard(app, v).await;
+    }
+}
+
 pub(crate) async fn discard(app: &App, v: &str) -> Result<()> {
     let _hold = app.backup.unlink.read().await;
     app.store.delete(v).await?;
@@ -217,6 +234,10 @@ mod tests {
                 .execute(&app.db)
                 .await
                 .unwrap();
+        }
+        for key in [&id, &aliases[0], &aliases[1]] {
+            discard_staged(&app, key).await;
+            assert_eq!(fs::read(object(&media, &id)).await.unwrap(), b"main");
         }
         app.db.close().await;
         drop(app);

@@ -771,6 +771,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/fnos/imports/{id}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["pauseFnos"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/fnos/imports/{id}/retry": {
         parameters: {
             query?: never;
@@ -1777,6 +1793,16 @@ export interface components {
             password: string;
             plain?: boolean;
         };
+        FnosBatch: {
+            id: string;
+            progress: components["schemas"]["FnosProgress"];
+            /** Format: int64 */
+            submitted: number;
+            /** Format: int64 */
+            total: number;
+        };
+        /** @enum {string} */
+        FnosCause: "authorization" | "database_busy" | "database" | "storage_full" | "source" | "other";
         FnosDestination: {
             catalog?: components["schemas"]["CatalogInput"] | null;
             creators?: components["schemas"]["CreditInput"][] | null;
@@ -1838,6 +1864,32 @@ export interface components {
             total: number;
             unreadable: number;
         };
+        FnosProgress: {
+            /** Format: int64 */
+            completed: number;
+            /** Format: int64 */
+            copied: number;
+            /** Format: int64 */
+            copying: number;
+            /** Format: int64 */
+            failed: number;
+            /** Format: int64 */
+            job_failed: number;
+            /** Format: int64 */
+            pending: number;
+            /** Format: int64 */
+            prepared: number;
+            /** Format: int64 */
+            preparing: number;
+            /** Format: int64 */
+            processing: number;
+            /** Format: int64 */
+            queued: number;
+            /** Format: int64 */
+            unavailable: number;
+            /** Format: int64 */
+            waiting: number;
+        };
         FnosRef: {
             path: string;
             root: string;
@@ -1849,7 +1901,12 @@ export interface components {
             items: components["schemas"]["FnosRef"][];
         };
         FnosTask: {
-            /** Format: int64 */
+            batches: components["schemas"]["FnosBatch"][];
+            cause?: components["schemas"]["FnosCause"] | null;
+            /**
+             * Format: int64
+             * @description Compatibility subtotal of copied sources and prepared direct images.
+             */
             copied: number;
             /** Format: int64 */
             created: number;
@@ -1859,9 +1916,12 @@ export interface components {
             /** Format: int64 */
             failed: number;
             id: string;
+            progress: components["schemas"]["FnosProgress"];
+            /** @description Import phase only. Even a done or cancelled import may have active jobs. */
             state: string;
             /** Format: int64 */
             submitted: number;
+            title?: string | null;
             /** Format: int64 */
             total: number;
         };
@@ -4581,6 +4641,36 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
+    pauseFnos: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Yochacha": "1";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     retryFnos: {
         parameters: {
             query?: never;
@@ -5181,6 +5271,7 @@ export interface operations {
                 limit?: number;
                 notices?: boolean;
                 offset?: number;
+                separate_fnos?: boolean;
             };
             header?: never;
             path?: never;

@@ -1,7 +1,12 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, shallowRef } from "vue";
+import { onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import {
+  ApiError,
   authorizeFnos,
+  pauseFnos,
+  type FnosProgress,
+  type FnosBatch,
+  type BatchSummary,
   cancelFnosImport,
   fnosFailures,
   listFnosImports,
@@ -13,13 +18,17 @@ import {
   type FnosTask,
 } from "@yochacha/api-client";
 import { Button, HardDrive, ChevronRight } from "@yochacha/ui";
-import { locale } from "../../locale";
+import { locale, translate } from "../../locale";
 import { useAction } from "../../shared/useAction";
 
-const props = defineProps<{ history: boolean }>();
+const props = defineProps<{ history: boolean; pulse: number }>();
 const more = ref(false);
 const expanded = ref(false);
-const emit = defineEmits<{ active: [active: boolean]; refresh: [] }>();
+const emit = defineEmits<{
+  active: [active: boolean];
+  refresh: [];
+  batch: [group: BatchSummary];
+}>();
 const rows = shallowRef<FnosTask[]>([]),
   failures = shallowRef<FnosFailure[]>([]);
 const { busy, error, run } = useAction();
@@ -49,30 +58,109 @@ const states: Record<string, string> = {
   running: "处理中…",
   waiting: "等待授权",
   partial: "部分文件未导入",
+  paused: "导入已暂停",
+  blocked: "导入中断",
   done: "已提交",
   cancelled: "已取消",
 };
+const details = ref(""),
+  batchOffset = ref(0);
+const batchPage = 10;
+const number = (n: number) => n.toLocaleString(locale.value);
+function percent(t: FnosTask) {
+  const ratio =
+    t.progress.completed === t.total
+      ? 1
+      : Math.min(0.999, t.progress.completed / t.total);
+  return ratio.toLocaleString(locale.value, {
+    style: "percent",
+    maximumFractionDigits: 1,
+  });
+}
+function working(t: FnosTask) {
+  return (
+    t.state === "running" || !!(t.progress.processing || t.progress.queued)
+  );
+}
+function stateLabel(t: FnosTask) {
+  if (t.state === "cancelled" && working(t))
+    return "已停止导入，继续处理已提交的文件";
+  if (t.state === "done") {
+    if (t.progress.job_failed || t.progress.waiting) return "需处理";
+    if (working(t)) return "处理中…";
+    if (t.progress.completed === t.total) return "已完成";
+  }
+  return states[t.state] ?? "未完成";
+}
+function breakdown(p: FnosProgress) {
+  const stages: [string, number][] = [
+    ["待开始", p.pending],
+    ["复制中", p.copying],
+    ["图片处理中", p.preparing],
+    ["已复制待提交", p.copied],
+    ["已就绪待提交", p.prepared],
+    ["排队中", p.queued],
+    ["处理中", p.processing],
+    ["等待处理授权", p.waiting],
+    ["导入失败", p.failed],
+    ["处理失败", p.job_failed],
+    ["已取消或已移除", p.unavailable],
+  ];
+  return stages
+    .filter(([, n]) => n)
+    .map(([label, n]) => translate(label) + " " + number(n))
+    .join(" · ");
+}
+function remaining(b: FnosBatch) {
+  const p = b.progress;
+  return p.queued + p.processing + p.waiting + p.job_failed;
+}
+function view(t: FnosTask, b: FnosBatch, index: number) {
+  emit("batch", {
+    id: b.id,
+    title:
+      (t.title || translate("从 fnOS 导入")) +
+      " · " +
+      translate("导入批次") +
+      " " +
+      number(index + 1),
+    created: t.created,
+    total: b.total,
+    remaining: remaining(b),
+    attention: b.progress.job_failed + b.progress.waiting,
+  });
+}
 const controller = new AbortController();
 let timer: ReturnType<typeof setInterval>;
 async function load(at = offset.value): Promise<void> {
   const { items, more: hasMore } = await listFnosImports(
     { query: { offset: at, history: props.history } },
     controller.signal,
-  );
+  ).catch((e: unknown) => {
+    if (
+      !controller.signal.aborted &&
+      e instanceof ApiError &&
+      e.status === 403
+    ) {
+      rows.value = [];
+      failures.value = [];
+      emit("active", false);
+      emit("refresh");
+    }
+    throw e;
+  });
   if (controller.signal.aborted) return;
   if (at > 0 && !items.length) return load(0);
   more.value = hasMore;
   offset.value = at;
   const finished =
-    !props.history &&
-    rows.value.some((t) => t.state === "running") &&
-    !items.some((t) => t.state === "running");
+    !props.history && rows.value.some(working) && !items.some(working);
   rows.value = items;
   if (finished) emit("refresh");
   emit("active", items.length > 0);
 }
 function page(at: number) {
-  opened.value = confirming.value = "";
+  details.value = opened.value = confirming.value = "";
   void run(() => load(at));
 }
 function show(id: string, at = 0) {
@@ -93,13 +181,19 @@ function act(fn: () => Promise<unknown>) {
   });
 }
 defineExpose({ refresh: () => page(0) });
+watch(
+  () => props.pulse,
+  () => {
+    if (!props.history && !rows.value.some(working) && !error.value)
+      void run(() => load());
+  },
+);
 onMounted(() => {
   emit("active", true);
   page(0);
   if (props.history) return;
   timer = setInterval(() => {
-    if (rows.value.some((t) => t.state === "running") && !error.value)
-      void run(() => load());
+    if (rows.value.some(working) && !error.value) void run(() => load());
   }, 2000);
 });
 onUnmounted(() => {
@@ -129,12 +223,7 @@ onUnmounted(() => {
       :key="t.id"
     >
       <div class="row meta">
-        <strong
-          :class="{ attention: t.state === 'partial' || t.state === 'waiting' }"
-        >
-          {{ $t(states[t.state] ?? "未完成") }}
-          <span v-if="history">{{ t.submitted }} / {{ t.total }}</span>
-        </strong>
+        <strong>{{ t.title || $t("从 fnOS 导入") }}</strong>
         <small>{{
           new Date(t.created * 1000).toLocaleString(locale, {
             month: "short",
@@ -144,32 +233,124 @@ onUnmounted(() => {
           })
         }}</small>
       </div>
+      <div class="row meta">
+        <strong
+          :class="{
+            attention:
+              t.cause ||
+              t.failed ||
+              t.progress.waiting ||
+              t.progress.job_failed,
+          }"
+          >{{ $t(stateLabel(t)) }}</strong
+        >
+        <span
+          >{{ stateLabel(t) === "已完成" ? "" : $t("已完成") + " "
+          }}{{ number(t.progress.completed) }} / {{ number(t.total)
+          }}<template v-if="t.total"> · {{ percent(t) }}</template></span
+        >
+      </div>
       <progress
-        v-if="t.state === 'running'"
-        :value="t.submitted + t.copied + t.failed"
+        v-if="t.total"
+        :value="t.progress.completed"
         :max="t.total"
-        :aria-label="$t('处理中…')"
+        :aria-label="$t('已完成')"
       />
-      <small v-if="!history"
-        >{{ $t("已提交") }} {{ t.submitted }} / {{ t.total }}
-        <template v-if="t.copied">
-          · {{ $t("已就绪待提交") }} {{ t.copied }}</template
-        >
-        <template v-if="t.failed">
-          · {{ $t("未完成") }} {{ t.failed }}</template
-        >
-      </small>
+      <small v-if="breakdown(t.progress)">{{ breakdown(t.progress) }}</small>
+      <small v-if="t.error" class="attention">{{ $t(t.error) }}</small>
+      <small v-if="t.cause === 'storage_full'">{{
+        $t("请释放空间后重试。")
+      }}</small>
+      <small v-else-if="t.cause === 'source'">{{
+        $t("请检查源目录和访问权限后重试。")
+      }}</small>
+      <small v-else-if="t.cause === 'database'">{{
+        $t("请检查服务日志，确认数据库可写后重试。")
+      }}</small>
+      <small v-else-if="t.cause === 'database_busy'">{{
+        $t("请稍后重试。")
+      }}</small>
       <small v-if="t.state === 'running'"
         >{{ $t("授权到期") }} ·
         {{ new Date(t.expires * 1000).toLocaleString(locale) }}</small
       >
-      <small v-if="t.error && t.state === 'waiting'">{{ $t(t.error) }}</small>
-      <div v-if="confirming !== t.id && !history" class="inline">
+      <button
+        v-if="t.batches.length"
+        class="history-toggle"
+        :aria-expanded="details === t.id"
+        @click="
+          details = details === t.id ? '' : t.id;
+          batchOffset = 0;
+        "
+      >
+        {{ $t("导入批次") }} ({{ number(t.batches.length) }}) ·
+        {{ $t("已提交") }} {{ number(t.submitted) }} / {{ number(t.total)
+        }}<ChevronRight aria-hidden="true" />
+      </button>
+      <div v-if="details === t.id" class="batches">
+        <div
+          class="batch"
+          v-for="(b, i) in t.batches.slice(
+            batchOffset,
+            batchOffset + batchPage,
+          )"
+          :key="b.id"
+        >
+          <strong
+            >{{ $t("导入批次") }} {{ number(batchOffset + i + 1) }}</strong
+          >
+          <span
+            >{{ $t("已完成") }} {{ number(b.progress.completed) }} /
+            {{ number(b.total) }}</span
+          >
+          <Button
+            v-if="remaining(b)"
+            variant="ghost"
+            @click="view(t, b, batchOffset + i)"
+            >{{ $t("处理详情") }}<ChevronRight
+          /></Button>
+          <small v-if="breakdown(b.progress)">{{
+            breakdown(b.progress)
+          }}</small>
+        </div>
+        <div v-if="t.batches.length > batchPage" class="inline">
+          <Button :disabled="!batchOffset" @click="batchOffset -= batchPage">{{
+            $t("上一页")
+          }}</Button>
+          <Button
+            :disabled="batchOffset + batchPage >= t.batches.length"
+            @click="batchOffset += batchPage"
+            >{{ $t("下一页") }}</Button
+          >
+        </div>
+      </div>
+      <div
+        v-if="
+          confirming !== t.id &&
+          !history &&
+          !['done', 'cancelled'].includes(t.state)
+        "
+        class="inline"
+      >
         <Button
-          v-if="t.state === 'waiting'"
+          v-if="t.state === 'running'"
+          :disabled="busy"
+          @click="act(() => pauseFnos({ id: t.id }))"
+          >{{ $t("暂停导入") }}</Button
+        >
+        <Button
+          v-if="['waiting', 'paused', 'blocked'].includes(t.state)"
           :disabled="busy"
           @click="act(() => authorizeFnos({ id: t.id }))"
-          >{{ $t("重新授权此批次") }}</Button
+          >{{
+            $t(
+              t.state === "waiting" || t.expires <= Date.now() / 1000
+                ? "重新授权并继续"
+                : t.state === "paused"
+                  ? "继续导入"
+                  : "重试",
+            )
+          }}</Button
         >
         <Button
           v-if="t.failed"
@@ -211,7 +392,9 @@ onUnmounted(() => {
           }}</small>
         </template>
         <small v-else>{{
-          $t("将清理未提交的结果，已入库的作品不受影响。")
+          $t(
+            "将清理未提交的临时文件。已提交的文件会继续处理，NAS 原件不受影响。",
+          )
         }}</small>
         <Button :disabled="busy" @click="confirming = ''">{{
           $t("返回")
@@ -305,8 +488,28 @@ article + article {
 .meta strong {
   font-weight: 550;
 }
-.meta span {
-  margin-left: 8px;
+.batches {
+  border-left: 2px solid var(--line);
+  padding-left: 12px;
+}
+.batch {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 8px 0;
+}
+.batch small {
+  width: 100%;
+}
+.batch + .batch {
+  border-top: 1px solid var(--line);
+}
+article small {
+  line-height: 1.6;
+}
+article .history-toggle {
+  text-align: left;
 }
 .attention {
   color: #f2c98d;

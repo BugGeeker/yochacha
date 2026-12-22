@@ -159,6 +159,9 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
         "
         class="task-activity"
       >
+        <strong v-if="status.fnosImport && fnosActive">{{
+          $t("全部任务")
+        }}</strong>
         <span
           ><b>{{ data.activity.running }}</b> {{ $t("处理中") }}</span
         >
@@ -331,7 +334,9 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
             "
             :key="tab"
             :history="!overview"
+            :pulse="pulse"
             @active="fnosActive = $event"
+            @batch="navigate(tab, 0, $event)"
             @refresh="
               reload();
               emit('refresh');

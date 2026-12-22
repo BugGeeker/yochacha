@@ -11,6 +11,7 @@
   ["GET", "/api/fnos/imports", "listFnosImports"],
   ["GET", "/api/fnos/imports/{id}", "fnosFailures"],
   ["POST", "/api/fnos/imports/{id}/authorize", "authorizeFnos"],
+  ["POST", "/api/fnos/imports/{id}/pause", "pauseFnos"],
   ["POST", "/api/fnos/imports/{id}/retry", "retryFnos"],
   ["DELETE", "/api/fnos/imports/{id}", "cancelFnosImport"],
   ["GET", "/api/fnos/roots", "fnosRoots"],

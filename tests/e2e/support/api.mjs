@@ -53,7 +53,11 @@ export async function server(port = 4498, initialBinary, secure = false) {
       },
       stdio: app
         ? ["pipe", "pipe", "inherit"]
-        : ["ignore", "ignore", "inherit"],
+        : [
+            "ignore",
+            process.env.YO_TEST_SERVER_LOG === "1" ? "inherit" : "ignore",
+            "inherit",
+          ],
     });
     if (app) {
       // Require this child's private readiness signal before any destructive

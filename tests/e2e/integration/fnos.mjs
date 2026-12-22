@@ -155,6 +155,8 @@ async function run(encrypted) {
     await rename(join(dir, "saved"), join(folder, "2.png"));
     await b(url + "/retry", { asset: failed.asset });
     assert.equal((await until(status, (t) => t.state === "done")).submitted, 3);
+    // The video can still be queued after the final image was submitted.
+    await until(status, (t) => t.progress.completed === 3);
     assert.equal((await b("fnos/imports?history=true")).items[0].id, task.id);
     assert.equal((await b("fnos/imports?history=false")).items.length, 0);
     const gallery = await until(
@@ -199,7 +201,7 @@ async function run(encrypted) {
     const allFailed = await b("fnos/imports", start(next));
     await until(
       tasks,
-      (rows) => rows.find((t) => t.id === allFailed.id)?.state === "partial",
+      (rows) => rows.find((t) => t.id === allFailed.id)?.cause === "source",
     );
     await set(false);
     await b("fnos/roots", undefined, "GET", 403);
@@ -329,3 +331,96 @@ async function run(encrypted) {
 }
 await run(false);
 await run(true);
+
+// Force a failure after the first mixed segment committed and two more
+// source copies were registered. The final state update can also fail.
+async function cancelDuringProcessing() {
+  const root = await mkdtemp(join(tmpdir(), "yo-fnos-cancel-"));
+  Object.assign(process.env, {
+    TRIM_DATA_ACCESSIBLE_PATHS: root,
+    TRIM_APPDEST: root,
+    TRIM_API_TOKEN: "",
+    YOCHACHA_FPK: "1",
+  });
+  const s = await server(0);
+  let db;
+  try {
+    const a = client(s.base),
+      login = { username: "admin", password: password() };
+    await a("setup", { ...login, locale: "zh-CN", encrypted: false });
+    await a("sessions", login);
+    const dir = join(root, "mixed");
+    await mkdir(dir);
+    const video = fixture(true);
+    await writeFile(join(dir, "0.png"), fixture());
+    for (let i = 1; i <= 34; i++) await writeFile(join(dir, i + ".mp4"), video);
+    const source = (await a("fnos/roots")).items[0].source;
+    const scan = await a("fnos/scans", {
+      items: [{ ...source, path: "mixed" }],
+    });
+    db = new DatabaseSync(join(s.data, "library.sqlite"));
+    db.exec(`PRAGMA busy_timeout=10000;
+    CREATE TRIGGER stop_copy BEFORE UPDATE OF original_size ON assets
+    WHEN (SELECT ordinal FROM fnos_items WHERE asset=NEW.id)=34
+    BEGIN SELECT RAISE(ABORT,'interrupted'); END;
+    CREATE TRIGGER stop_state BEFORE UPDATE OF state ON fnos_tasks
+    WHEN NEW.state='blocked' BEGIN SELECT RAISE(ABORT,'cannot persist'); END;`);
+    const request = {
+      scan: scan.id,
+      request: scan.id,
+      order: scan.items
+        .map((f, i) => i)
+        .sort(
+          (a, b) => parseInt(scan.items[a].name) - parseInt(scan.items[b].name),
+        ),
+      processing: {},
+      destinations: [{ folder: "mixed", group: "new:mixed" }],
+    };
+    const { id } = await a("fnos/imports", request);
+    const status = async () =>
+      (await a("fnos/imports")).items.find((t) => t.id === id);
+    const t = await until(status, (t) => t.state === "blocked");
+    assert.equal(t.cause, "database");
+    assert.equal(t.submitted, 32);
+    assert.equal(t.copied, 2);
+    const url = "fnos/imports/" + id;
+    // An older service used waiting for every interruption. Its reusable
+    // copies must not be offered for deletion as authorization failures.
+    db.prepare(
+      "UPDATE fnos_tasks SET state='waiting',error='数据库操作失败' WHERE id=?",
+    ).run(id);
+    assert.equal((await status()).state, "blocked");
+    await a(
+      "job-batches/fnos%3A" + id + "/discard?all=false",
+      undefined,
+      "GET",
+      409,
+    );
+    for (let i = 0; i < 2; i++) await a(url, undefined, "DELETE");
+    assert.equal((await a("fnos/imports", request)).id, id);
+    await a(url + "/authorize", {}, "POST", 409);
+    const stopped = await status();
+    assert.equal(stopped.state, "cancelled");
+    assert.equal(stopped.progress.unavailable, 3);
+    assert.equal(stopped.copied, 0);
+    assert.equal(stopped.submitted, 32);
+    assert.equal(db.prepare("SELECT count(*) n FROM assets").get().n, 32);
+    const finished = await until(status, (t) => t.progress.completed === 32);
+    assert.equal(finished.progress.job_failed, 0);
+    assert.equal(
+      db.prepare("SELECT count(*) n FROM variants WHERE purpose='main'").get()
+        .n,
+      32,
+    );
+    assert.equal((await a("fnos/imports?history=true")).items[0].id, id);
+    assert.deepEqual(await readFile(join(dir, "33.mp4")), video);
+    console.log(
+      "fnOS cancellation retained all 32 submitted files, including unfinished video jobs",
+    );
+  } finally {
+    db?.close();
+    await s.close();
+    await rm(root, { recursive: true, force: true });
+  }
+}
+await cancelDuringProcessing();

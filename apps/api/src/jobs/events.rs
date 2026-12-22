@@ -6,7 +6,7 @@ use serde_json::json;
 
 // State changes such as pending -> running may leave both counts unchanged.
 // Reuse the per-owner revision to invalidate the client's cached snapshot.
-pub(super) fn changed(app: &App, owner: &str) {
+pub(crate) fn changed(app: &App, owner: &str) {
     *app.cover_events
         .lock()
         .unwrap()
@@ -40,7 +40,7 @@ pub(super) async fn events(State(app): State<App>, u: User) -> impl IntoResponse
                  SELECT j.progress FROM jobs j CROSS JOIN assets a ON a.id=j.asset WHERE a.owner=?1 AND j.state!='done'
                  UNION ALL SELECT CASE WHEN d.asset IS NULL THEN 0 ELSE 95 END FROM fnos_tasks t
                  JOIN fnos_items f ON f.task=t.id LEFT JOIN fnos_ready d ON d.asset=f.asset
-                 WHERE t.owner=?1 AND t.state IN ('running','partial','waiting') AND f.submitted=0)",
+                 WHERE t.owner=?1 AND t.state IN ('running','partial','waiting','paused','blocked') AND f.submitted=0)",
             )
             .bind(&uid)
             .fetch_one(&app.db)

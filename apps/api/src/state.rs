@@ -55,7 +55,66 @@ impl std::ops::Deref for App {
 }
 
 impl App {
+    // Retry only acquisition. No user statements have run, even if BEGIN
+    // exhausted SQLite's own busy timeout. Never replay an uncertain COMMIT.
+    pub(crate) async fn import_transaction(
+        &self,
+        task: Option<&str>,
+        phase: &'static str,
+    ) -> Result<Tx<'static>> {
+        let Some(task) = task else {
+            return self.transaction().await;
+        };
+        let start = Instant::now();
+        for delay in [100, 400, 0] {
+            let result = self.transaction().await;
+            let wait_ms = start.elapsed().as_millis() as u64;
+            if wait_ms >= 500 || result.is_err() {
+                tracing::warn!(task, phase, wait_ms, "fnOS write transaction wait");
+            }
+            if delay == 0 || wait_ms >= 15000 || !matches!(result, Err(crate::http::error::BUSY)) {
+                return result;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+        }
+        unreachable!()
+    }
     pub(crate) async fn transaction(&self) -> Result<Tx<'static>> {
         Ok(self.db.begin_with("BEGIN IMMEDIATE").await?)
     }
+}
+
+#[tokio::test]
+async fn fnos_retries_busy_begin_but_never_replays_writes() {
+    use crate::{backup::Control, bootstrap::open_library, http::error::BUSY};
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let control = Control::init(root.into(), root.join("objects"), Default::default())
+        .await
+        .unwrap();
+    let app = open_library(control, false).await.unwrap();
+    let mut connections = Vec::new();
+    for _ in 0..app.db.options().get_max_connections() {
+        let mut c = app.db.acquire().await.unwrap();
+        sqlx::query("PRAGMA busy_timeout=1")
+            .execute(&mut *c)
+            .await
+            .unwrap();
+        connections.push(c);
+    }
+    drop(connections);
+    let lock = app.transaction().await.unwrap();
+    let started = Instant::now();
+    assert!(matches!(
+        app.import_transaction(Some("task"), "test").await,
+        Err(BUSY)
+    ));
+    assert!(started.elapsed() >= std::time::Duration::from_millis(500));
+    let release = async {
+        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+        lock.rollback().await.unwrap();
+    };
+    let (tx, ()) = tokio::join!(app.import_transaction(Some("task"), "test"), release);
+    tx.unwrap().rollback().await.unwrap();
+    app.db.close().await;
 }

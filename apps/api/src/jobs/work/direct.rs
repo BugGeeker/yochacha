@@ -136,14 +136,7 @@ pub(crate) async fn prepare(
     if result.is_err() {
         // An uncertain COMMIT must never cause a referenced object to be unlinked.
         for v in staged {
-            if sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM staging WHERE id=?)")
-                .bind(&v)
-                .fetch_one(&app.db)
-                .await
-                .unwrap_or(false)
-            {
-                let _ = objects::discard(app, &v).await;
-            }
+            objects::discard_staged(app, &v).await;
         }
     }
     result

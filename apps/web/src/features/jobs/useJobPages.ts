@@ -13,7 +13,10 @@ export const tabs = ["当前任务", "待补传", "历史记录"] as const;
 type Tab = (typeof tabs)[number];
 export const size = 20;
 
-export function useJobPages(props: { pulse: number }, refresh: () => void) {
+export function useJobPages(
+  props: { pulse: number; status: { fnosImport?: boolean } },
+  refresh: () => void,
+) {
   const { busy, error, run } = useAction();
   const controller = new AbortController();
   const { signal } = controller;
@@ -59,6 +62,7 @@ export function useJobPages(props: { pulse: number }, refresh: () => void) {
           offset: at,
           limit: size,
           grouped: overview.value,
+          separate_fnos: overview.value && props.status.fnosImport,
           batch: batch.value?.id,
           history: tab.value === "历史记录",
           notices: filtered.value,
@@ -122,6 +126,15 @@ export function useJobPages(props: { pulse: number }, refresh: () => void) {
     if (busy.value) languageChanged = true;
     else reload();
   });
+  watch(
+    () => props.status.fnosImport,
+    () => {
+      if (overview.value) {
+        if (busy.value) pending = true;
+        else reload();
+      }
+    },
+  );
   watch(
     () => props.pulse,
     () => {

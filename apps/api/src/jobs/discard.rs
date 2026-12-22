@@ -33,7 +33,7 @@ async fn eligible(
              LEFT JOIN jobs j ON j.asset=a.id
              WHERE t.id=?1 AND t.owner=?2 AND i.fnos_task=t.id AND a.owner=?2 AND i.owner=?2 AND a.visible=0
              AND NOT EXISTS (SELECT 1 FROM variants WHERE asset=a.id AND purpose='main')
-             AND ((i.state='open' AND f.submitted=0 AND (f.reason IS NOT NULL OR t.state='waiting' OR ?3))
+             AND ((i.state='open' AND f.submitted=0 AND (f.reason IS NOT NULL OR (t.state='waiting' AND t.error IS NULL) OR ?3))
              OR (i.state='committed' AND f.submitted=1 AND (j.state IN ('failed','waiting') OR (?3 AND j.state IN ('pending','running')))
                 AND EXISTS(SELECT 1 FROM variants WHERE asset=a.id AND purpose='source')))
              ORDER BY f.ordinal"

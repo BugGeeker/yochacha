@@ -1,6 +1,8 @@
 mod browse;
 mod image;
+mod input;
 mod paths;
+mod progress;
 mod tasks;
 mod worker;
 use crate::{
@@ -30,19 +32,26 @@ pub(crate) fn enabled() -> bool {
 pub(crate) struct Runtime {
     scans: Mutex<HashMap<String, Arc<browse::Scan>>>,
     tokens: Mutex<HashMap<String, CancellationToken>>,
-    running: Mutex<HashMap<String, CancellationToken>>,
-    active_images: Mutex<HashMap<String, String>>,
+    running: Mutex<HashMap<String, Running>>,
+    // A full or locked database may reject the final state update itself.
+    unsaved: Mutex<HashMap<String, &'static str>>,
+    active_inputs: Mutex<HashMap<String, String>>,
     scanning: Semaphore,
     copying: Semaphore,
     reads: Arc<tokio::sync::RwLock<()>>,
+}
+struct Running {
+    cancel: CancellationToken,
+    finished: CancellationToken,
 }
 impl Default for Runtime {
     fn default() -> Self {
         Self {
             running: Default::default(),
+            unsaved: Default::default(),
             scans: Default::default(),
             tokens: Default::default(),
-            active_images: Default::default(),
+            active_inputs: Default::default(),
             scanning: Semaphore::new(2),
             copying: Semaphore::new(2),
             reads: Default::default(),
@@ -50,8 +59,11 @@ impl Default for Runtime {
     }
 }
 impl Runtime {
-    pub(crate) fn active_images(&self, owner: &str) -> Vec<String> {
-        self.active_images
+    pub(crate) fn active_tasks(&self) -> Vec<String> {
+        self.running.lock().unwrap().keys().cloned().collect()
+    }
+    pub(crate) fn active_inputs(&self, owner: &str) -> Vec<String> {
+        self.active_inputs
             .lock()
             .unwrap()
             .iter()
@@ -73,7 +85,7 @@ impl Runtime {
     }
     pub(crate) async fn cancel_task(&self, task: &str) {
         if let Some(t) = self.running.lock().unwrap().get(task) {
-            t.cancel()
+            t.cancel.cancel()
         }
         drop(self.reads.write().await);
     }
@@ -87,6 +99,23 @@ impl Runtime {
         drop(self.reads.write().await);
     }
 }
+struct Active<'a>(&'a App, &'a str);
+impl<'a> Active<'a> {
+    fn new(app: &'a App, asset: &'a str, owner: &str) -> Self {
+        app.fnos
+            .active_inputs
+            .lock()
+            .unwrap()
+            .insert(asset.into(), owner.into());
+        Self(app, asset)
+    }
+}
+impl Drop for Active<'_> {
+    fn drop(&mut self) {
+        self.0.fnos.active_inputs.lock().unwrap().remove(self.1);
+    }
+}
+
 pub(super) struct Permit {
     pub owner: String,
     pub task: String,
@@ -175,10 +204,9 @@ async fn permission(
         objects = cleanup(&mut tx, &id, None).await?;
     }
     tx.commit().await?;
+    crate::jobs::changed(&app, &id);
     drop(gate);
-    for v in objects {
-        crate::objects::discard(&app, &v).await?
-    }
+    crate::objects::discard_many(&app, &objects).await;
     ok()
 }
 
@@ -246,6 +274,7 @@ pub(super) fn routes() -> OpenApiRouter<App> {
         .routes(routes!(tasks::detail, tasks::cancel))
         .routes(routes!(tasks::retry))
         .routes(routes!(tasks::authorize))
+        .routes(routes!(tasks::pause))
 }
 
 #[cfg(test)]

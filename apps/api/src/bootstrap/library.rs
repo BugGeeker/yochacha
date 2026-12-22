@@ -40,7 +40,7 @@ pub(crate) async fn open_library(
     sqlx::query("UPDATE jobs SET state='waiting' WHERE state IN ('running','pending')")
         .execute(&mut *tx)
         .await?;
-    sqlx::query("UPDATE fnos_tasks SET state='waiting' WHERE state='running'")
+    sqlx::query("UPDATE fnos_tasks SET state=CASE WHEN state='running' THEN 'waiting' ELSE state END, expires=0 WHERE state IN ('running','paused','blocked','waiting')")
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;

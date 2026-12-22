@@ -2,10 +2,10 @@ use crate::auth::User;
 use crate::http::error::{Error, Reply, Success, bad, conflict, expired, ok};
 use crate::objects::{new_file, published, stage};
 use crate::state::{App, id};
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use futures_util::StreamExt;
+use futures_util::{Stream, StreamExt};
 use sqlx::Row;
 
 pub(super) fn detect(b: &[u8]) -> Option<(&'static str, &'static str)> {
@@ -49,7 +49,10 @@ pub(super) async fn upload(
     Path((batch, a)): Path<(String, String)>,
     body: Body,
 ) -> Reply {
-    receive(&app, super::Access::Local(&u), &batch, &a, body, None)
+    let data = body
+        .into_data_stream()
+        .map(|r| r.map_err(|_| bad("文件传输中断")));
+    receive(&app, super::Access::Local(&u), &batch, &a, data)
         .await
         .map_err(super::explain_missing(
             "导入批次或待上传文件不可用，请检查导入记录",
@@ -60,8 +63,7 @@ pub(super) async fn receive(
     u: super::Access<'_>,
     batch: &str,
     a: &str,
-    body: Body,
-    root: Option<&str>,
+    body: impl Stream<Item = crate::http::error::Result<Bytes>>,
 ) -> Reply {
     u.check()?;
     let asset=sqlx::query("SELECT a.kind,a.wrapped,a.original_size FROM assets a JOIN imports i ON a.batch=i.id WHERE a.id=? AND a.owner=? AND a.batch=? AND i.state='open' AND i.fnos_task IS ?").bind(a).bind(u.owner()).bind(batch).bind(u.task()).fetch_one(&app.db).await?;
@@ -69,16 +71,10 @@ pub(super) async fn receive(
         return ok();
     }
     let v = id();
-    let result = write_source(app, &u, a, body, root, asset, &v).await;
+    let result = write_source(app, &u, a, body, asset, &v).await;
     // An interrupted write can leave a journal entry. Never remove a published object.
-    if result.is_err()
-        && sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM staging WHERE id=?)")
-            .bind(&v)
-            .fetch_one(&app.db)
-            .await
-            .unwrap_or(false)
-    {
-        let _ = crate::objects::discard(app, &v).await;
+    if result.is_err() {
+        crate::objects::discard_staged(app, &v).await;
     }
     result
 }
@@ -87,16 +83,14 @@ async fn write_source(
     app: &App,
     u: &super::Access<'_>,
     a: &str,
-    body: Body,
-    root: Option<&str>,
+    body: impl Stream<Item = crate::http::error::Result<Bytes>>,
     asset: sqlx::sqlite::SqliteRow,
     v: &str,
 ) -> Reply {
     let k = u.key(a, asset.get("wrapped"))?;
-    let mut checked = tokio::time::Instant::now();
     let (fk, envelope) = new_file(a, v, k.as_ref())?;
     let mut writer = stage(app, v, fk).await?;
-    let mut data = body.into_data_stream();
+    let mut data = std::pin::pin!(body);
     let mut head = Vec::new();
     let mut count = 0_u64;
     let kind: &str = asset.get("kind");
@@ -115,14 +109,8 @@ async fn write_source(
             chunk = data.next() => chunk,
         };
         let Some(chunk) = next else { break };
-        let bytes = chunk.map_err(|_| bad("文件传输中断"))?;
+        let bytes = chunk?;
         u.check()?;
-        if let (super::Access::Remote(p), Some(root)) = (u, root)
-            && checked.elapsed().as_secs() >= 1
-        {
-            p.check_roots([root]).await?;
-            checked = tokio::time::Instant::now();
-        }
         count += bytes.len() as u64;
         if count > limit {
             return Err(Error(StatusCode::PAYLOAD_TOO_LARGE, "单个文件过大"));
@@ -136,7 +124,13 @@ async fn write_source(
         StatusCode::UNSUPPORTED_MEDIA_TYPE,
         "暂不支持此文件格式",
     ))?;
-    let mut tx = app.transaction().await?;
+    // The staging journal owns this unique object until published(). Syncing
+    // both the file and directory under SQLite's writer lock stalls other jobs.
+    u.check()?;
+    let digest = writer.checksum();
+    writer.finish().await?;
+    u.check()?;
+    let mut tx = app.import_transaction(u.task(), "copy").await?;
     u.check()?;
     sqlx::query("UPDATE assets SET original_size=? WHERE id=? AND visible=0 AND original_size IS NULL RETURNING id").bind(count as i64).bind(a).fetch_one(&mut *tx).await?;
     sqlx::query(
@@ -149,8 +143,6 @@ async fn write_source(
     .bind(envelope)
     .execute(&mut *tx)
     .await?;
-    let digest = writer.checksum();
-    writer.finish().await?;
     sqlx::query("INSERT INTO integrity VALUES(?,?)")
         .bind(v)
         .bind(digest)

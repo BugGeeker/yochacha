@@ -1,23 +1,23 @@
 use super::super::{Access, commit, upload};
-use super::{
-    Permit,
-    paths::{self, FnosRef, Roots},
-};
+use super::{Permit, input, paths::FnosRef};
 use crate::{
     http::error::{Result, conflict, expired},
     state::App,
 };
-use axum::body::Body;
 use sqlx::Row;
-use std::io::Read;
-use std::sync::Arc;
 
 pub(super) fn launch(app: App, p: Permit) {
-    app.fnos
-        .running
-        .lock()
-        .unwrap()
-        .insert(p.task.clone(), p.cancel.clone());
+    let finished = tokio_util::sync::CancellationToken::new();
+    app.fnos.unsaved.lock().unwrap().remove(&p.task);
+    app.fnos.running.lock().unwrap().insert(
+        p.task.clone(),
+        super::Running {
+            cancel: p.cancel.clone(),
+            finished: finished.clone(),
+        },
+    );
+    // Cross-device resumes can leave all aggregate counts unchanged.
+    crate::jobs::changed(&app, &p.owner);
     tokio::spawn(async move {
         let deadline = p.deadline;
         let stop = p.cancel.clone();
@@ -33,18 +33,29 @@ pub(super) fn launch(app: App, p: Permit) {
             Ok(true) => ("partial", None),
             Ok(false) => ("done", None),
             Err(e) if e.0 == expired().0 => ("waiting", None),
-            Err(e) => ("waiting", Some(e.1)),
+            Err(e) => {
+                tracing::warn!(task=%p.task, cause=e.1, status=e.0.as_u16(), "fnOS 导入中断");
+                ("blocked", Some(e.1))
+            }
         };
-        if sqlx::query("UPDATE fnos_tasks SET state=?,error=? WHERE id=? AND state='running'")
-            .bind(state)
-            .bind(reason)
-            .bind(&p.task)
-            .execute(&app.db)
-            .await
-            .is_err()
+        if let Err(err) =
+            sqlx::query("UPDATE fnos_tasks SET state=?,error=? WHERE id=? AND state='running'")
+                .bind(state)
+                .bind(reason)
+                .bind(&p.task)
+                .execute(&app.db)
+                .await
         {
-            tracing::warn!("无法保存 fnOS 导入进度");
+            let error = crate::http::error::Error::from(err);
+            app.fnos
+                .unsaved
+                .lock()
+                .unwrap()
+                .insert(p.task.clone(), reason.unwrap_or(error.1));
+            tracing::warn!(task=%p.task,cause=error.1,"无法保存 fnOS 导入进度");
         }
+        crate::jobs::changed(&app, &p.owner);
+        finished.cancel();
     });
 }
 async fn process_batches(app: &App, p: &Permit) -> Result<bool> {
@@ -98,6 +109,7 @@ async fn process_batches(app: &App, p: &Permit) -> Result<bool> {
             let _ = commit::finish(app, Access::Remote(p), &batch, None)
                 .await
                 .map_err(|e| {
+                    tracing::warn!(task=%p.task,batch,cause=e.1,"fnOS commit failed");
                     if e == crate::http::error::missing() {
                         conflict("目标作品集不可用，请取消未提交的导入并重新选择")
                     } else {
@@ -148,14 +160,16 @@ async fn process(
         // A copied non-image without its source cannot be committed.
         return Err(conflict("媒体读写或完整性检查失败"));
     } else {
-        let roots = Arc::new(paths::roots(&p.owner, p.epoch).await?);
-        p.check_roots([root.as_str()]).await?;
-        match open_source(app, p, roots, source, stamp).await? {
-            Some(body) => upload::receive(app, Access::Remote(p), batch, a, body, Some(&root))
-                .await
-                .map(|_| ()),
-            None => Err(crate::http::error::bad("源文件已变更或不可读")),
-        }
+        let _active = super::Active::new(app, a, &p.owner);
+        upload::receive(
+            app,
+            Access::Remote(p),
+            batch,
+            a,
+            input::stream(app, p, source, stamp),
+        )
+        .await
+        .map(|_| ())
     };
     p.check()?;
     match result {
@@ -174,74 +188,9 @@ async fn process(
                 .await?;
             Ok(None)
         }
-        Err(e) => Err(e),
+        Err(e) => {
+            tracing::warn!(task=%p.task,batch,ordinal=r.get::<i64,_>("ordinal"),cause=e.1,"fnOS input failed");
+            Err(e)
+        }
     }
-}
-
-async fn open_source(
-    app: &App,
-    p: &Permit,
-    roots: Arc<Roots>,
-    source: FnosRef,
-    expected: String,
-) -> Result<Option<Body>> {
-    let reads = app.fnos.reads.clone();
-    let guard = reads.clone().read_owned().await;
-    p.check()?;
-    let token = p.cancel.clone();
-    let end = p.end;
-    let deadline = p.deadline;
-    let result = tokio::task::spawn_blocking(move || {
-        let _guard = guard;
-        if token.is_cancelled()
-            || crate::state::now() >= end
-            || tokio::time::Instant::now() >= deadline
-        {
-            return None;
-        }
-        let f = source.open(&roots).ok()?;
-        let m = f.metadata().ok()?;
-        if !m.is_file() || paths::stamp(&m) != expected {
-            return None;
-        }
-        Some((f, paths::stamp(&m)))
-    })
-    .await?;
-    let Some((file, stamp)) = result else {
-        return Ok(None);
-    };
-    let mut file = file;
-    let stamp = Arc::new(stamp);
-    let token = p.cancel.clone();
-    let stream = async_stream::try_stream! {
-        let mut buf = vec![0u8; 256 * 1024];
-        loop {
-            // Keep the read guard inside the blocking task even if upload
-            // cancellation drops the response stream before read returns.
-            let guard=reads.clone().read_owned().await;
-            let stop=token.clone();
-            let stamp=stamp.clone();
-            let (f,b,n)=tokio::task::spawn_blocking(move|| -> std::io::Result<_> {
-                let _guard=guard;
-                if stop.is_cancelled() || crate::state::now()>=end || tokio::time::Instant::now()>=deadline {
-                    return Err(std::io::Error::other("authorization expired"));
-                }
-                let n=file.read(&mut buf)?;
-                if n==0 && paths::stamp(&file.metadata()?)!=*stamp {
-                    return Err(std::io::Error::other("source changed"));
-                }
-                Ok((file,buf,n))
-            }).await.map_err(std::io::Error::other)??;
-            file=f;
-            buf=b;
-            if n == 0 { break; }
-            yield axum::body::Bytes::copy_from_slice(&buf[..n]);
-        }
-    };
-    fn body(
-        s: impl futures_util::Stream<Item = std::io::Result<axum::body::Bytes>> + Send + 'static,
-    ) -> Body {
-        Body::from_stream(s)
-    }
-    Ok(Some(body(stream)))
 }

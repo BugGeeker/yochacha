@@ -52,6 +52,8 @@ impl IntoResponse for Error {
             Error(StatusCode::FORBIDDEN, _) => "forbidden",
             Error(StatusCode::NOT_FOUND, _) => "missing",
             Error(StatusCode::CONFLICT, _) => "conflict",
+            BUSY => "database_busy",
+            FULL => "storage_full",
             Error(StatusCode::INTERNAL_SERVER_ERROR, _) => "internal",
             _ => "invalid",
         };
@@ -61,6 +63,19 @@ impl IntoResponse for Error {
             Json(json!({"code":code,"message":super::language::message(self.1),"requestId":request_id})),
         )
             .into_response()
+    }
+}
+
+pub(crate) const BUSY: Error = Error(StatusCode::SERVICE_UNAVAILABLE, "数据库暂时繁忙");
+pub(crate) const FULL: Error = Error(StatusCode::INSUFFICIENT_STORAGE, "存储空间不足");
+pub(crate) const DATABASE: Error = Error(StatusCode::INTERNAL_SERVER_ERROR, "数据库操作失败");
+
+fn sqlite_error(code: Option<i32>) -> Error {
+    // SQLite extended result codes retain the primary code in the low byte.
+    match code.map(|x| x & 255) {
+        Some(5) => BUSY,
+        Some(13) => FULL,
+        _ => DATABASE,
     }
 }
 
@@ -74,8 +89,23 @@ impl From<sqlx::Error> for Error {
         {
             return conflict("已有相同记录");
         }
-        tracing::error!(kind=?e.as_database_error().map(|v|v.code()),"数据库操作失败");
-        Self(StatusCode::INTERNAL_SERVER_ERROR, "数据库操作失败")
+        let code = e
+            .as_database_error()
+            .and_then(|v| v.code())
+            .and_then(|v| v.parse().ok());
+        let kind = match &e {
+            sqlx::Error::PoolTimedOut => "pool_timeout",
+            sqlx::Error::PoolClosed => "pool_closed",
+            sqlx::Error::Database(_) => "sqlite",
+            sqlx::Error::Io(_) => "io",
+            _ => "other",
+        };
+        tracing::error!(kind, sqlite_code=?code, "数据库操作失败");
+        if matches!(&e, sqlx::Error::Io(io) if no_space(io)) {
+            FULL
+        } else {
+            sqlite_error(code)
+        }
     }
 }
 
@@ -85,8 +115,18 @@ impl From<crypto::Invalid> for Error {
     }
 }
 
+fn no_space(e: &std::io::Error) -> bool {
+    matches!(
+        e.kind(),
+        std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded
+    )
+}
+
 impl From<yo_storage::Error> for Error {
-    fn from(_: yo_storage::Error) -> Self {
+    fn from(e: yo_storage::Error) -> Self {
+        if matches!(&e, yo_storage::Error::Io(io) if no_space(io)) {
+            return FULL;
+        }
         Self(
             StatusCode::INTERNAL_SERVER_ERROR,
             "媒体读写或完整性检查失败",
@@ -108,4 +148,20 @@ pub(crate) struct Id {
 #[derive(serde::Serialize, utoipa::ToSchema)]
 pub(crate) struct Success {
     pub(crate) ok: bool,
+}
+
+#[test]
+fn classify_sqlite_errors_without_replaying_unknown_failures() {
+    assert_eq!(sqlite_error(Some(5)), BUSY);
+    assert_eq!(sqlite_error(Some(517)), BUSY);
+    assert_eq!(sqlite_error(Some(13)), FULL);
+    for code in [Some(6), Some(10), Some(19), None] {
+        assert_eq!(sqlite_error(code), DATABASE);
+    }
+    assert_eq!(
+        Error::from(yo_storage::Error::Io(
+            std::io::ErrorKind::StorageFull.into()
+        )),
+        FULL
+    );
 }

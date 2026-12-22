@@ -1,0 +1,216 @@
+use crate::{
+    http::error::{BUSY, DATABASE, FULL, Result},
+    state::{App, Tx},
+};
+use serde::Serialize;
+use sqlx::Row;
+use utoipa::ToSchema;
+
+// A file contributes to exactly one bucket. submitted is a subtotal, not
+// another bucket. In particular an image can be processed before submission.
+#[derive(Serialize, ToSchema, Default, sqlx::FromRow)]
+pub(super) struct FnosProgress {
+    pending: i64,
+    copying: i64,
+    preparing: i64,
+    copied: i64,
+    prepared: i64,
+    failed: i64,
+    queued: i64,
+    processing: i64,
+    waiting: i64,
+    job_failed: i64,
+    completed: i64,
+    unavailable: i64,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(super) struct FnosBatch {
+    id: String,
+    total: i64,
+    submitted: i64,
+    progress: FnosProgress,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(super) struct FnosTask {
+    id: String,
+    title: Option<String>,
+    /// Import phase only. Even a done or cancelled import may have active jobs.
+    state: String,
+    created: i64,
+    expires: i64,
+    total: i64,
+    submitted: i64,
+    /// Compatibility subtotal of copied sources and prepared direct images.
+    copied: i64,
+    failed: i64,
+    error: Option<String>,
+    /// Last failure, independent of the current authorization deadline.
+    cause: Option<FnosCause>,
+    progress: FnosProgress,
+    batches: Vec<FnosBatch>,
+}
+
+#[derive(Serialize, ToSchema, Debug, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum FnosCause {
+    Authorization,
+    DatabaseBusy,
+    Database,
+    StorageFull,
+    Source,
+    Other,
+}
+
+fn cause(state: &str, message: Option<&str>) -> Option<FnosCause> {
+    match message {
+        Some(s) if s == BUSY.1 => Some(FnosCause::DatabaseBusy),
+        Some(s) if s == FULL.1 => Some(FnosCause::StorageFull),
+        Some(s) if s == DATABASE.1 => Some(FnosCause::Database),
+        Some(
+            "请在 fnOS 应用设置中添加允许访问的路径"
+            | "无法读取 fnOS 授权目录，请刷新重试"
+            | "源目录不可访问",
+        ) => Some(FnosCause::Source),
+        Some(_) => Some(FnosCause::Other),
+        None if state == "waiting" => Some(FnosCause::Authorization),
+        None => None,
+    }
+}
+
+pub(super) async fn page(
+    app: &App,
+    tx: &mut Tx<'_>,
+    owner: &str,
+    history: Option<bool>,
+    offset: u32,
+) -> Result<Vec<FnosTask>> {
+    // Only scan unfinished jobs for the history boundary. A cancelled import
+    // stays active while a committed batch still needs work or attention.
+    let rows = sqlx::query(
+        "WITH active AS MATERIALIZED (
+            SELECT DISTINCT i.fnos_task task FROM jobs j CROSS JOIN assets a ON a.id=j.asset
+            JOIN imports i ON i.id=a.batch
+            WHERE j.state!='done' AND a.owner=?1 AND i.fnos_task IS NOT NULL
+        )
+        SELECT t.*, (SELECT title FROM imports WHERE fnos_task=t.id LIMIT 1) title
+        FROM fnos_tasks t WHERE t.owner=?1 AND (?2 IS NULL OR
+          (t.state IN ('done','cancelled') AND t.id NOT IN (SELECT task FROM active))=?2)
+        ORDER BY t.state='running' DESC,t.created DESC,t.rowid DESC LIMIT 21 OFFSET ?3",
+    )
+    .bind(owner)
+    .bind(history)
+    .bind(offset)
+    .fetch_all(&mut **tx)
+    .await?;
+    let active = serde_json::json!(app.fnos.active_inputs(owner)).to_string();
+    let mut tasks = Vec::new();
+    for row in rows {
+        let id: String = row.get("id");
+        let mut state: String = row.get("state");
+        let mut error: Option<String> = row.get("error");
+        if state == "running" {
+            if let Some(msg) = app.fnos.unsaved.lock().unwrap().get(&id) {
+                error = Some((*msg).into());
+                state = "blocked".into();
+            }
+        } else if state == "waiting" && error.is_some() {
+            // Older builds persisted all task-level failures as waiting.
+            state = "blocked".into();
+        }
+        let total: i64 = row.get("total");
+        let mut progress = FnosProgress::default();
+        let mut submitted = 0;
+        let mut batches = Vec::new();
+        let counts = sqlx::query(
+            "WITH items AS MATERIALIZED (
+              SELECT a.batch,f.ordinal,f.submitted,
+                CASE WHEN a.id IS NULL THEN 'unavailable'
+                WHEN f.submitted=1 THEN coalesce(j.state,'unavailable')
+                WHEN f.reason IS NOT NULL THEN 'rejected'
+                WHEN a.kind='image' AND EXISTS(SELECT 1 FROM fnos_ready WHERE asset=f.asset) THEN 'prepared'
+                WHEN a.original_size IS NOT NULL THEN 'copied'
+                WHEN a.id IN (SELECT value FROM json_each(?2))
+                     THEN CASE WHEN a.kind='image' THEN 'preparing' ELSE 'copying' END
+                ELSE 'todo' END stage
+              FROM fnos_items f LEFT JOIN assets a ON a.id=f.asset AND a.owner=?3
+              LEFT JOIN jobs j ON j.asset=f.asset WHERE f.task=?1
+            )
+            SELECT batch,count(*) total,sum(submitted) submitted,
+                sum(stage='todo') pending,sum(stage='copying') copying,
+                sum(stage='preparing') preparing,sum(stage='copied') copied,
+                sum(stage='prepared') prepared,sum(stage='rejected') failed,sum(stage='pending') queued,
+                sum(stage='running') processing,sum(stage='waiting') waiting,
+                sum(stage='failed') job_failed,sum(stage='done') completed,
+                sum(stage='unavailable') unavailable
+            FROM items GROUP BY batch ORDER BY min(ordinal)",
+        )
+        .bind(&id)
+        .bind(&active)
+        .bind(owner)
+        .fetch_all(&mut **tx)
+        .await?;
+        let mut accounted = 0;
+        for r in counts {
+            let part = <FnosProgress as sqlx::FromRow<_>>::from_row(&r)?;
+            let n: i64 = r.get("total");
+            let sent: i64 = r.get("submitted");
+            accounted += n;
+            submitted += sent;
+            progress.pending += part.pending;
+            progress.copying += part.copying;
+            progress.preparing += part.preparing;
+            progress.copied += part.copied;
+            progress.prepared += part.prepared;
+            progress.failed += part.failed;
+            progress.queued += part.queued;
+            progress.processing += part.processing;
+            progress.waiting += part.waiting;
+            progress.job_failed += part.job_failed;
+            progress.completed += part.completed;
+            progress.unavailable += part.unavailable;
+            if let Some(batch) = r.get::<Option<String>, _>("batch") {
+                batches.push(FnosBatch {
+                    id: batch,
+                    total: n,
+                    submitted: sent,
+                    progress: part,
+                });
+            }
+        }
+        // Cleanup deletes unsubmitted rows, never infer completion from absence.
+        progress.unavailable += (total - accounted).max(0);
+        tasks.push(FnosTask {
+            id,
+            title: row.get("title"),
+            cause: cause(&state, error.as_deref()),
+            state,
+            error,
+            created: row.get("created"),
+            expires: row.get("expires"),
+            total,
+            submitted,
+            copied: progress.copied + progress.prepared,
+            failed: progress.failed,
+            progress,
+            batches,
+        });
+    }
+    Ok(tasks)
+}
+
+#[test]
+fn legacy_waiting_does_not_override_a_known_error() {
+    assert_eq!(cause("waiting", None), Some(FnosCause::Authorization));
+    for (msg, reason) in [
+        (BUSY.1, FnosCause::DatabaseBusy),
+        (DATABASE.1, FnosCause::Database),
+        (FULL.1, FnosCause::StorageFull),
+        ("源目录不可访问", FnosCause::Source),
+        ("输出验证失败", FnosCause::Other),
+    ] {
+        assert_eq!(cause("waiting", Some(msg)), Some(reason));
+    }
+    assert_eq!(cause("paused", None), None);
+}

@@ -76,6 +76,7 @@ pub(super) struct JobFilter {
     offset: u32,
     notices: bool,
     grouped: bool,
+    separate_fnos: bool,
     history: bool,
     batch: Option<String>,
     limit: Option<u32>,
@@ -86,7 +87,7 @@ pub(super) struct JobFilter {
     path = "/jobs",
     operation_id = "listJobs",
     params(("offset" = Option<u32>, Query), ("notices" = Option<bool>, Query),
-        ("grouped" = Option<bool>, Query), ("history" = Option<bool>, Query),
+        ("grouped" = Option<bool>, Query), ("separate_fnos" = Option<bool>, Query), ("history" = Option<bool>, Query),
         ("batch" = Option<String>, Query), ("limit" = Option<u32>, Query)),
     responses((status = 200, body = Jobs))
 )]
@@ -111,11 +112,12 @@ pub(super) async fn list(
             "WITH active AS (
             SELECT a.batch, count(*) remaining, sum(j.state IN ('failed','waiting')) attention
             FROM jobs j CROSS JOIN assets a ON a.id=j.asset
-            WHERE j.state!='done' AND a.owner=? GROUP BY a.batch
+            WHERE j.state!='done' AND a.owner=?1 GROUP BY a.batch
         ), page AS (
             SELECT active.*, i.created, i.title batch_title, count(*) OVER() groups_count
-            FROM active JOIN imports i ON i.id=active.batch
-            ORDER BY (attention>0) DESC,i.created DESC,batch LIMIT ? OFFSET ?
+            FROM active JOIN imports i ON i.id=active.batch WHERE NOT ?2 OR i.fnos_task IS NULL
+              OR NOT EXISTS(SELECT 1 FROM users WHERE id=?1 AND (admin=1 OR fnos_import=1))
+            ORDER BY (attention>0) DESC,i.created DESC,batch LIMIT ?3 OFFSET ?4
         )
         SELECT page.*,
           coalesce(nullif(page.batch_title,''), (SELECT name FROM assets WHERE batch=page.batch ORDER BY position LIMIT 1)) title,
@@ -123,12 +125,18 @@ pub(super) async fn list(
         FROM page ORDER BY (attention>0) DESC,created DESC,batch",
         )
         .bind(&u.id)
+        .bind(filter.separate_fnos && crate::imports::fnos::enabled())
         .bind(limit.min(20))
         .bind(filter.offset)
         .fetch_all(&mut *tx)
         .await?;
-        let activity =
-            super::metrics::snapshot(&mut tx, &u.id, &app.fnos.active_images(&u.id)).await?;
+        let activity = super::metrics::snapshot(
+            &mut tx,
+            &u.id,
+            &app.fnos.active_inputs(&u.id),
+            &app.fnos.active_tasks(),
+        )
+        .await?;
         tx.commit().await?;
         let total = rows.first().map_or(0, |r| r.get("groups_count"));
         let groups = rows
