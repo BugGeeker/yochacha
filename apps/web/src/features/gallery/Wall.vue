@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import MediaMenu from "../../shared/MediaMenu.vue";
+import FavoriteActions from "../../shared/FavoriteActions.vue";
 import { directOrigin } from "../media/variants";
 import { useThumbnailLoading, thumbnailGroup } from "./thumbnailLoading";
 import { issueLabel } from "../../shared/format";
@@ -207,6 +208,11 @@ watch(
           ><Play />{{ videoDuration(c.duration) || $t("视频") }}</span
         >
       </button>
+      <FavoriteActions
+        v-if="c.kind === 'video' && !picked"
+        class="video-cover-actions"
+        :card="c"
+      />
       <div class="row">
         <RouterLink
           v-if="c.kind === 'collection'"
@@ -274,6 +280,21 @@ watch(
 </template>
 
 <style scoped>
+.video-cover-actions {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+}
+@media (max-width: 420px) {
+  .video-cover-actions {
+    top: 4px;
+    right: 4px;
+  }
+  .video-cover-actions :deep(button) {
+    width: 36px;
+    height: 36px;
+  }
+}
 .preview.is-picked {
   box-shadow: 0 0 0 3px var(--accent);
 }

@@ -2,6 +2,7 @@
 import { ref, computed, watch, onBeforeUnmount } from "vue";
 import { streamMain, mediaUrl, downloadMedia } from "../media/variants";
 import { message } from "../../shared/format";
+import FavoriteActions from "../../shared/FavoriteActions.vue";
 import { type Card, type Variant } from "@yochacha/api-client";
 import {
   Button,
@@ -300,8 +301,12 @@ onBeforeUnmount(releaseVideo);
       draggable="false"
     />
     <div class="video-caption" :aria-hidden="!showCaption">
-      <span></span>
       <span v-if="duration" class="video-duration">{{ duration }}</span>
+      <FavoriteActions
+        v-if="showPoster && !paused && !error"
+        class="video-cover-actions"
+        :card="card"
+      />
     </div>
     <div v-if="unsupported" class="unsupported" role="alert">
       <span>{{ $t(error) }}</span>
@@ -424,11 +429,12 @@ onBeforeUnmount(releaseVideo);
 .video-caption {
   position: absolute;
   inset: 0 0 auto;
+  z-index: 1;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: clamp(12px, 2vw, 20px);
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 8px;
   padding-bottom: clamp(24px, 4vw, 44px);
   background: linear-gradient(to bottom, #08090db8, #08090d59 52%, transparent);
   color: white;
@@ -436,6 +442,9 @@ onBeforeUnmount(releaseVideo);
   font-size: clamp(14px, 1.6vw, 17px);
   font-weight: 550;
   pointer-events: none;
+}
+.video-cover-actions {
+  pointer-events: auto;
 }
 .video-duration {
   flex: none;

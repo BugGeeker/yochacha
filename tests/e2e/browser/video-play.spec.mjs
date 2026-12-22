@@ -46,6 +46,16 @@ test("连续阅读的触屏播放图标、缓冲和重试", async ({ page, brows
     const caption = sheet.locator(".video-caption");
     await expect(caption.locator("bdi")).toHaveCount(0);
     await expect(caption.locator(".video-duration")).toHaveText("00:02");
+    const like = caption.getByRole("button", { name: "喜欢", exact: true });
+    await like.tap();
+    await expect(
+      caption.getByRole("button", { name: "取消喜欢" }),
+    ).toBeEnabled();
+    await expect(
+      page
+        .locator(".gallery-heading")
+        .getByRole("button", { name: "喜欢", exact: true }),
+    ).toHaveAttribute("aria-pressed", "false");
     await expect(video).toHaveJSProperty("paused", true);
     for (const [width, height] of [
       [320, 568],
@@ -126,6 +136,7 @@ test("连续阅读的触屏播放图标、缓冲和重试", async ({ page, brows
     }
     await play.tap();
     await expect(play).toHaveAttribute("data-state", "playing");
+    await expect(sheet.locator(".favorite-actions")).toHaveCount(0);
     await expect(play).toHaveCSS("opacity", "0");
     await expect(poster).toHaveCSS("opacity", "0");
     await expect(caption).toHaveCSS("opacity", "0");
@@ -157,6 +168,9 @@ test("连续阅读的触屏播放图标、缓冲和重试", async ({ page, brows
     await expect(play).toHaveAttribute("data-state", "ended");
     await expect(caption).toHaveCSS("opacity", "1");
     await expect(poster).toHaveCSS("opacity", "1");
+    await expect(
+      caption.getByRole("button", { name: "取消喜欢" }),
+    ).toHaveAttribute("aria-pressed", "true");
 
     let failures = 0;
     let release;
@@ -202,6 +216,21 @@ test("连续阅读的触屏播放图标、缓冲和重试", async ({ page, brows
     expect(download.suggestedFilename()).toBe(title + ".mp4");
     const { readFile } = await import("node:fs/promises");
     expect((await readFile(await download.path())).equals(source)).toBe(true);
+    await page.getByRole("button", { name: "缩略图" }).tap();
+    const tile = page.locator(".tile");
+    await tile.getByRole("button", { name: "取消喜欢" }).tap();
+    await expect(
+      tile.getByRole("button", { name: "喜欢", exact: true }),
+    ).toBeEnabled();
+    await tile.getByRole("button", { name: "收藏到收藏夹" }).tap();
+    const dialog = page.locator(".favorite-dialog");
+    await expect(dialog).toContainText(title);
+    await dialog.getByRole("button", { name: "取消" }).tap();
+    await expect(page.locator("dialog.viewer")).toHaveCount(0);
+    if (process.env.YO_LAYOUT)
+      await page.screenshot({
+        path: join(process.env.YO_LAYOUT, "video-tile.png"),
+      });
   } finally {
     await s.close();
   }

@@ -48,6 +48,13 @@ const saved = computed(
   flex: none;
   gap: 1px;
 }
+.video-cover-actions {
+  border-radius: var(--radius-pill);
+  background: #12131ab8;
+  color: white;
+  backdrop-filter: blur(10px);
+  box-shadow: inset 0 0 0 1px #ffffff24;
+}
 .favorite-actions button {
   display: grid;
   place-items: center;
