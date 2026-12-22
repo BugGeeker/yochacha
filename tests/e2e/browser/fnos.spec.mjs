@@ -127,7 +127,22 @@ test("FPK 成员开关、未授权提示、跨目录混选和后台任务", asyn
     await button("处理任务").click();
     await expect(page.getByText("所有任务已完成")).toBeVisible();
     await button("历史记录").click();
-    await expect(page.locator(".nas")).toContainText("已提交");
+    await expect(page.locator(".nas")).toHaveCount(0);
+    await expect(page.locator(".task-panel .job")).toHaveCount(4);
+    await button("fnOS导入记录").click();
+    await expect(
+      page.getByRole("dialog", { name: "fnOS导入记录" }),
+    ).toBeVisible();
+    await expect(page.locator(".task-panel .job, .task-tabs")).toHaveCount(0);
+    await expect(page.locator(".nas article")).toHaveCount(1);
+    await expect(page.locator(".nas")).toContainText("已完成 4 项");
+    await expect(page.locator(".nas")).not.toContainText("已提交");
+    await expect(
+      page.locator(".nas .history-toggle, .nas progress"),
+    ).toHaveCount(0);
+    await button("返回").click();
+    await expect(button("历史记录")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(".task-panel .job")).toHaveCount(4);
     const spring = (await a("collections")).items.find((c) => c.title === "春");
     expect(spring.author).toBe("青");
     expect((await a("collections/" + spring.id)).items).toHaveLength(2);
@@ -138,6 +153,148 @@ test("FPK 成员开关、未授权提示、跨目录混选和后台任务", asyn
     );
   } finally {
     process.env = original;
+    await s.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("fnOS导入记录独立分页，返回保留文件页和提示筛选", async ({ page }) => {
+  const root = await mkdtemp(join(tmpdir(), "yo-history-"));
+  const old = process.env;
+  process.env = {
+    ...old,
+    YOCHACHA_FPK: "1",
+    TRIM_APPDEST: root,
+    TRIM_API_TOKEN: "",
+    TRIM_DATA_ACCESSIBLE_PATHS: root,
+  };
+  const s = await server(0);
+  const login = { username: "admin", password: password() };
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const panel = page.locator(".task-panel");
+  const files = panel.locator(".job");
+  const tasks = panel.locator(".nas article");
+  const pager = panel.locator(".task-pages");
+  page.setDefaultTimeout(8000);
+  const shot = async (name) => {
+    if (process.env.YO_LAYOUT)
+      await page.screenshot({
+        path: join(process.env.YO_LAYOUT, name + ".png"),
+      });
+  };
+  const requests = [];
+  page.on("request", (r) => {
+    const url = new URL(r.url());
+    if (
+      url.pathname === "/api/fnos/imports" &&
+      url.searchParams.get("history") === "true"
+    )
+      requests.push(url.searchParams.get("offset"));
+  });
+  let db;
+  try {
+    await client(s.base)("setup", {
+      ...login,
+      encrypted: false,
+      locale: "zh-CN",
+    });
+    await page.request.post(s.base + "/api/sessions", {
+      headers: { "x-yochacha": "1" },
+      data: await loginBody(s.base, login),
+    });
+    db = new DatabaseSync(join(s.data, "library.sqlite"));
+    db.exec(`PRAGMA busy_timeout=5000; BEGIN IMMEDIATE;
+      INSERT INTO imports(id,owner,request,created,state,title)
+        SELECT 'files',id,'upload',1,'committed','旅行' FROM users UNION ALL
+        SELECT 'other',id,'upload2',2,'committed','旅行' FROM users;
+      WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<43)
+      INSERT INTO assets(id,owner,batch,name,path,title,kind,grouping,position,created,original_size)
+        SELECT 'f'||n,id,CASE WHEN n>39 THEN 'other' ELSE 'files' END,n||'.jpg','旅行/'||n||'.jpg',n||'.jpg','image','',n,n,1024*(n+4) FROM users CROSS JOIN seq;
+      INSERT INTO jobs(asset,state,updated,notice,outcome)
+        SELECT id,'done',position,CASE WHEN position=1 THEN '保留原件' END,'transcoded' FROM assets;
+      INSERT INTO variants(id,asset,purpose,mime,size,verified)
+        SELECT id,id,'main','image/avif',512*position,1 FROM assets;
+      COMMIT;`);
+    await page.setViewportSize({ width: 375, height: 740 });
+    await page.goto(s.base);
+    await button("打开导航").click();
+    await button("处理任务").click();
+    await button("历史记录").click();
+    await expect(pager).toContainText("1–20 / 43");
+    await expect(files.locator("text=已完成")).toHaveCount(0);
+    await expect(panel.locator(".history-folder")).toHaveText(["旅行", "旅行"]);
+    await expect(files.first()).toContainText("AVIF");
+    await expect(files.nth(1)).toHaveAttribute("aria-label", "旅行/42.jpg");
+    await shot("job-history");
+    await button("下一页").click();
+    await expect(pager).toContainText("21–40 / 43");
+    await expect(files).toHaveCount(20);
+    await expect(panel.locator(".history-folder")).toHaveText(["旅行"]);
+    const scroll = panel.locator(".task-scroll");
+    await scroll.evaluate((el) => el.scrollTo(0, 120));
+    expect(requests).toEqual([]);
+    await button("fnOS导入记录").click();
+    await expect(panel).toContainText("暂无导入记录");
+    await expect(pager).toHaveCount(0);
+    db.exec(`BEGIN IMMEDIATE;
+      WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<21)
+      INSERT INTO fnos_tasks SELECT 't'||n,id,'r'||n,unixepoch()-n*3600,0,'cancelled',1,NULL FROM users CROSS JOIN seq;
+      UPDATE fnos_tasks SET state='done',total=3 WHERE id='t1';
+      UPDATE fnos_tasks SET total=3 WHERE id='t2';
+      INSERT INTO imports(id,owner,request,created,state,title,fnos_task)
+        SELECT 'a',id,'qa1',1,'committed','旅行','t1' FROM users UNION ALL
+        SELECT 'b',id,'qa2',2,'committed','旅行','t1' FROM users UNION ALL
+        SELECT 'c',id,'qa3',3,'committed','相册','t2' FROM users;
+      UPDATE assets SET batch=CASE WHEN position<3 THEN 'a' WHEN position=3 THEN 'b' ELSE 'c' END WHERE position<=4;
+      INSERT INTO fnos_items(asset,task,ordinal,root,path,stamp,submitted)
+        SELECT a.id,i.fnos_task,a.position-1,'','','',1 FROM assets a JOIN imports i ON a.batch=i.id WHERE i.fnos_task IS NOT NULL;
+      COMMIT;`);
+    await button("刷新").click();
+    await expect(tasks).toHaveCount(20);
+    await expect(pager).toBeInViewport();
+    await expect(pager).toContainText("第 1 页");
+    await expect(tasks.first()).toContainText("已完成 3 项");
+    await expect(tasks.nth(1)).toContainText("已取消 · 已完成 1 / 3");
+    await expect(tasks.nth(2)).toContainText("已取消 · 1 项");
+    await expect(tasks.locator("progress")).toHaveCount(0);
+    await tasks
+      .first()
+      .getByRole("button", { name: /导入批次/ })
+      .click();
+    await expect(tasks.first().locator(".batch")).toHaveCount(2);
+    await expect(tasks.first().locator(".batch").first()).toContainText(
+      "第 1 批",
+    );
+    await shot("fnos-history");
+    await expect(files).toHaveCount(0);
+    await expect(button("仅看提示")).toHaveCount(0);
+    await button("下一页").click();
+    await expect(tasks).toHaveCount(1);
+    await expect(pager).toContainText("第 2 页");
+    await expect(button("下一页")).toBeDisabled();
+    await button("刷新").click();
+    await expect.poll(() => requests).toEqual(["0", "0", "20", "20"]);
+    await page.goBack();
+    await expect(pager).toContainText("21–40 / 43");
+    await expect(scroll).toHaveJSProperty("scrollTop", 120);
+    await expect(files).toHaveCount(20);
+    await button("仅看提示").click();
+    await expect(files).toHaveCount(1);
+    await button("fnOS导入记录").click();
+    await expect(tasks).toHaveCount(20);
+    await button("返回").click();
+    await expect(files).toHaveCount(1);
+    await expect(button("全部")).toHaveAttribute("aria-pressed", "true");
+    await button("fnOS导入记录").click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "关闭", exact: true })
+      .click();
+    await expect(panel).toHaveCount(0);
+    await expect(page).toHaveURL(s.base + "/");
+  } finally {
+    db?.close();
+    process.env = old;
     await s.close();
     await rm(root, { recursive: true, force: true });
   }

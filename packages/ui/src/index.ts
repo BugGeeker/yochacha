@@ -25,6 +25,8 @@ export {
   Image,
   Images,
   FolderPlus,
+  FolderMinus,
+  Info,
   FolderOpen,
   GripVertical,
   Film,
@@ -79,7 +81,7 @@ export {
   Filter,
   Download,
 } from "@lucide/vue";
-export { default as ActionMenu } from "./base/ActionMenu.vue";
+export { default as ActionMenu, type ActionItem } from "./base/ActionMenu.vue";
 export {
   default as VideoPlayButton,
   type VideoPlayState,

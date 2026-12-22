@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import FnosTasks from "./FnosTasks.vue";
 import { processingSummary } from "../../shared/processing";
 import { locale } from "../../locale";
@@ -32,6 +33,8 @@ import {
   Inbox,
   Clock3,
   ArrowLeft,
+  HardDrive,
+  Folder,
   CloudUpload,
 } from "@yochacha/ui";
 import { bytes } from "../../shared/format";
@@ -41,6 +44,16 @@ const fnosActive = ref(true);
 const fnosTasks = ref<InstanceType<typeof FnosTasks>>();
 const props = defineProps<{ status: Status; pulse: number }>();
 const emit = defineEmits<{ close: []; refresh: [] }>();
+const route = useRoute();
+const router = useRouter();
+const fnosHistory = computed(
+  () => route.query.panel === "fnos-history" && !!props.status.fnosImport,
+);
+const historyTasks = ref<InstanceType<typeof FnosTasks>>();
+const historyEntry = ref<HTMLButtonElement>();
+const historyToolbar = ref<HTMLElement>();
+const historyScroll = ref<HTMLElement>();
+let savedScroll = 0;
 const {
   tab,
   batch,
@@ -62,7 +75,53 @@ const {
   page,
   reload,
   update,
-} = useJobPages(props, () => emit("refresh"));
+} = useJobPages(
+  props,
+  () => emit("refresh"),
+  route.query.panel === "fnos-history" ? "历史记录" : "当前任务",
+);
+function openHistory() {
+  savedScroll = scroller.value?.scrollTop ?? 0;
+  void router.push({
+    query: { ...route.query, panel: "fnos-history" },
+    state: {
+      fromJobs: true,
+      jobsOverlay: !!history.state?.overlay,
+      reading: history.state?.reading ?? null,
+    },
+  });
+}
+function returnToHistory() {
+  if (history.state?.fromJobs) router.back();
+  else void router.replace({ query: { ...route.query, panel: "jobs" } });
+}
+function closePanel() {
+  if (
+    fnosHistory.value &&
+    history.state?.fromJobs &&
+    history.state?.jobsOverlay
+  )
+    router.go(-2);
+  else emit("close");
+}
+watch(
+  () => props.status.fnosImport,
+  (allowed) => {
+    if (!allowed && route.query.panel === "fnos-history") returnToHistory();
+  },
+);
+watch(
+  fnosHistory,
+  (active) => {
+    if (active) historyToolbar.value?.querySelector("button")?.focus();
+    else if (tab.value !== "历史记录") navigate("历史记录");
+    else {
+      historyEntry.value?.focus({ preventScroll: true });
+      scroller.value?.scrollTo(0, savedScroll);
+    }
+  },
+  { flush: "post" },
+);
 function needsAuthorization(j: { state: string; expires: number }) {
   return (
     j.state === "waiting" ||
@@ -114,6 +173,16 @@ function folderPath(path: string) {
   const end = path.lastIndexOf("/");
   return end > 0 ? path.slice(0, end) : "";
 }
+function startsFolder(index: number) {
+  const item = data.value?.items[index];
+  if (!item || tab.value !== "历史记录") return false;
+  const previous = data.value?.items[index - 1];
+  const folder = folderPath(item.path);
+  return (
+    !!folder &&
+    (previous?.batch !== item.batch || folderPath(previous.path) !== folder)
+  );
+}
 function resume(id: string, asset: { id: string; name: string }, event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
@@ -126,8 +195,58 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
 }
 </script>
 <template>
-  <Modal :open="true" :title="$t('处理任务')" wide @update:open="emit('close')">
-    <section class="task-panel">
+  <Modal
+    :open="true"
+    :title="$t(fnosHistory ? 'fnOS导入记录' : '处理任务')"
+    wide
+    @update:open="closePanel"
+  >
+    <section v-if="fnosHistory" class="task-panel">
+      <div ref="historyToolbar" class="row sub">
+        <Button variant="ghost" @click="returnToHistory"
+          ><ArrowLeft />{{ $t("返回") }}</Button
+        >
+        <Button
+          variant="ghost"
+          :disabled="historyTasks?.busy"
+          :aria-label="$t('刷新')"
+          @click="historyTasks?.refresh()"
+          ><RefreshCw
+        /></Button>
+      </div>
+      <div
+        ref="historyScroll"
+        class="task-scroll"
+        :aria-busy="historyTasks?.busy"
+      >
+        <FnosTasks
+          ref="historyTasks"
+          history
+          :pulse="pulse"
+          @page="historyScroll?.scrollTo(0, 0)"
+          @refresh="emit('refresh')"
+        />
+      </div>
+      <footer
+        v-if="historyTasks && (historyTasks.offset || historyTasks.more)"
+        class="row task-pages"
+      >
+        <Button
+          :disabled="historyTasks.busy || !historyTasks.offset"
+          @click="historyTasks.page(historyTasks.offset - size)"
+          ><ChevronLeft />{{ $t("上一页") }}</Button
+        >
+        <small aria-live="polite">{{
+          $t("第 {page} 页", { page: historyTasks.offset / size + 1 })
+        }}</small>
+        <Button
+          :disabled="historyTasks.busy || !historyTasks.more"
+          @click="historyTasks.page(historyTasks.offset + size)"
+          >{{ $t("下一页") }}<ChevronRight
+        /></Button>
+      </footer>
+    </section>
+    <section v-else class="task-panel">
       <div class="task-tabs">
         <button
           v-for="name in tabs"
@@ -229,17 +348,33 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
           ><Trash2 />{{ $t("停止并放弃全部未完成任务") }}</Button
         >
       </div>
+      <button
+        v-if="tab === '历史记录' && status.fnosImport"
+        ref="historyEntry"
+        class="batch-row fnos-entry"
+        type="button"
+        @click="openHistory"
+      >
+        <HardDrive aria-hidden="true" /><strong>{{
+          $t("fnOS导入记录")
+        }}</strong>
+        <ChevronRight aria-hidden="true" />
+      </button>
       <div
-        v-if="tab === '历史记录' && (data?.notices || filtered)"
+        v-if="tab === '历史记录' && (data?.total || filtered)"
         class="row sub"
       >
-        <small>{{ $t("处理提示") }} · {{ data?.notices ?? 0 }}</small>
+        <small>{{ $t(filtered ? "处理提示" : "已完成") }}</small>
         <Button
+          v-if="data?.notices || filtered"
           variant="ghost"
           :disabled="busy"
           :aria-pressed="filtered"
           @click="navigate(tab, 0, undefined, !filtered)"
-          >{{ $t(filtered ? "全部" : "仅看提示") }}</Button
+          >{{ $t(filtered ? "全部" : "仅看提示")
+          }}<span v-if="!filtered" aria-hidden="true"
+            >({{ data?.notices }})</span
+          ></Button
         >
       </div>
       <div v-if="tab === '待补传' && count > 1" class="row sub">
@@ -328,12 +463,8 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
         <template v-else-if="data">
           <FnosTasks
             ref="fnosTasks"
-            v-if="
-              status.fnosImport &&
-              (overview || (tab === '历史记录' && !filtered && !offset))
-            "
-            :key="tab"
-            :history="!overview"
+            v-if="status.fnosImport && overview"
+            :history="false"
             :pulse="pulse"
             @active="fnosActive = $event"
             @batch="navigate(tab, 0, $event)"
@@ -419,37 +550,41 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
               /></Button>
             </div>
           </template>
-          <div
-            v-else-if="
-              !data.items.length &&
-              !(
-                status.fnosImport &&
-                tab === '历史记录' &&
-                !filtered &&
-                fnosActive
-              )
-            "
-            class="task-empty"
-          >
+          <div v-else-if="!data.items.length" class="task-empty">
             <Clock3 />{{ $t("暂无记录") }}
           </div>
-          <article v-for="j in data.items" :key="j.id" class="job">
+          <article
+            v-for="(j, i) in data.items"
+            :key="j.id"
+            class="job"
+            :aria-label="j.path"
+          >
+            <small v-if="startsFolder(i)" class="history-folder">
+              <Folder aria-hidden="true" />
+              <span class="truncate" :title="folderPath(j.path)">{{
+                folderPath(j.path)
+              }}</span>
+            </small>
             <div class="row">
               <span class="job-name">
                 <strong :title="j.path">{{ j.title }}</strong>
                 <small
-                  v-if="folderPath(j.path)"
+                  v-if="tab !== '历史记录' && folderPath(j.path)"
                   class="path"
                   :title="folderPath(j.path)"
                   >{{ folderPath(j.path) }}</small
                 >
               </span>
               <small
+                v-if="j.state !== 'done'"
                 :class="{
                   notice: j.state === 'failed' || j.state === 'waiting',
                 }"
                 >{{ $t(text[j.state]) }}</small
               >
+              <small v-else-if="j.mime">{{
+                j.mime.split("/")[1]?.toUpperCase()
+              }}</small>
             </div>
             <Meter
               v-if="j.state === 'running'"
@@ -468,7 +603,7 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
                 }}</template>
               </span>
             </small>
-            <small v-if="j.mime">{{
+            <small v-if="j.state !== 'done' && j.mime">{{
               j.mime.split("/")[1]?.toUpperCase()
             }}</small>
             <p v-if="j.notice" class="notice">{{ j.notice }}</p>

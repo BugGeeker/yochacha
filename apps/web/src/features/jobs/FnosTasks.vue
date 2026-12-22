@@ -23,9 +23,9 @@ import { useAction } from "../../shared/useAction";
 
 const props = defineProps<{ history: boolean; pulse: number }>();
 const more = ref(false);
-const expanded = ref(false);
 const emit = defineEmits<{
   active: [active: boolean];
+  page: [];
   refresh: [];
   batch: [group: BatchSummary];
 }>();
@@ -111,6 +111,19 @@ function breakdown(p: FnosProgress) {
     .map(([label, n]) => translate(label) + " " + number(n))
     .join(" · ");
 }
+function historyResult(t: FnosTask) {
+  const { completed, unavailable } = t.progress;
+  if (t.state === "cancelled") {
+    const result = completed
+      ? translate("已完成") + " " + number(completed) + " / " + number(t.total)
+      : translate("{count} 项", { count: t.total });
+    return translate("已取消") + " · " + result;
+  }
+  const done = translate("已完成 {count} 项", { count: number(completed) });
+  return unavailable
+    ? done + " · " + translate("已取消或已移除") + " " + number(unavailable)
+    : done;
+}
 function remaining(b: FnosBatch) {
   const p = b.progress;
   return p.queued + p.processing + p.waiting + p.job_failed;
@@ -119,7 +132,7 @@ function view(t: FnosTask, b: FnosBatch, index: number) {
   emit("batch", {
     id: b.id,
     title:
-      (t.title || translate("从 fnOS 导入")) +
+      (t.title || translate("fnOS导入")) +
       " · " +
       translate("导入批次") +
       " " +
@@ -144,6 +157,8 @@ async function load(at = offset.value): Promise<void> {
     ) {
       rows.value = [];
       failures.value = [];
+      more.value = false;
+      offset.value = 0;
       emit("active", false);
       emit("refresh");
     }
@@ -152,6 +167,7 @@ async function load(at = offset.value): Promise<void> {
   if (controller.signal.aborted) return;
   if (at > 0 && !items.length) return load(0);
   more.value = hasMore;
+  if (offset.value !== at) emit("page");
   offset.value = at;
   const finished =
     !props.history && rows.value.some(working) && !items.some(working);
@@ -180,7 +196,13 @@ function act(fn: () => Promise<unknown>) {
     emit("refresh");
   });
 }
-defineExpose({ refresh: () => page(0) });
+defineExpose({
+  refresh: () => page(props.history ? offset.value : 0),
+  page,
+  busy,
+  more,
+  offset,
+});
 watch(
   () => props.pulse,
   () => {
@@ -202,28 +224,23 @@ onUnmounted(() => {
 });
 </script>
 <template>
-  <section class="nas" v-if="rows.length || error || offset">
-    <h3 v-if="!history || rows.length < 2">
-      <HardDrive aria-hidden="true" /> {{ $t("从 fnOS 导入") }}
+  <section
+    class="nas"
+    :class="{ history }"
+    v-if="history || rows.length || error || offset"
+  >
+    <h3 v-if="!history">
+      <HardDrive aria-hidden="true" /> {{ $t("fnOS导入") }}
     </h3>
-    <button
-      v-else
-      class="history-toggle"
-      :aria-expanded="expanded"
-      @click="expanded = !expanded"
-    >
-      <HardDrive aria-hidden="true" />{{ $t("从 fnOS 导入")
-      }}<ChevronRight aria-hidden="true" />
-    </button>
     <p v-if="error" class="error" role="alert">
       {{ $t(error) }} <Button @click="page(offset)">{{ $t("重试") }}</Button>
     </p>
-    <article
-      v-for="t in history && !expanded ? rows.slice(0, 1) : rows"
-      :key="t.id"
-    >
+    <p v-else-if="history && !rows.length" class="history-empty" role="status">
+      {{ $t(busy ? "加载中…" : "暂无导入记录") }}
+    </p>
+    <article v-for="t in rows" :key="t.id">
       <div class="row meta">
-        <strong>{{ t.title || $t("从 fnOS 导入") }}</strong>
+        <strong v-if="t.title">{{ t.title }}</strong>
         <small>{{
           new Date(t.created * 1000).toLocaleString(locale, {
             month: "short",
@@ -232,8 +249,10 @@ onUnmounted(() => {
             minute: "2-digit",
           })
         }}</small>
+        <span v-if="history && !t.title">{{ historyResult(t) }}</span>
       </div>
-      <div class="row meta">
+      <span v-if="history && t.title">{{ historyResult(t) }}</span>
+      <div v-if="!history" class="row meta">
         <strong
           :class="{
             attention:
@@ -251,12 +270,14 @@ onUnmounted(() => {
         >
       </div>
       <progress
-        v-if="t.total"
+        v-if="!history && t.total"
         :value="t.progress.completed"
         :max="t.total"
         :aria-label="$t('已完成')"
       />
-      <small v-if="breakdown(t.progress)">{{ breakdown(t.progress) }}</small>
+      <small v-if="!history && breakdown(t.progress)">{{
+        breakdown(t.progress)
+      }}</small>
       <small v-if="t.error" class="attention">{{ $t(t.error) }}</small>
       <small v-if="t.cause === 'storage_full'">{{
         $t("请释放空间后重试。")
@@ -275,7 +296,7 @@ onUnmounted(() => {
         {{ new Date(t.expires * 1000).toLocaleString(locale) }}</small
       >
       <button
-        v-if="t.batches.length"
+        v-if="t.batches.length > (history ? 1 : 0)"
         class="history-toggle"
         :aria-expanded="details === t.id"
         @click="
@@ -283,9 +304,11 @@ onUnmounted(() => {
           batchOffset = 0;
         "
       >
-        {{ $t("导入批次") }} ({{ number(t.batches.length) }}) ·
-        {{ $t("已提交") }} {{ number(t.submitted) }} / {{ number(t.total)
-        }}<ChevronRight aria-hidden="true" />
+        {{ $t("导入批次") }} ({{ number(t.batches.length) }})
+        <span v-if="!history && t.submitted < t.total">
+          · {{ $t("已提交") }} {{ number(t.submitted) }} / {{ number(t.total) }}
+        </span>
+        <ChevronRight aria-hidden="true" />
       </button>
       <div v-if="details === t.id" class="batches">
         <div
@@ -296,15 +319,18 @@ onUnmounted(() => {
           )"
           :key="b.id"
         >
-          <strong
-            >{{ $t("导入批次") }} {{ number(batchOffset + i + 1) }}</strong
-          >
-          <span
+          <strong>{{
+            $t("第 {number} 批", { number: number(batchOffset + i + 1) })
+          }}</strong>
+          <span v-if="history && b.progress.completed === b.total">{{
+            $t("{count} 项", { count: b.total })
+          }}</span>
+          <span v-else
             >{{ $t("已完成") }} {{ number(b.progress.completed) }} /
             {{ number(b.total) }}</span
           >
           <Button
-            v-if="remaining(b)"
+            v-if="!history && remaining(b)"
             variant="ghost"
             @click="view(t, b, batchOffset + i)"
             >{{ $t("处理详情") }}<ChevronRight
@@ -432,10 +458,7 @@ onUnmounted(() => {
         </div>
       </template>
     </article>
-    <div
-      v-if="(offset || more) && (!history || expanded || rows.length < 2)"
-      class="inline"
-    >
+    <div v-if="!history && (offset || more)" class="inline">
       <Button :disabled="busy || !offset" @click="page(offset - 20)">{{
         $t("上一页")
       }}</Button>
@@ -451,6 +474,16 @@ onUnmounted(() => {
   padding: 6px 4px 12px;
   margin-bottom: 8px;
   font-variant-numeric: tabular-nums;
+}
+.nas.history {
+  margin: 0;
+  border: 0;
+  padding-block: 0;
+}
+.history-empty {
+  display: grid;
+  place-items: center;
+  min-height: min(220px, 34dvh);
 }
 .history-toggle {
   min-height: 44px;

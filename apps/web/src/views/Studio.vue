@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import FavoriteActions from "../shared/FavoriteActions.vue";
+import MediaMenu from "../shared/MediaMenu.vue";
 import FavoriteToast from "../shared/FavoriteToast.vue";
 import FavoriteDialog from "../shared/FavoriteDialog.vue";
 import FavoriteShelf from "../features/gallery/FavoriteShelf.vue";
@@ -442,7 +442,6 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
           :reading="reading"
           @switch="switchView"
         >
-          <FavoriteActions v-if="album" :card="album" />
           <template v-if="album && !album.grant">
             <Button @click="edit(album)"><PencilLine />{{ $t("编辑") }}</Button>
             <Button @click="edit(album, true)"
@@ -469,6 +468,7 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
             :grant="album.grant"
             :disabled="!album.count"
           />
+          <MediaMenu v-if="album" :key="album.id" :card="album" />
         </GalleryHeading>
         <ProfileHeading
           v-else-if="creator || (studio && !pid)"
@@ -768,7 +768,9 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
                 )
               }}
             </h2>
-            <p>{{ $t("点击爱心快速喜欢，或用书签加入收藏夹。") }}</p></template
+            <p>
+              {{ $t("在作品的「更多操作」中选择「喜欢」或「加入收藏夹」。") }}
+            </p></template
           >
           <template v-else-if="album"
             ><h2>{{ $t("作品集暂时为空") }}</h2>

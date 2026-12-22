@@ -16,12 +16,13 @@ export const size = 20;
 export function useJobPages(
   props: { pulse: number; status: { fnosImport?: boolean } },
   refresh: () => void,
+  initialTab: Tab = "当前任务",
 ) {
   const { busy, error, run } = useAction();
   const controller = new AbortController();
   const { signal } = controller;
   onUnmounted(() => controller.abort());
-  const tab = ref<Tab>("当前任务"),
+  const tab = ref<Tab>(initialTab),
     batch = shallowRef<BatchSummary>(),
     data = shallowRef<Jobs>();
   const open = shallowRef<PendingBatch>(),

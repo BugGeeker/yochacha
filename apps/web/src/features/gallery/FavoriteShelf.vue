@@ -2,8 +2,10 @@
 import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
-  Bookmark,
-  Heart,
+  Library,
+  Images,
+  PencilLine,
+  Trash2,
   Folder,
   Plus,
   Button,
@@ -98,8 +100,13 @@ function selectAll() {
         <ActionMenu
           v-if="current?.name"
           :items="[
-            { value: 'rename', label: $t('重命名收藏夹') },
-            { value: 'delete', label: $t('删除收藏夹') },
+            { value: 'rename', label: $t('重命名收藏夹'), icon: PencilLine },
+            {
+              value: 'delete',
+              label: $t('删除收藏夹'),
+              icon: Trash2,
+              danger: true,
+            },
           ]"
           @select="manage"
         />
@@ -127,8 +134,7 @@ function selectAll() {
             loading="lazy"
             alt=""
           />
-          <Folder v-else-if="d.name" /><Heart v-else />
-          <span v-if="!d.name && d.preview?.thumbnail"><Heart /></span>
+          <Folder v-else-if="d.name" /><Images v-else />
         </div>
         <div class="truncate">
           <strong class="truncate">{{
@@ -140,7 +146,7 @@ function selectAll() {
       </RouterLink>
     </div>
     <div class="tools inline" v-if="!picked">
-      <h2 v-if="!folder" class="inline"><Bookmark />{{ $t("全部收藏") }}</h2>
+      <h2 v-if="!folder" class="inline"><Library />{{ $t("全部收藏") }}</h2>
       <SelectField
         v-for="group in filters"
         :key="group.key"
@@ -214,22 +220,6 @@ h1 {
 .cover.likes {
   background: linear-gradient(140deg, #9a3954, #492334);
   color: #ffabc0;
-}
-.cover.likes svg {
-  fill: currentColor;
-}
-.cover span {
-  display: grid;
-  position: absolute;
-  bottom: 4px;
-  right: 4px;
-  padding: 5px;
-  border-radius: 50%;
-  background: #270e1ac9;
-}
-.cover span svg {
-  width: 15px;
-  height: 15px;
 }
 .cover img {
   width: 100%;

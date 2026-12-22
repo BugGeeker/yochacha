@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import FavoriteActions from "../../shared/FavoriteActions.vue";
+import MediaMenu from "../../shared/MediaMenu.vue";
 import { directOrigin } from "../media/variants";
 import { useThumbnailLoading, thumbnailGroup } from "./thumbnailLoading";
 import { issueLabel } from "../../shared/format";
@@ -8,11 +8,11 @@ import { ref, computed, onMounted, onUnmounted, watch, nextTick } from "vue";
 import { type Card } from "@yochacha/api-client";
 import ReadingImage from "../media/ReadingImage.vue";
 import { listImageId, listImageUrl } from "../media/listImages";
-import { Images, Image, Film, Play, ActionMenu, Check } from "@yochacha/ui";
+import { Images, Image, Film, Play, Check } from "@yochacha/ui";
 import { videoDuration } from "../media/videoCaption";
 import { coverPosition } from "../media/coverPosition";
 import { useFavorites } from "../../shared/favorites";
-const { active, folder, removeFromFolder } = useFavorites();
+const { active } = useFavorites();
 const props = defineProps<{
   items: Card[];
   presentation?: string;
@@ -30,10 +30,6 @@ const emit = defineEmits<{
   load: [];
   previous: [];
 }>();
-function choose(c: Card, value: string) {
-  if (value === "delete") emit("delete", c);
-  else emit("edit", c, value === "share");
-}
 const directThumbnail = useThumbnailLoading(() => props.items);
 const broken = ref(new Map<string, string>());
 const area = ref<HTMLDivElement>(),
@@ -211,11 +207,6 @@ watch(
           ><Play />{{ videoDuration(c.duration) || $t("视频") }}</span
         >
       </button>
-      <FavoriteActions
-        v-if="!picked && (c.kind === 'video' || c.kind === 'collection')"
-        :card="c"
-        overlay
-      />
       <div class="row">
         <RouterLink
           v-if="c.kind === 'collection'"
@@ -233,27 +224,13 @@ watch(
         >
           {{ $t("重试") }}
         </button>
-        <ActionMenu
-          v-if="active && folder && !picked"
-          :items="[{ value: 'remove', label: $t('从此收藏夹移除') }]"
-          @select="removeFromFolder(c, folder)"
-        />
-        <ActionMenu
-          v-else-if="!active && !c.grant && !picked"
-          :items="
-            c.kind === 'collection'
-              ? [
-                  { value: 'edit', label: $t('编辑作品集') },
-                  { value: 'share', label: $t('共享作品集') },
-                ]
-              : [
-                  { value: 'edit', label: $t('作品详情') },
-                  ...(deletable
-                    ? [{ value: 'delete', label: $t('删除作品') }]
-                    : []),
-                ]
-          "
-          @select="choose(c, $event)"
+        <MediaMenu
+          v-if="!picked"
+          :card="c"
+          :editable="!active"
+          :deletable="deletable"
+          @edit="emit('edit', c, $event)"
+          @delete="emit('delete', c)"
         />
       </div>
       <div

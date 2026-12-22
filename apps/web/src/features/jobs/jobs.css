@@ -97,6 +97,19 @@
 .batch-row > svg:last-child {
   color: var(--muted);
 }
+.batch-row.fnos-entry {
+  background: var(--surface-input);
+  padding: 8px 12px;
+  min-height: 48px;
+  gap: 10px;
+}
+.batch-row.fnos-entry:hover {
+  background: var(--surface-hover);
+}
+.fnos-entry strong {
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
 .group-info {
   display: grid;
   gap: 5px;
@@ -130,8 +143,20 @@ progress::-webkit-progress-value {
 }
 .job {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 7px;
   padding: 14px 4px;
+}
+.history-folder {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+.history-folder svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
 }
 .job + .job {
   border-top: 1px solid var(--line);

@@ -7,7 +7,7 @@ export function usePanels() {
   const manage = computed(() =>
     route.query.panel === "security"
       ? "security"
-      : route.query.panel === "jobs"
+      : route.query.panel === "jobs" || route.query.panel === "fnos-history"
         ? "jobs"
         : undefined,
   );

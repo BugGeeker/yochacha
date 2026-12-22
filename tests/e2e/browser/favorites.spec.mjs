@@ -12,7 +12,13 @@ for (const width of [1280, 375]) {
   test("收藏、独立喜欢、多夹及移动 " + width, async ({ page }) => {
     const s = await server(0),
       api = client(s.base);
-    const errors = [];
+    page.setDefaultTimeout(7500);
+    const errors = [],
+      requests = [];
+    page.on("request", (r) => {
+      if (r.url().endsWith("/api/favorites/status"))
+        requests.push(r.postDataJSON().ids);
+    });
     page.on("pageerror", (e) => errors.push(e.message));
     const button = (name, scope = page) =>
       scope.getByRole("button", { name, exact: true });
@@ -45,20 +51,56 @@ for (const width of [1280, 375]) {
       const dialog = page.locator(".favorite-dialog");
       const viewer = page.locator("dialog.viewer");
       await expect(tile).toBeVisible();
-      await expect(tile.locator(".favorite-actions")).toHaveCount(0);
-      await expect(
-        page
-          .locator(".tile")
-          .filter({ hasText: "海岸" })
-          .locator(".favorite-actions"),
-      ).toBeVisible();
+      const item = (name) => page.getByRole("menuitem", { name, exact: true });
+      const icons = page.locator(".lucide-heart, .lucide-bookmark");
+      const openMenu = async (scope) => {
+        await button("更多操作", scope).click();
+        await expect(page.getByRole("menu")).toBeVisible();
+        await expect(icons).toHaveCount(2);
+        await expect(
+          page
+            .getByRole("menu")
+            .locator("svg.lucide-heart, svg.lucide-bookmark"),
+        ).toHaveCount(2);
+      };
+      const dismiss = async () => {
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("menu")).toHaveCount(0);
+        await expect(icons).toHaveCount(0);
+      };
+      await expect(icons).toHaveCount(0);
+      await expect(button("更多操作", tile)).toHaveCount(1);
       await shot("before");
+      expect(requests).toEqual([]);
+      const cover = page.locator(".tile").filter({ hasText: "海岸" });
+      await openMenu(cover);
+      await expect(item("喜欢")).toBeEnabled();
+      await expect(page.getByRole("menuitem")).toHaveText([
+        "喜欢",
+        "加入收藏夹",
+        "编辑作品集",
+        "共享作品集",
+      ]);
+      expect(requests).toEqual([[album]]);
+      await shot("menu");
+      await dismiss();
+      await openMenu(tile);
+      await expect(item("作品详情")).toBeVisible();
+      await item("喜欢").click();
+      await expect(icons).toHaveCount(0);
+      await openMenu(tile);
+      await expect(item("取消喜欢").locator("svg.filled")).toBeVisible();
+      await item("加入收藏夹").click();
+      await expect(dialog).toBeVisible();
+      await button("取消", dialog).click();
       await tile.locator(".preview").click();
-      await button("喜欢", viewer).click();
+      await expect(viewer).toBeVisible();
+      await expect(button("更多操作", viewer)).toHaveCount(0);
       await expect(button("取消喜欢", viewer)).toHaveAttribute(
         "aria-pressed",
         "true",
       );
+      await shot("preview");
       await button("收藏到收藏夹", viewer).click();
       await expect(dialog).toHaveRole("dialog");
       await expect(page.locator(".favorite-toast")).toHaveCount(0);
@@ -93,10 +135,14 @@ for (const width of [1280, 375]) {
         "true",
       );
       await button("关闭预览").click();
+      await openMenu(tile);
+      await expect(item("管理收藏").locator("svg.filled")).toBeVisible();
+      await shot("saved");
+      await dismiss();
       await page.goto(s.base + "/media?view=read");
       const photo = page.locator(".reader .read-image");
       await expect(photo).toBeVisible();
-      await expect(page.locator(".reader .favorite-actions")).toHaveCount(0);
+      await expect(icons).toHaveCount(0);
       await photo.click();
       await expect(button("收藏到收藏夹", viewer)).toHaveAttribute(
         "aria-pressed",
@@ -106,10 +152,17 @@ for (const width of [1280, 375]) {
       await expect(button("喜欢", viewer)).toBeEnabled();
       await button("关闭预览").click();
       await expect(photo).toBeVisible();
-      await expect(page.locator(".reader .favorite-actions")).toHaveCount(0);
+      await expect(icons).toHaveCount(0);
       await button("缩略图").click();
       await expect(tile).toBeVisible();
-      await expect(tile.locator(".favorite-actions")).toHaveCount(0);
+      await expect(icons).toHaveCount(0);
+      await openMenu(tile);
+      await expect(item("喜欢")).toBeEnabled();
+      await item("管理收藏").click();
+      await expect(
+        dialog.getByRole("checkbox", { name: /人像/ }),
+      ).toHaveAttribute("aria-checked", "true");
+      await button("取消", dialog).click();
       await nav();
       const shelf = page.locator(".favorite-shelf");
       await button("新建收藏夹", shelf).click();
@@ -118,7 +171,7 @@ for (const width of [1280, 375]) {
       await button("取消", dialog).click();
       await expect(shelf.getByText("年度御姐")).toBeVisible();
       await expect(tile).toBeVisible();
-      await expect(tile.locator(".favorite-actions")).toHaveCount(0);
+      await expect(icons).toHaveCount(0);
       await expect(
         page.locator(".folder").filter({ hasText: "我喜欢的作品" }),
       ).toContainText("0 项作品");
@@ -168,6 +221,7 @@ for (const width of [1280, 375]) {
       await expect(dialog).toHaveCount(0);
       await shelf.getByText("年度御姐").click();
       await button("批量移动").click();
+      await expect(button("更多操作", tile)).toHaveCount(0);
       await tile.locator(".preview").click();
       await button("移动").click();
       await dialog.getByRole("checkbox", { name: /人像/ }).click();
@@ -234,9 +288,20 @@ test("撤销共享后关闭已打开的视频，移除封面与搜索结果", as
     await page.getByRole("button", { name: "登录", exact: true }).click();
     await page.getByRole("button", { name: "我的收藏", exact: true }).click();
     await expect(page.locator(".folder img")).toBeVisible();
-    await expect(page.locator(".tile .favorite-actions")).toBeVisible();
+    await page
+      .locator(".tile")
+      .getByRole("button", { name: "更多操作" })
+      .click();
+    await expect(page.getByRole("menuitem")).toHaveText([
+      "取消喜欢",
+      "加入收藏夹",
+    ]);
+    await page.keyboard.press("Escape");
     await page.locator(".tile .preview").click();
     await expect(page.locator("dialog.viewer video")).toBeVisible();
+    await expect(
+      page.locator("dialog.viewer .favorite-actions button"),
+    ).toHaveCount(2);
     await admin(path + "/" + grant, undefined, "DELETE");
     await expect(page.locator("dialog.viewer")).toHaveCount(0);
     await expect(page.locator(".tile, .folder img")).toHaveCount(0);

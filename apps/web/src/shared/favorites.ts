@@ -49,7 +49,7 @@ export function provideFavorites(user: string, refresh?: () => void) {
   }
   const members = reactive(new Map<string, string[]>());
   const saving = reactive(new Set<string>());
-  // A tile and its open viewer can subscribe to the same item. Only fetch visible IDs.
+  // Subscribe only while a preview or its actions menu is open.
   const mounted = new Map<string, number>();
   let timer: number | undefined,
     epoch = 0;
@@ -176,6 +176,15 @@ export function provideFavorites(user: string, refresh?: () => void) {
       notify(message(e));
     }
   }
+  async function like(card: Card) {
+    if (saving.has(card.id)) return;
+    try {
+      await change(card, [user], []);
+      notify("已加入我喜欢的作品");
+    } catch (e) {
+      notify(message(e));
+    }
+  }
   async function toggle(card: Card) {
     try {
       if (saving.has(card.id)) return;
@@ -193,8 +202,7 @@ export function provideFavorites(user: string, refresh?: () => void) {
         }
       }
       if (list.includes(user)) return removeFromFolder(card, user);
-      await change(card, [user], []);
-      notify("已加入我喜欢的作品");
+      return like(card);
     } catch (e) {
       notify(message(e));
     }
@@ -212,6 +220,7 @@ export function provideFavorites(user: string, refresh?: () => void) {
     notice,
     notify,
     observe,
+    like,
     toggle,
     removeFromFolder,
     change,

@@ -3,7 +3,7 @@ import { computed, watch } from "vue";
 import { Bookmark, Heart } from "@yochacha/ui";
 import type { Card } from "@yochacha/api-client";
 import { useFavorites } from "./favorites";
-const props = defineProps<{ card: Card; overlay?: boolean }>();
+const props = defineProps<{ card: Card }>();
 const { user, observe, members, saving, toggle, prompt } = useFavorites();
 watch(
   () => props.card.id,
@@ -18,7 +18,7 @@ const saved = computed(
 );
 </script>
 <template>
-  <div v-if="card.kind !== 'pdf'" class="favorite-actions" :class="{ overlay }">
+  <div v-if="card.kind !== 'pdf'" class="favorite-actions">
     <button
       type="button"
       :aria-label="$t(liked ? '取消喜欢' : '喜欢')"
@@ -47,16 +47,6 @@ const saved = computed(
   align-items: center;
   flex: none;
   gap: 1px;
-}
-.overlay {
-  position: absolute;
-  top: 7px;
-  right: 7px;
-  border-radius: 24px;
-  background: #12131ab8;
-  color: white;
-  backdrop-filter: blur(10px);
-  box-shadow: inset 0 0 0 1px #ffffff24;
 }
 .favorite-actions button {
   display: grid;
