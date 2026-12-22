@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import MediaMenu from "../shared/MediaMenu.vue";
+import FavoriteActions from "../shared/FavoriteActions.vue";
 import FavoriteToast from "../shared/FavoriteToast.vue";
 import FavoriteDialog from "../shared/FavoriteDialog.vue";
 import FavoriteShelf from "../features/gallery/FavoriteShelf.vue";
@@ -468,7 +468,7 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
             :grant="album.grant"
             :disabled="!album.count"
           />
-          <MediaMenu v-if="album" :key="album.id" :card="album" />
+          <FavoriteActions v-if="album" :card="album" />
         </GalleryHeading>
         <ProfileHeading
           v-else-if="creator || (studio && !pid)"

@@ -49,7 +49,7 @@ export function provideFavorites(user: string, refresh?: () => void) {
   }
   const members = reactive(new Map<string, string[]>());
   const saving = reactive(new Set<string>());
-  // Subscribe only while a preview or its actions menu is open.
+  // Track visible shortcuts and open menus, not every card in the gallery.
   const mounted = new Map<string, number>();
   let timer: number | undefined,
     epoch = 0;

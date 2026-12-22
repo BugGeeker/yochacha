@@ -242,6 +242,34 @@ for (const width of [1280, 375]) {
       await button("更多操作", tile).click();
       await page.getByRole("menuitem", { name: "从此收藏夹移除" }).click();
       await expect(tile).toHaveCount(0);
+      await page.goto(s.base + "/collections/" + album + "?view=read");
+      const heading = page.locator(".gallery-heading");
+      const bookmark = button("收藏到收藏夹", heading);
+      await expect(bookmark).toHaveAttribute("aria-pressed", "true");
+      await expect(button("更多操作", heading)).toHaveCount(0);
+      await expect(button("编辑", heading)).toBeVisible();
+      await expect(button("共享", heading)).toBeVisible();
+      await expect(button("下载作品集（ZIP）", heading)).toBeVisible();
+      await shot("album");
+      await button("喜欢", heading).click();
+      await expect(button("取消喜欢", heading)).toBeEnabled();
+      await button("缩略图", heading).click();
+      await expect(button("缩略图", heading)).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      await expect(button("更多操作", heading)).toHaveCount(0);
+      await expect(button("取消喜欢", heading)).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      await bookmark.click();
+      await expect(dialog).toContainText("海岸");
+      await dialog.getByRole("checkbox", { name: /人像/ }).click();
+      await button("保存", dialog).click();
+      await expect(bookmark).toHaveAttribute("aria-pressed", "false");
+      await button("取消喜欢", heading).click();
+      await expect(button("喜欢", heading)).toBeEnabled();
       expect(errors).toEqual([]);
       expect(await api("assets/" + image + "/playback")).toBeTruthy();
     } finally {

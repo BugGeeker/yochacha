@@ -250,6 +250,10 @@ const emit = defineEmits<{ switch: [] }>();
 .actions-group {
   gap: 1px;
 }
+.actions-group :deep(.favorite-actions button) {
+  width: var(--control-height);
+  height: var(--control-height);
+}
 .actions-group::before {
   content: "";
   height: 20px;
@@ -377,6 +381,17 @@ const emit = defineEmits<{ switch: [] }>();
   }
 }
 @container (max-width: 380px) {
+  .extended > div {
+    padding-inline: 2px;
+  }
+  .extended .actions-group,
+  .extended :deep(.favorite-actions) {
+    gap: 0;
+  }
+  .extended .view-switch button {
+    padding-inline: 5px;
+    font-size: 12px;
+  }
   .view-switch svg {
     display: none;
   }
