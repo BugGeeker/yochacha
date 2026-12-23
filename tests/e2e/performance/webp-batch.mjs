@@ -24,6 +24,7 @@ assert(source && binaries.length);
 // Exclude ordinary uploads and fnOS scan from timing. Verify main bytes after
 // playback decryption as well as stored dimensions and integrity of previews.
 const count = Number(process.env.YO_BENCH_SIZE ?? 36);
+const allLarge = process.env.YO_BENCH_ALL_LARGE === "1";
 assert(Number.isInteger(count) && count > 0);
 const root = await mkdtemp(join(tmpdir(), "yo-webp-"));
 Object.assign(process.env, {
@@ -180,7 +181,7 @@ try {
   const files = [];
   for (let i = 0; i < count; i++) {
     const file = join(dir, String(i).padStart(4, "0") + ".jpg");
-    if (i < 6) await copyFile(source, file);
+    if (allLarge || i < 6) await copyFile(source, file);
     else
       await writeFile(
         file,
@@ -214,7 +215,9 @@ try {
     files.push(file);
   }
   for (const direct of [true, false])
-    for (const encrypted of [false, true]) {
+    for (const encrypted of process.env.YO_BENCH_ENCRYPTED_ONLY === "1"
+      ? [true]
+      : [false, true]) {
       let expected;
       for (const binary of binaries) {
         const found = await run(binary, files, direct, encrypted);

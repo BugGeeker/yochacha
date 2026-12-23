@@ -21,8 +21,8 @@ const login = { username: "curator", password: password() },
 const admin = "admin/backups",
   control = join(s.data, "transfers", "control.sqlite");
 const proof = { password: login.password };
-async function waitUntil(fn, interval = 50) {
-  for (let elapsed = 0; elapsed < 22500; elapsed += interval) {
+async function waitUntil(fn, interval = 50, timeout = 22500) {
+  for (let elapsed = 0; elapsed < timeout; elapsed += interval) {
     if (await fn()) return;
     await sleep(interval);
   }
@@ -290,10 +290,26 @@ try {
   await interruptRestore(checking.id, ["checking"]);
   const other = await plan();
   await start(other.id);
-  await waitUntil(async () => {
-    const state = await a("status");
-    return !state.maintenance && !state.user;
-  });
+  // This attempt must finish unpacking, checking and switching the 80 MiB
+  // fixture. Slow CI runners can spend over 22 s just reaching checking.
+  await waitUntil(
+    async () => {
+      const state = await a("status");
+      if (state.maintenance) {
+        if (state.restore?.phase === "failed")
+          throw Error(state.restore.error ?? "恢复失败");
+        return false;
+      }
+      if (state.user) {
+        const restore = await a("admin/restores/" + other.id);
+        throw Error(restore.error ?? "恢复后未切换资料库");
+      }
+      assert(!state.setup);
+      return true;
+    },
+    150,
+    90000,
+  );
   await s.restart();
   await a("sessions", login);
   assert.equal((await a("collections")).items.length, 0);
