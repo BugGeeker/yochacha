@@ -207,6 +207,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/resources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Service-wide aggregates. CPU is normalized to the service's available processors.
+         *     CPU and resident memory exclude external FFmpeg processes.
+         */
+        get: operations["getTranscodeResources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/restores/{id}": {
         parameters: {
             query?: never;
@@ -1597,13 +1617,19 @@ export interface components {
         };
         Activity: {
             /** Format: int64 */
+            encoding: number;
+            /** Format: int64 */
             minutes?: number | null;
             /** Format: double */
             perMinute?: number | null;
             /** Format: int64 */
             queued: number;
             /** Format: int64 */
+            ready: number;
+            /** Format: int64 */
             running: number;
+            /** Format: int64 */
+            waitingResources: number;
         };
         ArchiveFile: {
             id: string;
@@ -2064,6 +2090,10 @@ export interface components {
         FnosSelection: {
             items: components["schemas"]["FnosRef"][];
         };
+        FnosStage: {
+            stage: components["schemas"]["JobStage"];
+            title: string;
+        };
         FnosTask: {
             batches: components["schemas"]["FnosBatch"][];
             cause?: components["schemas"]["FnosCause"] | null;
@@ -2081,6 +2111,7 @@ export interface components {
             failed: number;
             id: string;
             progress: components["schemas"]["FnosProgress"];
+            stages?: components["schemas"]["FnosStage"][];
             /** @description Import phase only. Even a done or cancelled import may have active jobs. */
             state: string;
             /** Format: int64 */
@@ -2153,6 +2184,7 @@ export interface components {
             path: string;
             /** Format: int64 */
             progress: number;
+            stage?: components["schemas"]["JobStage"] | null;
             state: components["schemas"]["JobState"];
             title: string;
             /** Format: int64 */
@@ -2176,6 +2208,8 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        /** @enum {string} */
+        JobStage: "reading" | "waitingResources" | "decoding" | "previews" | "encoding" | "verifying" | "writing" | "ready";
         /** @enum {string} */
         JobState: "pending" | "running" | "waiting" | "failed" | "done";
         /** @enum {string} */
@@ -2641,6 +2675,29 @@ export interface components {
         };
         Tickets: {
             items: components["schemas"]["TicketResult"][];
+        };
+        TranscodeResources: {
+            /** Format: int64 */
+            availableMib?: number | null;
+            /** Format: int64 */
+            budgetMib: number;
+            busy: number;
+            capacity: number;
+            configured: number;
+            /** Format: int64 */
+            containerMib?: number | null;
+            /** Format: float */
+            cpu?: number | null;
+            cpus: number;
+            encoding: number;
+            /** Format: int64 */
+            hostMib?: number | null;
+            pressure: boolean;
+            /** Format: int64 */
+            reservedMib: number;
+            /** Format: int64 */
+            rssMib?: number | null;
+            waitingResources: number;
         };
         Update: {
             currentPassword: string;
@@ -3174,6 +3231,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Success"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getTranscodeResources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranscodeResources"];
                 };
             };
             400: components["responses"]["Error"];

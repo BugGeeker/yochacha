@@ -1,0 +1,238 @@
+// Opt-in, isolated loopback libraries. Pass two release binaries and a local
+// baseline JPEG. Neither the source nor individual digests are logged.
+import { client, server, password } from "../support/api.mjs";
+import {
+  copyFile,
+  mkdtemp,
+  mkdir,
+  rm,
+  readFile,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
+import { setTimeout as sleep } from "node:timers/promises";
+import assert from "node:assert/strict";
+import { hash } from "node:crypto";
+
+const [source, ...binaries] = process.argv.slice(2);
+assert(source && binaries.length);
+// YO_BENCH_SIZE=6 runs just the large images. Larger batches mix in
+// deterministic generated fixtures and exercise the 32-image commit boundary.
+// Exclude ordinary uploads and fnOS scan from timing. Verify main bytes after
+// playback decryption as well as stored dimensions and integrity of previews.
+const count = Number(process.env.YO_BENCH_SIZE ?? 36);
+assert(Number.isInteger(count) && count > 0);
+const root = await mkdtemp(join(tmpdir(), "yo-webp-"));
+Object.assign(process.env, {
+  YOCHACHA_FPK: "1",
+  TRIM_APPDEST: root,
+  TRIM_API_TOKEN: "",
+  TRIM_DATA_ACCESSIBLE_PATHS: root,
+});
+async function run(binary, files, direct, encrypted) {
+  const s = await server(0, resolve(binary));
+  let db;
+  try {
+    const a = client(s.base),
+      user = { username: "owner", password: password() };
+    await a("setup", { ...user, locale: "en-US", encrypted });
+    await a("sessions", user);
+    if (encrypted)
+      await a("vault/verify-recovery", await a("vault/setup", user));
+    await a(
+      "admin/settings",
+      { encrypted, hours: 24, performance: "fast" },
+      "PATCH",
+    );
+    db = new DatabaseSync(join(s.data, "library.sqlite"), { readOnly: true });
+    db.exec("pragma busy_timeout=3000");
+    const check = db.prepare(
+      "SELECT (SELECT count(*) FROM variants WHERE purpose='main' AND verified=1 AND mime='image/webp') n,(SELECT count(*) FROM jobs WHERE state IN ('failed','waiting') OR (state='done' AND (notice IS NOT NULL OR outcome!='transcoded'))) failed,(SELECT count(*) FROM fnos_tasks WHERE state IN ('partial','waiting','cancelled','blocked')) interrupted",
+    );
+    const n = files.length,
+      processing = { image: { format: "webp" } };
+    let begin;
+    if (direct) {
+      const rootRef = (await a("fnos/roots")).items[0].source;
+      const scan = await a("fnos/scans", {
+        items: [{ ...rootRef, path: "batch" }],
+      });
+      assert.equal(scan.total, n);
+      begin = () =>
+        a("fnos/imports", {
+          request: scan.id,
+          scan: scan.id,
+          order: files.map((_, i) => i),
+          processing,
+          destinations: [{ folder: "batch", group: "new:test" }],
+        });
+    } else {
+      const b = await a("imports", {
+        request: password(),
+        items: files.map((_, i) => ({
+          name: i + ".jpg",
+          kind: "image",
+          group: "new:test",
+        })),
+        processing,
+      });
+      for (const [i, id] of b.items.entries())
+        await a(
+          "imports/" + b.id + "/items/" + id,
+          await readFile(files[i]),
+          "PUT",
+        );
+      begin = () => a("imports/" + b.id + "/commit", {});
+    }
+    let rss = 0,
+      encoding,
+      waiting,
+      maxCpu,
+      nextSample = 0;
+    const gallery = [],
+      start = performance.now();
+    await begin();
+    while (true) {
+      const r = check.get();
+      assert(
+        !r.failed && !r.interrupted && performance.now() - start < 900000,
+        JSON.stringify(r),
+      );
+      if (r.n === n) break;
+      rss = Math.max(
+        rss,
+        Number(execFileSync("ps", ["-o", "rss=", "-p", String(s.pid)])),
+      );
+      const activity = (await a("jobs?grouped=true")).activity;
+      if (activity?.encoding != null) {
+        encoding = Math.max(encoding ?? 0, activity.encoding);
+        waiting = Math.max(waiting ?? 0, activity.waitingResources);
+        assert(
+          activity.encoding + activity.waitingResources <= activity.running,
+        );
+        if (performance.now() >= nextSample) {
+          const sample = await a("admin/resources");
+          if (sample.cpu != null) maxCpu = Math.max(maxCpu ?? 0, sample.cpu);
+          nextSample = performance.now() + 3000;
+        }
+      }
+      const t = performance.now();
+      await a("gallery?view=assets");
+      gallery.push(performance.now() - t);
+      await sleep(150);
+    }
+    const ms = Math.round(performance.now() - start);
+    const rows = db
+      .prepare(
+        `SELECT a.id, a.width, a.height,
+          (SELECT hex(digest) FROM variants v JOIN integrity USING(id) WHERE v.asset=a.id AND purpose='thumb') thumb,
+          (SELECT hex(digest) FROM variants v JOIN integrity USING(id) WHERE v.asset=a.id AND purpose='reader960') reader
+        FROM collection_items c JOIN assets a ON c.asset=a.id WHERE a.visible=1 ORDER BY c.original_position`,
+      )
+      .all();
+    assert.equal(rows.length, n);
+    const outputs = [];
+    for (const { id, width, height, thumb, reader } of rows) {
+      assert(thumb && width > 0 && height > 0);
+      const p = "assets/" + id;
+      const main = await a(p + "/playback");
+      outputs.push({
+        width,
+        height,
+        thumb,
+        reader,
+        bytes: await a(p + "/variants/" + main.id),
+      });
+    }
+    console.log(
+      JSON.stringify({
+        binary,
+        direct,
+        encrypted,
+        n,
+        ms,
+        perMinute: +((60000 * n) / ms).toFixed(2),
+        peakMiB: Math.round(rss / 1024),
+        encoding,
+        waiting,
+        maxCpu,
+        galleryP95: Math.round(
+          gallery.sort((a, b) => a - b)[Math.floor(gallery.length * 0.95)],
+        ),
+        digest: hash(
+          "sha256",
+          outputs.map((o) => hash("sha256", o.bytes)).join(""),
+        ),
+      }),
+    );
+    return outputs;
+  } finally {
+    db?.close();
+    await s.close();
+  }
+}
+try {
+  const dir = join(root, "batch");
+  await mkdir(dir);
+  const files = [];
+  for (let i = 0; i < count; i++) {
+    const file = join(dir, String(i).padStart(4, "0") + ".jpg");
+    if (i < 6) await copyFile(source, file);
+    else
+      await writeFile(
+        file,
+        execFileSync(
+          "ffmpeg",
+          [
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=" +
+              (i % 2 ? "1280x960" : "2048x1536") +
+              ",noise=alls=12:all_seed=" +
+              i,
+            "-frames:v",
+            "1",
+            "-threads",
+            "1",
+            "-q:v",
+            "2",
+            "-c:v",
+            "mjpeg",
+            "-f",
+            "image2pipe",
+            "pipe:1",
+          ],
+          { maxBuffer: 10 << 20 },
+        ),
+      );
+    files.push(file);
+  }
+  for (const direct of [true, false])
+    for (const encrypted of [false, true]) {
+      let expected;
+      for (const binary of binaries) {
+        const found = await run(binary, files, direct, encrypted);
+        if (expected) {
+          for (const [index, item] of found.entries()) {
+            const other = expected[index];
+            assert(
+              item.width === other.width &&
+                item.height === other.height &&
+                item.thumb === other.thumb &&
+                item.reader === other.reader &&
+                item.bytes.equals(other.bytes),
+              "Unexpected output at position " + index,
+            );
+          }
+        } else expected = found;
+      }
+    }
+} finally {
+  await rm(root, { recursive: true, force: true });
+}

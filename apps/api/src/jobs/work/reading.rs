@@ -62,6 +62,7 @@ async fn build(
         return Ok(());
     };
     let task = Task {
+        trace: None,
         app,
         g,
         a,

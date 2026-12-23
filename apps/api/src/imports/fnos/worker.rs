@@ -84,25 +84,45 @@ async fn process_batches(app: &App, p: &Permit) -> Result<bool> {
         let mut success = false;
         // Drain every in-flight writer before returning a batch-level error.
         // Commit order is always manifest order, independent of codec latency.
-        let width = if rows.iter().all(|r| r.get::<&str, _>("kind") == "image") {
-            app.resources.capacity_now()
-        } else {
-            1
-        };
-        for window in rows.chunks(width) {
-            p.check()?;
-            if app.backup.paused() {
-                return Err(conflict("恢复期间暂停上传"));
+        use futures_util::{StreamExt, stream::FuturesUnordered};
+        let images = rows.iter().all(|r| r.get::<&str, _>("kind") == "image");
+        let mut pending = rows.iter().peekable();
+        let mut running = FuturesUnordered::new();
+        let mut failure = None;
+        loop {
+            let width = if images {
+                app.resources.capacity_now()
+            } else {
+                1
+            };
+            while failure.is_none() && running.len() < width {
+                let Some(row) = pending.next() else { break };
+                if let Err(e) = p.check() {
+                    failure = Some(e);
+                } else if app.backup.paused() {
+                    failure = Some(conflict("恢复期间暂停上传"));
+                } else {
+                    running.push(process(app, p, &batch, row));
+                }
             }
-            let results =
-                futures_util::future::join_all(window.iter().map(|r| process(app, p, &batch, r)))
-                    .await;
-            for r in results {
-                if let Some(root) = r? {
+            if running.is_empty() {
+                break;
+            }
+            let result = tokio::select! {
+                result=running.next()=>result,
+                _=tokio::time::sleep(std::time::Duration::from_millis(500)),if images && failure.is_none() && pending.peek().is_some()=>continue,
+            };
+            match result {
+                Some(Ok(Some(root))) => {
                     used.insert(root);
                     success = true;
                 }
+                Some(Err(e)) if failure.is_none() => failure = Some(e),
+                _ => (),
             }
+        }
+        if let Some(e) = failure {
+            return Err(e);
         }
         if success {
             p.check_roots(used.iter().map(String::as_str)).await?;

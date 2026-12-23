@@ -42,6 +42,7 @@ hyper={version="1",features=["client","http1"]}
 http-body-util="0.1"
 hyper-util={version="0.1",features=["client-legacy","http1","tokio"]}
 hyper-rustls={version="0.27",default-features=false,features=["http1","ring","tls12","webpki-tokio"]}
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
 [dev-dependencies]
 tokio={workspace=true,features=["test-util"]}
 

@@ -15,8 +15,8 @@ pub(super) async fn inspect(
     a: &str,
     obj: &Object,
     dimensions: bool,
-) -> Result<(Vec<u8>, Option<u64>)> {
-    let mut pixels = None;
+) -> Result<(Vec<u8>, yo_media::ImageHint)> {
+    let mut pixels = yo_media::ImageHint::default();
     let expected = sqlx::query_scalar::<_, Vec<u8>>("SELECT digest FROM integrity WHERE id=?")
         .bind(&obj.v)
         .fetch_optional(&app.db)
@@ -33,7 +33,7 @@ pub(super) async fn inspect(
             return Err(Failure::Verify.into());
         }
         if dimensions && pos == 0 {
-            pixels = yo_media::image_pixels(&part[..part.len().min(65536)]);
+            pixels = yo_media::image_hint(&part[..part.len().min(65536)]);
         }
         pos += part.len() as u64;
         crc.update(&part);
@@ -124,6 +124,7 @@ pub(in crate::jobs) async fn migrate_one(
     for v in &candidates {
         g.check()?;
         let t = Task {
+            trace: None,
             app,
             g: &g,
             a,

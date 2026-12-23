@@ -26,6 +26,7 @@ struct Job {
     batch: String,
     expires: i64,
     state: JobState,
+    stage: Option<super::JobStage>,
     progress: i64,
     attempt: i64,
     #[schema(required)]
@@ -135,6 +136,7 @@ pub(super) async fn list(
             &u.id,
             &app.fnos.active_inputs(&u.id),
             &app.fnos.active_tasks(),
+            &app.resources,
         )
         .await?;
         tx.commit().await?;
@@ -200,9 +202,15 @@ pub(super) async fn list(
         .bind(&u.id).bind(&filter.batch).bind(filter.notices).bind(limit).bind(filter.offset).fetch_all(&mut *tx).await?;
     tx.commit().await?;
 
+    let stages = app.resources.stages.member(&u.id);
     let items = rows
         .into_iter()
         .map(|r| Job {
+            stage: if r.get::<&str, _>("state") == "running" {
+                stages.get(r.get::<&str, _>("id")).copied()
+            } else {
+                None
+            },
             id: r.get("id"),
             title: r.get("title"),
             path: r.get("path"),

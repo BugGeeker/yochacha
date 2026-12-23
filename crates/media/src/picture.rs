@@ -39,11 +39,20 @@ pub enum Output {
     Webp,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PictureStage {
+    Decoding,
+    Previews,
+    Encoding,
+    Verifying,
+}
+
 fn preview_webp(
     img: &DynamicImage,
     bound: u32,
     quality: f32,
     profile: Option<&[u8]>,
+    verify: impl FnOnce(),
 ) -> Result<Vec<u8>> {
     let reduced;
     let img = if img.width().max(img.height()) > bound {
@@ -90,6 +99,7 @@ fn preview_webp(
         bytes.to_vec()
     };
     drop(bytes);
+    verify();
     let check = image::load_from_memory_with_format(&encoded, ImageFormat::WebP)?;
     if (check.width(), check.height()) != (w, h) {
         return Err(Failure::Verify);
@@ -276,6 +286,53 @@ fn decode_limited(input: &[u8], budget: u64) -> Result<Decoded> {
     })
 }
 
+#[derive(Default, Clone, Copy)]
+pub struct ImageHint {
+    pub pixels: Option<u64>,
+    pub baseline: bool,
+}
+
+// Only discount a complete, ordinary 8-bit SOF0 + interleaved SOS prefix.
+// Unknown, repaired, progressive and multi-scan inputs retain the full budget.
+// This is only a scheduling hint. decode_limited enforces the actual dimensions.
+fn baseline_pixels(header: &[u8]) -> Option<u64> {
+    let mut rest = header.strip_prefix(&[0xff, 0xd8])?;
+    let mut area = None;
+    loop {
+        let &[0xff, marker, hi, lo, ..] = rest else {
+            return None;
+        };
+        let len = u16::from_be_bytes([hi, lo]) as usize;
+        let body = rest.get(4..len + 2)?;
+        rest = &rest[len + 2..];
+        match marker {
+            0xc0 if area.is_none() && body.len() == 15 && body[0] == 8 && body[5] == 3 => {
+                let h = u16::from_be_bytes([body[1], body[2]]);
+                let w = u16::from_be_bytes([body[3], body[4]]);
+                if w == 0
+                    || h == 0
+                    || !matches!(body[7], 0x11 | 0x21 | 0x22)
+                    || body[10] != 0x11
+                    || body[13] != 0x11
+                {
+                    return None;
+                }
+                area = Some(u64::from(w) * u64::from(h));
+            }
+            0xda if body.len() == 10 && body[0] == 3 && body[7..] == [0, 63, 0] => return area,
+            0xc4 | 0xdb | 0xdd | 0xe0..=0xef | 0xfe => (),
+            _ => return None,
+        }
+    }
+}
+pub fn image_hint(header: &[u8]) -> ImageHint {
+    let pixels = image_pixels(header);
+    ImageHint {
+        pixels,
+        baseline: pixels.is_some() && baseline_pixels(header) == pixels,
+    }
+}
+
 /// A partial header is enough for common formats. Missing dimensions cause
 /// the scheduler to reserve its entire memory budget before decoding.
 pub fn image_pixels(header: &[u8]) -> Option<u64> {
@@ -311,7 +368,7 @@ pub fn profile_picture(input: &[u8], background: bool) -> Result<(Vec<u8>, Optio
             (bound / 2, 68.),
             (bound / 3, 60.),
         ] {
-            let bytes = preview_webp(&decoded.img, size, q, None)?;
+            let bytes = preview_webp(&decoded.img, size, q, None, || {})?;
             if bytes.len() <= max {
                 return Ok(bytes);
             }
@@ -335,7 +392,7 @@ pub fn thumbnail_with_budget(input: &[u8], budget: u64) -> Result<(i64, i64, Vec
     Ok((
         img.width() as i64,
         img.height() as i64,
-        preview_webp(&img, 640, 82., profile)?,
+        preview_webp(&img, 640, 82., profile, || {})?,
     ))
 }
 
@@ -344,7 +401,9 @@ fn encode(
     fmt: ImageFormat,
     q: Option<u8>,
     profile: Option<&[u8]>,
+    stage: &impl Fn(PictureStage),
 ) -> Result<(Vec<u8>, &'static str)> {
+    stage(PictureStage::Encoding);
     let mut bytes = Vec::new();
     let mime = match fmt {
         ImageFormat::Avif => {
@@ -371,8 +430,12 @@ fn encode(
             "image/avif"
         }
         ImageFormat::WebP => {
-            bytes = preview_webp(img, u32::MAX, q.unwrap_or(85) as f32, profile)?;
-            "image/webp"
+            // preview_webp already decodes the final, ICC-tagged bytes and checks
+            // both dimensions. Avoid allocating and decoding a second full frame.
+            let encoded = preview_webp(img, u32::MAX, q.unwrap_or(85) as f32, profile, || {
+                stage(PictureStage::Verifying)
+            })?;
+            return Ok((encoded, "image/webp"));
         }
         ImageFormat::Jpeg => {
             let mut encoder =
@@ -409,6 +472,7 @@ fn encode(
         }
         _ => return Err(Failure::Encode),
     };
+    stage(PictureStage::Verifying);
     if fmt != ImageFormat::Avif {
         let check = image::load_from_memory_with_format(&bytes, fmt)?;
         if check.width() != img.width() || check.height() != img.height() {
@@ -483,6 +547,26 @@ pub fn picture_with_budget(
     avif_input: bool,
     budget: u64,
 ) -> Result<Picture> {
+    picture_observed(
+        input,
+        output,
+        max_width,
+        quality,
+        avif_input,
+        budget,
+        |_| {},
+    )
+}
+pub fn picture_observed(
+    input: impl AsRef<[u8]>,
+    output: Output,
+    max_width: Option<u32>,
+    quality: Option<u8>,
+    avif_input: bool,
+    budget: u64,
+    stage: impl Fn(PictureStage),
+) -> Result<Picture> {
+    stage(PictureStage::Decoding);
     let Decoded {
         img,
         format,
@@ -496,6 +580,7 @@ pub fn picture_with_budget(
     let limit = max_width.unwrap_or(img.width()).min(img.width()).max(1);
     // Even a preview shared with a recipient must respect the requested width.
     let space = icc.as_deref().map(classify);
+    stage(PictureStage::Previews);
     let mut result = Picture {
         resized: false,
         width,
@@ -508,6 +593,7 @@ pub fn picture_with_budget(
                 space == Some(Space::Wide)
                     || (format == Some(ImageFormat::Jpeg) && p.len() <= 1 << 20)
             }),
+            || {},
         )?,
         reading: None,
         output: None,
@@ -550,11 +636,12 @@ pub fn picture_with_budget(
     } else {
         img
     };
-    match encode(&resized, target, quality, profile) {
+    match encode(&resized, target, quality, profile, &stage) {
         Ok(data) => {
             result.width = resized.width() as i64;
             result.height = resized.height() as i64;
             if !avif_input && profile.is_none() {
+                stage(PictureStage::Previews);
                 result.reading = reading_webp(&resized, data.0.len());
             }
             result.resized = result.width != width || result.height != height;
@@ -580,7 +667,7 @@ mod tests {
         ] {
             let icc = profile.encode().unwrap();
             assert_eq!(classify(&icc), space);
-            let (input, _) = encode(&img, ImageFormat::Png, None, Some(&icc)).unwrap();
+            let (input, _) = encode(&img, ImageFormat::Png, None, Some(&icc), &|_| {}).unwrap();
             if space == Space::Wide {
                 let (_, _, thumb) = thumbnail(&input).unwrap();
                 assert_eq!(decode(&thumb).unwrap().icc.as_ref(), Some(&icc));
@@ -589,6 +676,7 @@ mod tests {
                     ImageFormat::Jpeg,
                     None,
                     Some(&icc),
+                    &|_| {},
                 )
                 .unwrap();
                 let out = picture(jpg, Output::Original, None, Some(85), false).unwrap();
@@ -637,7 +725,7 @@ mod tests {
             DynamicImage::new_rgb8(16, 16),
             DynamicImage::new_rgba8(16, 16),
         ] {
-            let (mut data, _) = encode(&img, ImageFormat::Avif, None, None).unwrap();
+            let (mut data, _) = encode(&img, ImageFormat::Avif, None, None, &|_| {}).unwrap();
             let mdat = data.windows(4).position(|v| v == b"mdat").unwrap();
             let media = data[mdat..].to_vec();
             let mut invalid = data.clone();
@@ -651,6 +739,47 @@ mod tests {
         }
     }
 
+    #[test]
+    fn only_complete_baseline_headers_get_discount() {
+        let img = DynamicImage::new_rgb8(128, 96);
+        let mut buf = Cursor::new(Vec::new());
+        img.write_to(&mut buf, ImageFormat::Jpeg).unwrap();
+        let mut jpg = buf.into_inner();
+        assert!(image_hint(&jpg).baseline);
+        assert_eq!(image_hint(&jpg).pixels, Some(128 * 96));
+        assert!(!image_hint(&png()).baseline);
+        let marker = jpg.windows(2).position(|w| w == [255, 192]).unwrap();
+        assert!(!image_hint(&jpg[..marker + 19]).baseline);
+        jpg[marker + 1] = 194;
+        assert!(!image_hint(&jpg).baseline);
+        jpg[marker + 1] = 192;
+        jpg[marker + 4] = 12;
+        assert!(!image_hint(&jpg).baseline);
+        assert!(!image_hint(&[255, 216, 255, 224, 0, 1]).baseline);
+    }
+    #[test]
+    fn observed_webp_preserves_quality_and_verifies_once() {
+        let stages = std::cell::RefCell::new(Vec::new());
+        let result = picture_observed(png(), Output::Webp, None, None, false, 192 << 20, |s| {
+            stages.borrow_mut().push(s)
+        })
+        .unwrap();
+        use PictureStage::*;
+        assert_eq!(
+            *stages.borrow(),
+            [Decoding, Previews, Encoding, Verifying, Previews]
+        );
+        let bytes = result.output.unwrap().0;
+        let expected = preview_webp(
+            &DynamicImage::new_rgba8(80, 120),
+            u32::MAX,
+            85.,
+            None,
+            || {},
+        )
+        .unwrap();
+        assert_eq!(bytes, expected);
+    }
     fn png() -> Vec<u8> {
         let mut buf = Cursor::new(Vec::new());
         DynamicImage::new_rgba8(80, 120)

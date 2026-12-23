@@ -6,10 +6,13 @@ mod discard;
 mod events;
 pub(crate) use events::changed;
 mod metrics;
+mod monitor;
 mod resources;
 mod routes;
 mod scheduler;
-pub(crate) use resources::{Performance, Resources};
+mod stages;
+pub(crate) use resources::{Performance, Reservation, Resources};
+pub(crate) use stages::{JobStage, Trace};
 mod source;
 mod work;
 pub(crate) use authorization::{Grant, expire};
@@ -29,6 +32,7 @@ enum JobOutcome {
 pub(crate) fn routes() -> OpenApiRouter<App> {
     OpenApiRouter::new()
         .routes(routes!(routes::list))
+        .routes(routes!(monitor::resources))
         .routes(routes!(routes::discard))
         .routes(routes!(discard::legacy))
         .routes(routes!(discard::preview, discard::confirm))

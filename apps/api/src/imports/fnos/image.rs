@@ -65,9 +65,10 @@ pub(super) async fn process(
         return Err(bad("输出验证失败"));
     }
     let _active = super::Active::new(app, a, &p.owner);
-    let (data, memory) = input::image(app, p, &source, &stamp).await?;
+    let trace = jobs::Trace::start(app, &g, a);
+    let (data, memory) = input::image(app, p, &source, &stamp, &settings, &trace).await?;
     let Some(("image", mime)) = upload::detect(&data[..data.len().min(4096)]) else {
         return Err(bad("暂不支持此文件格式"));
     };
-    jobs::direct::prepare(app, &g, a, mime, data, settings, memory).await
+    jobs::direct::prepare(app, &g, a, mime, (data, memory), settings, trace).await
 }

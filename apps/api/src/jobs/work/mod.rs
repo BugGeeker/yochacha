@@ -34,7 +34,22 @@ struct Task<'a> {
     app: &'a App,
     g: &'a Grant,
     a: &'a str,
+    trace: Option<std::sync::Arc<crate::jobs::Trace>>,
     orig: Object,
+}
+impl Drop for Task<'_> {
+    fn drop(&mut self) {
+        if let Some(trace) = &self.trace {
+            trace.detach();
+        }
+    }
+}
+impl Task<'_> {
+    fn stage(&self, s: crate::jobs::JobStage) {
+        if let Some(t) = &self.trace {
+            t.set(s);
+        }
+    }
 }
 mod cleanup;
 pub(crate) mod direct;
@@ -85,6 +100,7 @@ impl Outcome {
 pub async fn run(app: &App, a: &str, g: &Grant) -> Result<()> {
     let row=sqlx::query("SELECT v.id,v.size,v.wrapped,v.mime,i.processing FROM variants v JOIN assets a ON v.asset=a.id JOIN imports i ON a.batch=i.id WHERE v.asset=? AND v.purpose='source'").bind(a).fetch_one(&app.db).await?;
     let t = Task {
+        trace: Some(crate::jobs::Trace::start(app, g, a)),
         app,
         g,
         a,
@@ -129,6 +145,7 @@ pub async fn run(app: &App, a: &str, g: &Grant) -> Result<()> {
         t.image(mime, settings.image.unwrap_or_default(), pixels)
             .await?
     };
+    t.stage(crate::jobs::JobStage::Verifying);
     let digest = match &outcome.candidate {
         Some(candidate) => match cleanup::verify(app, g, a, candidate).await {
             Ok(digest) => digest,
@@ -147,6 +164,7 @@ pub async fn run(app: &App, a: &str, g: &Grant) -> Result<()> {
         },
         None => source_digest,
     };
+    t.stage(crate::jobs::JobStage::Writing);
     // Only persist a preview for the outcome that passed final verification.
     // A failed candidate can still fall back to a different main file.
     if let Some(bytes) = outcome.reading.take() {
@@ -190,6 +208,9 @@ pub async fn run(app: &App, a: &str, g: &Grant) -> Result<()> {
     g.check()?;
     tx.commit().await?;
     drop(gate);
+    app.resources
+        .rates
+        .published(&g.owner, 1, mime.split('/').next().unwrap_or_default());
     app.media_activity.record(1);
     // A short job can start and finish between consecutive SSE samples.
     {
@@ -236,6 +257,7 @@ pub(super) async fn resample(
     for row in rows {
         g.check()?;
         let t = Task {
+            trace: None,
             app,
             g,
             a,

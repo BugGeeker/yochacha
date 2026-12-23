@@ -29,6 +29,7 @@ pub(in crate::jobs) async fn repair(
     let mut g = Grant::new(&u.id, u.deadline(), asset_key(u, a, row.get("wrapped"))?);
     g.cancel = u.cancel.child_token();
     let task = Task {
+        trace: None,
         app,
         g: &g,
         a,

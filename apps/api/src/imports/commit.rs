@@ -306,6 +306,7 @@ pub(super) async fn finish(
     }
     app.grants.write().await.extend(grants);
     if !published.is_empty() {
+        app.resources.rates.published(u.owner(), images, "image");
         app.media_activity.record(images);
         let mut events = app.cover_events.lock().unwrap();
         for uid in published {

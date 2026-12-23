@@ -1,6 +1,7 @@
 use super::{Failure, Info, Input, Object, Outcome, Task};
 use crate::http::error::Result;
 use crate::imports::settings::{Quality, VideoFormat, VideoSettings};
+use crate::jobs::JobStage;
 
 fn dimensions(w: i64, h: i64, limit: Option<u16>) -> (i64, i64) {
     let scale = limit.map_or(1., |r| {
@@ -31,7 +32,9 @@ impl Task<'_> {
         };
         let (v, wrapped, mut writer) = self.writer().await?;
         let result = async {
+            self.stage(JobStage::Encoding);
             src.video(av1, crf, size, &mut writer).await?;
+            self.stage(JobStage::Verifying);
             let checksum = writer.checksum();
             let obj = Object {
                 v: v.clone(),
@@ -73,8 +76,10 @@ impl Task<'_> {
             .await?;
         let info = src.probe().await?;
         let pixels = (info.width as u64).saturating_mul(info.height as u64);
+        self.stage(JobStage::WaitingResources);
         let _memory = self.app.resources.reserve(Some(pixels), 0, true).await;
         self.g.check()?;
+        self.stage(JobStage::Previews);
         self.meta(info.width, info.height, info.duration).await?;
         if self.existing("thumb").await?.is_none() {
             let (thumb, _) = src.poster(info.duration).await?;

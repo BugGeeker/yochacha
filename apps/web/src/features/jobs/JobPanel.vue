@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { stageLabels } from "./stages";
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import FnosTasks from "./FnosTasks.vue";
@@ -274,7 +275,7 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
         v-if="
           overview &&
           data?.activity &&
-          (data.activity.running || data.activity.queued)
+          (data.activity.running || data.activity.queued || data.activity.ready)
         "
         class="task-activity"
       >
@@ -284,11 +285,22 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
         <span
           ><b>{{ data.activity.running }}</b> {{ $t("处理中") }}</span
         >
+        <span v-if="data.activity.encoding"
+          ><b>{{ data.activity.encoding }}</b> {{ $t("编码中") }}</span
+        >
+        <span v-if="data.activity.waitingResources"
+          ><b>{{ data.activity.waitingResources }}</b>
+          {{ $t("等待资源") }}</span
+        >
+        <span v-if="data.activity.ready"
+          ><b>{{ data.activity.ready }}</b> {{ $t("已就绪待提交") }}</span
+        >
         <span
           ><b>{{ data.activity.queued }}</b> {{ $t("排队中") }}</span
         >
         <span v-if="data.activity.perMinute"
-          ><b>{{
+          >{{ $t("近期入库") }}
+          <b>{{
             data.activity.perMinute.toLocaleString(locale, {
               maximumFractionDigits: 1,
             })
@@ -580,14 +592,14 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
                 :class="{
                   notice: j.state === 'failed' || j.state === 'waiting',
                 }"
-                >{{ $t(text[j.state]) }}</small
+                >{{ $t(j.stage ? stageLabels[j.stage] : text[j.state]) }}</small
               >
               <small v-else-if="j.mime">{{
                 j.mime.split("/")[1]?.toUpperCase()
               }}</small>
             </div>
             <Meter
-              v-if="j.state === 'running'"
+              v-if="j.state === 'running' && !j.stage"
               :value="j.progress"
               :label="j.progress + '%'"
             />

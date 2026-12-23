@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { stageLabels } from "./stages";
 import { onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import {
   ApiError,
@@ -295,6 +296,15 @@ onUnmounted(() => {
         >{{ $t("授权到期") }} ·
         {{ new Date(t.expires * 1000).toLocaleString(locale) }}</small
       >
+      <details v-if="!history && t.stages?.length" class="stages">
+        <summary>
+          {{ $t("当前处理阶段") }} · {{ number(t.stages.length) }}
+        </summary>
+        <div v-for="(item, i) in t.stages" :key="i">
+          <span class="truncate" :title="item.title">{{ item.title }}</span>
+          <small>{{ $t(stageLabels[item.stage]) }}</small>
+        </div>
+      </details>
       <button
         v-if="t.batches.length > (history ? 1 : 0)"
         class="history-toggle"
@@ -469,6 +479,23 @@ onUnmounted(() => {
   </section>
 </template>
 <style scoped>
+.stages {
+  min-width: 0;
+  font-size: 13px;
+}
+.stages summary {
+  color: var(--accent);
+  cursor: pointer;
+  padding-block: 6px;
+}
+.stages div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: baseline;
+  padding-block: 5px;
+}
+
 .nas {
   border-bottom: 1px solid var(--line);
   padding: 6px 4px 12px;

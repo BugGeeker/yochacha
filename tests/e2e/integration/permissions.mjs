@@ -54,6 +54,7 @@ async function adminOnly(member, admin, target, encrypted) {
     },
     updateSettings: { hours: 12, encrypted, autoHideGallery: false },
     getLibraryUsage: undefined,
+    getTranscodeResources: undefined,
     listUsers: undefined,
     createUser: { username: "extra", password: pass },
     setFnosPermission: { enabled: true, username: target.username },

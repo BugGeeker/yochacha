@@ -23,6 +23,25 @@ try {
   const { performance, parallelism } = await status();
   assert.equal(performance, "auto");
   assert(parallelism >= 1 && parallelism <= 8);
+  const resources = () => a("admin/resources");
+  const normal = await resources();
+  assert(normal.capacity >= 1 && normal.capacity <= parallelism);
+  assert(normal.budgetMib <= 8192);
+  assert.equal(normal.busy, 0);
+  assert.equal(normal.cpu, null);
+  assert.equal(normal.reservedMib, 0);
+  await settings("fast");
+  const fast = await resources();
+  assert.equal(fast.configured, parallelism);
+  if (fast.hostMib && fast.availableMib != null)
+    assert.equal(
+      fast.budgetMib,
+      Math.floor(Math.min(fast.hostMib, fast.containerMib ?? Infinity) * 0.8),
+    );
+  await s.restart();
+  await a("sessions", login);
+  assert.equal((await status()).performance, "fast");
+  assert.equal((await resources()).budgetMib, fast.budgetMib);
   await settings("custom", 0, 400);
   await settings("custom", 9, 400);
   await settings("custom", 2);
@@ -51,6 +70,9 @@ try {
     assert.fail(JSON.stringify(await a("jobs")));
   };
   await wait(({ running }) => running === Math.min(2, parallelism));
+  const live = await jobs();
+  assert(live.encoding + live.waitingResources <= live.running);
+  assert.equal(live.ready, 0);
   await a("vault/lock", {});
   await a("sessions", login);
   const after = (await a("jobs?batch=" + batch.id)).items;
@@ -67,6 +89,8 @@ try {
     assert(running <= 2);
     return !running && !queued;
   });
+  const completed = await jobs();
+  assert.equal(completed.encoding + completed.waitingResources, 0);
   const final = (await a("jobs?history=true")).items;
   assert.equal(final.length, 6);
   assert(

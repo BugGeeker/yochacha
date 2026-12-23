@@ -85,10 +85,12 @@ async function run(encrypted, legacy) {
         (t) => t.copied > 0,
       );
     } else {
-      await until(
+      const running = await until(
         () => status(),
         (t) => t.submitted >= 32 && t.copied >= 3,
       );
+      assert(running.stages.some((item) => item.stage === "ready"));
+      assert(running.stages.every((item) => item.title.endsWith(".png")));
       assert.equal(
         value("SELECT count(*) FROM variants WHERE purpose='source'"),
         0,

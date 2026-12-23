@@ -188,6 +188,12 @@ test("手机设置并发上限，任务概览只计算可执行项目", async ({
     await page.goto(s.base + "/settings");
     const mode = page.getByLabel("转码性能", { exact: true });
     await expect(mode).toContainText("自动");
+    const resources = page.locator(".resources");
+    await expect(resources).toContainText("已预留 / 转码预算");
+    await expect(resources).toContainText("主进程常驻内存");
+    await mode.click();
+    await page.getByRole("option", { name: "高性能", exact: true }).click();
+    await expect(resources).toContainText("80%");
     await mode.click();
     await page.getByRole("option", { name: "自定义", exact: true }).click();
     const cap = page.getByLabel("并发上限", { exact: true });
@@ -224,6 +230,24 @@ test("手机设置并发上限，任务概览只计算可执行项目", async ({
     const activity = page.locator(".task-activity");
     await expect(activity).toContainText("2 处理中");
     await expect(activity).toContainText("0 排队中");
+    // Imported history alone is not evidence of recent publication in this process.
+    await expect(activity).not.toContainText("项/分钟");
+    await expect(activity).not.toContainText("预计剩余");
+    await page.route("**/api/jobs?*", async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      if (json.activity)
+        Object.assign(json.activity, {
+          encoding: 1,
+          waitingResources: 1,
+          perMinute: 7.5,
+          minutes: 2,
+        });
+      await route.fulfill({ response, json });
+    });
+    await page.locator(".task-tabs .icon").click();
+    await expect(activity).toContainText("1 编码中");
+    await expect(activity).toContainText("1 等待资源");
     await expect(activity).toContainText("项/分钟");
     await expect(activity).toContainText("预计剩余");
     await page.locator(".group-info").click();

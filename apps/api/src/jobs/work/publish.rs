@@ -31,6 +31,7 @@ impl Task<'_> {
         } else {
             None
         };
+        self.stage(crate::jobs::JobStage::Writing);
         let (v, wrapped, mut w) = self.writer().await?;
         let result = async {
             w.push(data).await?;
@@ -40,6 +41,7 @@ impl Task<'_> {
                 wrapped,
                 size: w.finish().await?,
             };
+            self.stage(crate::jobs::JobStage::Verifying);
             self.verify_bytes(&obj, data).await?;
             if mime == "image/avif" {
                 let f = self.input(&obj, "mov").await?;

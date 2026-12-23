@@ -2,7 +2,7 @@ use crate::http::error::{Result, expired};
 use crate::jobs::{Grant, covers, work};
 use crate::state::{App, now};
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::task::{Id, JoinSet};
 
 #[derive(Default)]
@@ -153,16 +153,11 @@ async fn execute(app: &App, a: &str, g: Grant) -> Result<()> {
 pub async fn worker(app: App) {
     let mut covers = covers::Worker::default();
     let mut pool = Pool::default();
-    let mut pressure = false;
-    let mut refresh = Instant::now();
+
     while !app.db.is_closed() {
         let mut delay = Duration::from_millis(450);
         if !app.backup.paused() {
-            if Instant::now() >= refresh {
-                pressure = app.resources.pressure();
-                refresh = Instant::now() + Duration::from_secs(2);
-            }
-            let cap = if pressure { 1 } else { app.resources.slots() };
+            let cap = app.resources.capacity_now();
             match pool.start(&app, cap).await {
                 Ok(true) => {
                     covers.reset();

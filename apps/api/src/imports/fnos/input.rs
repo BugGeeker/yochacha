@@ -2,6 +2,7 @@ use super::{
     Permit,
     paths::{self, FnosRef},
 };
+use crate::jobs::Reservation;
 use crate::{
     http::error::{Result, bad, expired},
     jobs::Resources,
@@ -9,7 +10,6 @@ use crate::{
 };
 use axum::body::Bytes;
 use std::{fs::File, io::Read, sync::Arc};
-use tokio::sync::OwnedSemaphorePermit;
 
 const CHANGED: &str = "源文件已变更或不可读";
 
@@ -88,7 +88,9 @@ pub(super) async fn image(
     p: &Permit,
     source: &FnosRef,
     stamp: &str,
-) -> Result<(Bytes, Arc<OwnedSemaphorePermit>)> {
+    settings: &crate::imports::settings::ImageSettings,
+    trace: &crate::jobs::Trace,
+) -> Result<(Bytes, Arc<Reservation>)> {
     let location = source.clone();
     let expected = stamp.to_owned();
     let (mut file, size, mut bytes) = read_block(app, p, source, move |roots, check| {
@@ -103,14 +105,16 @@ pub(super) async fn image(
         Ok((file, size, bytes))
     })
     .await?;
-    let pixels = yo_media::image_pixels(&bytes);
+    let pixels = yo_media::image_hint(&bytes);
+    trace.set(crate::jobs::JobStage::WaitingResources);
     let memory = tokio::select! {
         _=p.cancel.cancelled()=>return Err(expired()),
-        m=app.resources.reserve(pixels,size,false)=>m,
+        m=app.resources.reserve_picture(pixels,size,settings)=>m,
     };
     if Resources::decode_budget(&memory, size) == 0 {
         return Err(yo_media::Failure::ImageTooLarge.into());
     }
+    trace.set(crate::jobs::JobStage::Reading);
     bytes.reserve_exact(size as usize - bytes.len());
     while bytes.len() < size as usize {
         let location = source.clone();

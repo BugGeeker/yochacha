@@ -50,6 +50,8 @@ pub(super) struct FnosTask {
     cause: Option<FnosCause>,
     progress: FnosProgress,
     batches: Vec<FnosBatch>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    stages: Vec<FnosStage>,
 }
 
 #[derive(Serialize, ToSchema, Debug, PartialEq)]
@@ -61,6 +63,12 @@ enum FnosCause {
     StorageFull,
     Source,
     Other,
+}
+
+#[derive(Serialize, ToSchema)]
+struct FnosStage {
+    title: String,
+    stage: crate::jobs::JobStage,
 }
 
 fn cause(state: &str, message: Option<&str>) -> Option<FnosCause> {
@@ -181,7 +189,28 @@ pub(super) async fn page(
         }
         // Cleanup deletes unsubmitted rows, never infer completion from absence.
         progress.unavailable += (total - accounted).max(0);
+        let mut stages = Vec::new();
+        if state == "running" && progress.preparing + progress.prepared > 0 {
+            let current = app.resources.stages.member(owner);
+            let items=sqlx::query_as::<_,(String,String,bool)>(
+            "SELECT a.id,a.name,EXISTS(SELECT 1 FROM fnos_ready WHERE asset=a.id) ready
+            FROM fnos_items f JOIN assets a ON a.id=f.asset
+            WHERE f.task=?1 AND a.owner=?2 AND f.submitted=0 AND f.reason IS NULL AND a.kind='image'
+            AND (a.id IN (SELECT value FROM json_each(?3)) OR EXISTS(SELECT 1 FROM fnos_ready WHERE asset=a.id))
+            ORDER BY ready,f.ordinal LIMIT 32")
+            .bind(&id).bind(owner).bind(&active).fetch_all(&mut **tx).await?;
+            for (asset, title, ready) in items {
+                if let Some(stage) = if ready {
+                    Some(crate::jobs::JobStage::Ready)
+                } else {
+                    current.get(&asset).copied()
+                } {
+                    stages.push(FnosStage { title, stage });
+                }
+            }
+        }
         tasks.push(FnosTask {
+            stages,
             id,
             title: row.get("title"),
             cause: cause(&state, error.as_deref()),

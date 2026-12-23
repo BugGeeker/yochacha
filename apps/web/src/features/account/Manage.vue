@@ -2,6 +2,7 @@
 import FpkIpv6Alert from "./FpkIpv6Alert.vue";
 import { updateSettings } from "@yochacha/api-client";
 import Members from "./Members.vue";
+import TranscodeMonitor from "./TranscodeMonitor.vue";
 import LibrarySize from "./LibrarySize.vue";
 import ReleaseFooter from "./ReleaseFooter.vue";
 import CdnPanel from "./CdnPanel.vue";
@@ -276,6 +277,7 @@ function save() {
               {{ $t("保存后对后续调度生效。") }}</small
             >
           </label>
+          <TranscodeMonitor :fast="performance === 'fast'" />
           <label class="setting">
             <span>{{ $t("新任务后台授权时长（小时）") }}</span>
             <input

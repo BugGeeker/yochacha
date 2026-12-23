@@ -1,0 +1,152 @@
+use crate::state::App;
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::Instant,
+};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum JobStage {
+    Reading,
+    WaitingResources,
+    Decoding,
+    Previews,
+    Encoding,
+    Verifying,
+    Writing,
+    Ready,
+}
+impl From<yo_media::PictureStage> for JobStage {
+    fn from(value: yo_media::PictureStage) -> Self {
+        use yo_media::PictureStage::*;
+        match value {
+            Decoding => Self::Decoding,
+            Previews => Self::Previews,
+            Encoding => Self::Encoding,
+            Verifying => Self::Verifying,
+        }
+    }
+}
+
+struct Entry {
+    owner: String,
+    asset: String,
+    stage: JobStage,
+    since: Instant,
+    cancel: CancellationToken,
+    visible: bool,
+}
+#[derive(Default)]
+pub(crate) struct Stages(Mutex<HashMap<Uuid, Entry>>);
+impl Stages {
+    pub(crate) fn member(&self, owner: &str) -> HashMap<String, JobStage> {
+        self.0
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|e| e.owner == owner && e.visible && !e.cancel.is_cancelled())
+            .map(|e| (e.asset.clone(), e.stage))
+            .collect()
+    }
+    pub(super) fn counts(&self) -> (usize, usize) {
+        let entries = self.0.lock().unwrap();
+        let count = |s| entries.values().filter(|e| e.stage == s).count();
+        (count(JobStage::Encoding), count(JobStage::WaitingResources))
+    }
+}
+// A detached blocking codec keeps its trace and reservation until it exits.
+// Generation keys isolate retries of the same asset.
+pub(crate) struct Trace {
+    app: App,
+    id: Uuid,
+}
+impl Trace {
+    pub(crate) fn start(app: &App, g: &super::Grant, asset: &str) -> Arc<Self> {
+        let id = Uuid::new_v4();
+        app.resources.rates.started(&g.owner);
+        app.resources.stages.0.lock().unwrap().insert(
+            id,
+            Entry {
+                owner: g.owner.clone(),
+                asset: asset.into(),
+                stage: JobStage::Reading,
+                since: Instant::now(),
+                cancel: g.cancel.clone(),
+                visible: true,
+            },
+        );
+        super::changed(app, &g.owner);
+        Arc::new(Self {
+            app: app.clone(),
+            id,
+        })
+    }
+    pub(super) fn detach(&self) {
+        // A backup can interrupt a task without cancelling its authorization.
+        // Hide the old stage from members even if the blocking codec is still running.
+        if let Some(e) = self
+            .app
+            .resources
+            .stages
+            .0
+            .lock()
+            .unwrap()
+            .get_mut(&self.id)
+        {
+            e.visible = false;
+        }
+    }
+    pub(crate) fn set(&self, stage: JobStage) {
+        let mut map = self.app.resources.stages.0.lock().unwrap();
+        if let Some(e) = map.get_mut(&self.id)
+            && e.stage != stage
+        {
+            tracing::debug!(stage=?e.stage,ms=e.since.elapsed().as_millis() as u64,"media stage");
+            e.stage = stage;
+            e.since = Instant::now();
+            super::changed(&self.app, &e.owner);
+        }
+    }
+}
+impl Drop for Trace {
+    fn drop(&mut self) {
+        if let Some(e) = self.app.resources.stages.0.lock().unwrap().remove(&self.id) {
+            tracing::debug!(stage=?e.stage,ms=e.since.elapsed().as_millis() as u64,"media stage");
+            super::changed(&self.app, &e.owner);
+        }
+    }
+}
+
+#[test]
+fn detached_and_cancelled_stages_stay_out_of_member_views() {
+    let stages = Stages::default();
+    let visible = CancellationToken::new();
+    let cancelled = CancellationToken::new();
+    cancelled.cancel();
+    for (owner, asset, cancel, active) in [
+        ("owner", "a", visible.clone(), true),
+        ("other", "b", visible.clone(), true),
+        ("owner", "c", cancelled, true),
+        ("owner", "d", visible, false),
+    ] {
+        stages.0.lock().unwrap().insert(
+            Uuid::new_v4(),
+            Entry {
+                owner: owner.into(),
+                asset: asset.into(),
+                cancel,
+                visible: active,
+                stage: JobStage::Encoding,
+                since: Instant::now(),
+            },
+        );
+    }
+    assert_eq!(
+        stages.member("owner"),
+        HashMap::from([("a".to_string(), JobStage::Encoding)])
+    );
+    assert_eq!(stages.counts(), (4, 0));
+}

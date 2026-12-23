@@ -1,6 +1,7 @@
 // No NAS handle or path crosses into the codec. All files in this bundle
 // stay in the staging journal until a single transaction registers them.
 use super::{App, Grant, JobOutcome, Object, Task};
+use crate::jobs::Reservation;
 use crate::{
     http::error::{Result, bad},
     imports::settings::ImageSettings,
@@ -12,19 +13,20 @@ use axum::body::Bytes;
 use sha2::{Digest, Sha256};
 use sqlx::Row;
 use std::sync::Arc;
-use tokio::sync::OwnedSemaphorePermit;
 
 pub(crate) async fn prepare(
     app: &App,
     g: &Grant,
     a: &str,
     mime: &str,
-    data: Bytes,
+    input: (Bytes, Arc<Reservation>),
     settings: ImageSettings,
-    memory: Arc<OwnedSemaphorePermit>,
+    trace: Arc<crate::jobs::Trace>,
 ) -> Result<()> {
+    let (data, memory) = input;
     let size = data.len() as u64;
     let task = Task {
+        trace: Some(trace),
         app,
         g,
         a,
@@ -35,7 +37,12 @@ pub(crate) async fn prepare(
         },
     };
     let rendered = task
-        .render(mime, settings, None, Some((data.clone(), memory)))
+        .render(
+            mime,
+            settings,
+            Default::default(),
+            Some((data.clone(), memory)),
+        )
         .await?;
     let out = rendered.picture;
     let (bytes, format, kind, dimensions) = match &out.output {
@@ -64,6 +71,7 @@ pub(crate) async fn prepare(
     let result = async {
         let mut bundle = Vec::new();
         for (purpose, format, bytes) in files {
+            task.stage(crate::jobs::JobStage::Writing);
             let (v, wrapped, mut writer) = task.writer().await?;
             staged.push(v.clone());
             writer.push(bytes).await?;
@@ -73,6 +81,7 @@ pub(crate) async fn prepare(
                 wrapped,
                 size: writer.finish().await?,
             };
+            task.stage(crate::jobs::JobStage::Verifying);
             task.verify_bytes(&obj, bytes).await?;
             if format == "image/avif" && out.output.is_some() {
                 task.input(&obj, "mov")

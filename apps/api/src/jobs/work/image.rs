@@ -1,9 +1,10 @@
 use crate::http::error::Result;
+use crate::jobs::JobStage;
 use crate::jobs::work::{Failure, Task};
 use crate::objects::file_key;
 use axum::body::Bytes;
 use std::sync::Arc;
-type Memory = Arc<tokio::sync::OwnedSemaphorePermit>;
+type Memory = Arc<crate::jobs::Reservation>;
 pub(super) struct Rendered {
     pub picture: yo_media::Picture,
     pub source_size: Option<(i64, i64)>,
@@ -61,7 +62,7 @@ impl Task<'_> {
         &self,
         mime: &str,
         settings: crate::imports::settings::ImageSettings,
-        pixels: Option<u64>,
+        pixels: yo_media::ImageHint,
     ) -> Result<super::Outcome> {
         let Rendered {
             picture: out,
@@ -107,7 +108,7 @@ impl Task<'_> {
         &self,
         mime: &str,
         settings: crate::imports::settings::ImageSettings,
-        pixels: Option<u64>,
+        pixels: yo_media::ImageHint,
         direct: Option<(Bytes, Memory)>,
     ) -> Result<Rendered> {
         use crate::imports::settings::ImageFormat;
@@ -146,6 +147,7 @@ impl Task<'_> {
             memory = match &direct {
                 Some((_, permit)) => permit.clone(),
                 None => {
+                    self.stage(JobStage::WaitingResources);
                     self.app
                         .resources
                         .reserve(area, self.orig.size, false)
@@ -161,6 +163,7 @@ impl Task<'_> {
             {
                 return Err(Failure::ImageTooLarge.into());
             }
+            self.stage(JobStage::Decoding);
             source_size = Some((info.width, info.height));
             let convert = output != Output::Original
                 || quality.is_some()
@@ -195,9 +198,10 @@ impl Task<'_> {
             memory = match &direct {
                 Some((_, permit)) => permit.clone(),
                 None => {
+                    self.stage(JobStage::WaitingResources);
                     self.app
                         .resources
-                        .reserve(pixels, self.orig.size, false)
+                        .reserve_picture(pixels, self.orig.size, &settings)
                         .await
                 }
             };
@@ -205,6 +209,7 @@ impl Task<'_> {
             if crate::jobs::Resources::decode_budget(&memory, self.orig.size) == 0 {
                 return Err(Failure::ImageTooLarge.into());
             }
+            self.stage(JobStage::Reading);
             match &direct {
                 Some((bytes, _)) => bytes.clone(),
                 None => Bytes::from(self.image_bytes().await?),
@@ -219,9 +224,14 @@ impl Task<'_> {
         // until both the codec and the async publication path have returned.
         let budget = crate::jobs::Resources::decode_budget(&memory, data.len() as u64);
         let encoding = memory.clone();
+        let trace = self.trace.clone();
         let mut out = tokio::task::spawn_blocking(move || {
             let _permit = encoding;
-            yo_media::picture_with_budget(data, output, width, quality, avif, budget)
+            yo_media::picture_observed(data, output, width, quality, avif, budget, |s| {
+                if let Some(t) = &trace {
+                    t.set(s.into());
+                }
+            })
         })
         .await??;
         if direct.is_none() {
@@ -229,6 +239,7 @@ impl Task<'_> {
         } else {
             self.g.check()?;
         }
+        self.stage(JobStage::Writing);
         out.fallback = out.fallback.or(notice);
         Ok(Rendered {
             picture: out,
