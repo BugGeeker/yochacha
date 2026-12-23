@@ -74,7 +74,7 @@ onUnmounted(() => {
           <dd>{{ data.waitingResources }}</dd>
         </div>
         <div>
-          <dt>{{ $t("处理中 / 当前上限") }}</dt>
+          <dt>{{ $t("已占名额 / 当前上限") }}</dt>
           <dd>{{ data.busy }} / {{ data.capacity }}</dd>
         </div>
         <div>

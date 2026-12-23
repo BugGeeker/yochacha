@@ -58,6 +58,10 @@ impl Control {
             tokio::time::sleep(std::time::Duration::from_millis(300)).await
         }
     }
+    #[cfg(test)]
+    pub(crate) fn pause_for_test(&self) {
+        self.maintenance.store(true, Ordering::SeqCst);
+    }
     pub fn paused(&self) -> bool {
         self.maintenance.load(Ordering::SeqCst)
     }

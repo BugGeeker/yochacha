@@ -66,7 +66,6 @@ pub(crate) struct Trace {
 impl Trace {
     pub(crate) fn start(app: &App, g: &super::Grant, asset: &str) -> Arc<Self> {
         let id = Uuid::new_v4();
-        app.resources.rates.started(&g.owner);
         app.resources.stages.0.lock().unwrap().insert(
             id,
             Entry {

@@ -59,14 +59,11 @@ pub(super) fn launch(app: App, p: Permit) {
     });
 }
 async fn process_batches(app: &App, p: &Permit) -> Result<bool> {
-    let _slot = tokio::select! {
-        _=p.cancel.cancelled()=>return Err(expired()),
-        slot=app.fnos.copying.acquire()=>slot.map_err(|_|expired())?
-    };
-    let _access = app.backup.access.read().await;
-    if app.backup.paused() {
-        return Err(conflict("恢复期间暂停上传"));
-    }
+    let _slot = p
+        .wait(app, app.fnos.copying.acquire())
+        .await?
+        .map_err(|_| expired())?;
+    let _access = p.wait(app, app.backup.access.read()).await?;
     let batches=sqlx::query_scalar::<_,String>("SELECT i.id FROM imports i JOIN assets a ON a.batch=i.id JOIN fnos_items f ON f.asset=a.id WHERE i.fnos_task=? AND i.owner=? AND i.state='open' AND f.reason IS NULL GROUP BY i.id ORDER BY min(f.ordinal)").bind(&p.task).bind(&p.owner).fetch_all(&app.db).await?;
     for batch in batches {
         p.check()?;
@@ -86,6 +83,10 @@ async fn process_batches(app: &App, p: &Permit) -> Result<bool> {
         // Commit order is always manifest order, independent of codec latency.
         use futures_util::{StreamExt, stream::FuturesUnordered};
         let images = rows.iter().all(|r| r.get::<&str, _>("kind") == "image");
+        let _measuring = rows
+            .iter()
+            .any(|r| r.get::<&str, _>("kind") == "image")
+            .then(|| app.resources.rates.started(&p.owner));
         let mut pending = rows.iter().peekable();
         let mut running = FuturesUnordered::new();
         let mut failure = None;
@@ -117,7 +118,12 @@ async fn process_batches(app: &App, p: &Permit) -> Result<bool> {
                     used.insert(root);
                     success = true;
                 }
-                Some(Err(e)) if failure.is_none() => failure = Some(e),
+                Some(Err(e)) if failure.is_none() => {
+                    // Stop sibling resource waits without dropping in-flight writers.
+                    // Retain the original batch error for the retry screen.
+                    failure = Some(e);
+                    p.cancel.cancel();
+                }
                 _ => (),
             }
         }

@@ -190,6 +190,7 @@ test("手机设置并发上限，任务概览只计算可执行项目", async ({
     await expect(mode).toContainText("自动");
     const resources = page.locator(".resources");
     await expect(resources).toContainText("已预留 / 转码预算");
+    await expect(resources).toContainText("已占名额 / 当前上限");
     await expect(resources).toContainText("主进程常驻内存");
     await mode.click();
     await page.getByRole("option", { name: "高性能", exact: true }).click();
@@ -224,6 +225,7 @@ test("手机设置并发上限，任务概览只计算可执行项目", async ({
     } finally {
       db.close();
     }
+    await page.clock.install();
     await page.goto(s.base);
     await page.getByRole("button", { name: "打开导航" }).click();
     await page.getByRole("button", { name: "处理任务", exact: true }).click();
@@ -233,6 +235,7 @@ test("手机设置并发上限，任务概览只计算可执行项目", async ({
     // Imported history alone is not evidence of recent publication in this process.
     await expect(activity).not.toContainText("项/分钟");
     await expect(activity).not.toContainText("预计剩余");
+    let perMinute = 7.5;
     await page.route("**/api/jobs?*", async (route) => {
       const response = await route.fetch();
       const json = await response.json();
@@ -240,7 +243,7 @@ test("手机设置并发上限，任务概览只计算可执行项目", async ({
         Object.assign(json.activity, {
           encoding: 1,
           waitingResources: 1,
-          perMinute: 7.5,
+          perMinute,
           minutes: 2,
         });
       await route.fulfill({ response, json });
@@ -250,6 +253,11 @@ test("手机设置并发上限，任务概览只计算可执行项目", async ({
     await expect(activity).toContainText("1 等待资源");
     await expect(activity).toContainText("项/分钟");
     await expect(activity).toContainText("预计剩余");
+    await expect(activity).toContainText("7.5");
+    // No job event while the same image is encoding. The rate must still age.
+    perMinute = 4.5;
+    await page.clock.fastForward(16_000);
+    await expect(activity).toContainText("4.5");
     await page.locator(".group-info").click();
     await expect(page.locator(".job-size")).toHaveText(
       Array(3).fill("原始大小未知"),

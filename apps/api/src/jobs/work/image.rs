@@ -18,17 +18,16 @@ impl Task<'_> {
             .app
             .resources
             .reserve(None, self.orig.size, false)
-            .await;
+            .await?;
         let budget = crate::jobs::Resources::decode_budget(&memory, self.orig.size);
         if budget == 0 {
-            return Err(Failure::ImageTooLarge.into());
+            return Err(memory.failure(Failure::ImageTooLarge));
         }
         let data = self.image_bytes().await?;
-        Ok(tokio::task::spawn_blocking(move || {
-            let _permit = memory;
-            yo_media::thumbnail_with_budget(&data, budget)
+        tokio::task::spawn_blocking(move || {
+            yo_media::thumbnail_with_budget(&data, budget).map_err(|e| memory.failure(e))
         })
-        .await??)
+        .await?
     }
 
     pub(super) async fn image_bytes(&self) -> Result<Vec<u8>> {
@@ -93,8 +92,8 @@ impl Task<'_> {
                 } else {
                     let bytes = self.image_bytes().await?;
                     let (w, h, _) = tokio::task::spawn_blocking(move || {
-                        let _permit = memory;
                         yo_media::thumbnail_with_budget(&bytes, budget)
+                            .map_err(|e| memory.failure(e))
                     })
                     .await??;
                     self.meta(w, h, 0.).await?;
@@ -151,17 +150,14 @@ impl Task<'_> {
                     self.app
                         .resources
                         .reserve(area, self.orig.size, false)
-                        .await
+                        .await?
                 }
             };
             self.g.check()?;
-            if direct.is_some()
-                && area.is_none_or(|n| {
-                    n.saturating_mul(4)
-                        > crate::jobs::Resources::decode_budget(&memory, self.orig.size)
-                })
-            {
-                return Err(Failure::ImageTooLarge.into());
+            if area.is_none_or(|n| {
+                n.saturating_mul(4) > crate::jobs::Resources::decode_budget(&memory, self.orig.size)
+            }) {
+                return Err(memory.failure(Failure::ImageTooLarge));
             }
             self.stage(JobStage::Decoding);
             source_size = Some((info.width, info.height));
@@ -202,12 +198,12 @@ impl Task<'_> {
                     self.app
                         .resources
                         .reserve_picture(pixels, self.orig.size, &settings)
-                        .await
+                        .await?
                 }
             };
             self.g.check()?;
             if crate::jobs::Resources::decode_budget(&memory, self.orig.size) == 0 {
-                return Err(Failure::ImageTooLarge.into());
+                return Err(memory.failure(Failure::ImageTooLarge));
             }
             self.stage(JobStage::Reading);
             match &direct {
@@ -226,12 +222,12 @@ impl Task<'_> {
         let encoding = memory.clone();
         let trace = self.trace.clone();
         let mut out = tokio::task::spawn_blocking(move || {
-            let _permit = encoding;
             yo_media::picture_observed(data, output, width, quality, avif, budget, |s| {
                 if let Some(t) = &trace {
                     t.set(s.into());
                 }
             })
+            .map_err(|e| encoding.failure(e))
         })
         .await??;
         if direct.is_none() {

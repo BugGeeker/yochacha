@@ -50,7 +50,7 @@ impl Pool {
         if (is_video && !video) || self.active.values().any(|v| v.0 == a) {
             return Ok(false);
         }
-        let Some(slot) = app.resources.try_slot(cap) else {
+        let Some(slot) = app.resources.try_slot(cap, is_video) else {
             return Ok(false);
         };
         let grant = app.grants.read().await.get(&a).cloned();

@@ -75,7 +75,7 @@ async fn build(
     if app.resources.pressure() {
         return Ok(());
     }
-    let Some(permit) = app
+    let Some(Ok(permit)) = app
         .resources
         .reserve(
             Some(row.get::<i64, _>("pixels") as u64),
@@ -86,13 +86,18 @@ async fn build(
     else {
         return Ok(());
     };
+    let budget = crate::jobs::Resources::decode_budget(&permit, task.orig.size);
+    // Do not put a temporary lack of memory in the permanent skip cache.
+    if budget < (row.get::<i64, _>("pixels") as u64) * 3 {
+        return Ok(());
+    }
     let data = task.image_bytes().await?;
     if row.get::<&[u8], _>("digest") != &Sha256::digest(&data)[..] {
         return Ok(());
     }
     let preview = tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        yo_media::reading_preview(&data)
+        yo_media::reading_preview_with_budget(&data, budget)
     })
     .await?;
     if let Some(data) = preview {

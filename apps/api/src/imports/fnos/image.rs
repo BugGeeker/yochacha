@@ -15,11 +15,7 @@ pub(super) async fn process(
     settings: ImageSettings,
     ready: bool,
 ) -> Result<()> {
-    let _slot = tokio::select! {
-        _=p.cancel.cancelled()=>return Err(expired()),
-        s=app.resources.slot()=>s,
-    };
-    p.check()?;
+    let _slot = p.wait(app, app.resources.slot()).await?;
     let mut g = Grant::new(&p.owner, p.end, p.keys.get(a).cloned().ok_or_else(expired)?);
     g.cancel = p.cancel.child_token();
     if ready {

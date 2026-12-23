@@ -107,12 +107,11 @@ pub(super) async fn image(
     .await?;
     let pixels = yo_media::image_hint(&bytes);
     trace.set(crate::jobs::JobStage::WaitingResources);
-    let memory = tokio::select! {
-        _=p.cancel.cancelled()=>return Err(expired()),
-        m=app.resources.reserve_picture(pixels,size,settings)=>m,
-    };
+    let memory = p
+        .wait(app, app.resources.reserve_picture(pixels, size, settings))
+        .await??;
     if Resources::decode_budget(&memory, size) == 0 {
-        return Err(yo_media::Failure::ImageTooLarge.into());
+        return Err(memory.failure(yo_media::Failure::ImageTooLarge));
     }
     trace.set(crate::jobs::JobStage::Reading);
     bytes.reserve_exact(size as usize - bytes.len());

@@ -66,6 +66,9 @@ pub(in crate::jobs) async fn repair(
     }
     .await;
     u.check()?;
+    if matches!(result, Err(crate::jobs::resources::LOW_MEMORY)) {
+        return Err(crate::jobs::resources::LOW_MEMORY);
+    }
     if result.is_err() {
         sqlx::query("UPDATE preview_repairs SET failed=1 WHERE asset=?")
             .bind(a)

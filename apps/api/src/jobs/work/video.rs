@@ -77,7 +77,7 @@ impl Task<'_> {
         let info = src.probe().await?;
         let pixels = (info.width as u64).saturating_mul(info.height as u64);
         self.stage(JobStage::WaitingResources);
-        let _memory = self.app.resources.reserve(Some(pixels), 0, true).await;
+        let _memory = self.app.resources.reserve(Some(pixels), 0, true).await?;
         self.g.check()?;
         self.stage(JobStage::Previews);
         self.meta(info.width, info.height, info.duration).await?;

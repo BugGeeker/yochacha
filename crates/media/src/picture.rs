@@ -114,7 +114,7 @@ struct Decoded {
 }
 
 pub(crate) const MAX_IMAGE_SIDE: u32 = 16384;
-const MAX_IMAGE_BYTES: u64 = 512 << 20;
+pub const MAX_IMAGE_BYTES: u64 = 512 << 20;
 
 fn image_failure(error: image::ImageError) -> Failure {
     match error {
@@ -297,7 +297,7 @@ pub struct ImageHint {
 // This is only a scheduling hint. decode_limited enforces the actual dimensions.
 fn baseline_pixels(header: &[u8]) -> Option<u64> {
     let mut rest = header.strip_prefix(&[0xff, 0xd8])?;
-    let mut area = None;
+    let mut frame = None;
     loop {
         let &[0xff, marker, hi, lo, ..] = rest else {
             return None;
@@ -306,7 +306,7 @@ fn baseline_pixels(header: &[u8]) -> Option<u64> {
         let body = rest.get(4..len + 2)?;
         rest = &rest[len + 2..];
         match marker {
-            0xc0 if area.is_none() && body.len() == 15 && body[0] == 8 && body[5] == 3 => {
+            0xc0 if frame.is_none() && body.len() == 15 && body[0] == 8 && body[5] == 3 => {
                 let h = u16::from_be_bytes([body[1], body[2]]);
                 let w = u16::from_be_bytes([body[3], body[4]]);
                 if w == 0
@@ -317,9 +317,16 @@ fn baseline_pixels(header: &[u8]) -> Option<u64> {
                 {
                     return None;
                 }
-                area = Some(u64::from(w) * u64::from(h));
+                let ids = [body[6], body[9], body[12]];
+                if ids[0] == ids[1] || ids[1] == ids[2] || ids[0] == ids[2] {
+                    return None;
+                }
+                frame = Some((u64::from(w) * u64::from(h), ids));
             }
-            0xda if body.len() == 10 && body[0] == 3 && body[7..] == [0, 63, 0] => return area,
+            0xda if body.len() == 10 && body[0] == 3 && body[7..] == [0, 63, 0] => {
+                let (area, ids) = frame?;
+                return (ids == [body[1], body[3], body[5]]).then_some(area);
+            }
             0xc4 | 0xdb | 0xdd | 0xe0..=0xef | 0xfe => (),
             _ => return None,
         }
@@ -517,7 +524,11 @@ fn ordinary(img: &DynamicImage, space: Option<Space>, animated: bool) -> bool {
 
 /// Backfill only from a verified, static main file.
 pub fn reading_preview(input: &[u8]) -> Option<Vec<u8>> {
-    let decoded = decode(input).ok()?;
+    reading_preview_with_budget(input, 192 << 20)
+}
+
+pub fn reading_preview_with_budget(input: &[u8], budget: u64) -> Option<Vec<u8>> {
+    let decoded = decode_limited(input, budget.min(192 << 20)).ok()?;
     if !ordinary(
         &decoded.img,
         decoded.icc.as_deref().map(classify),
@@ -749,6 +760,12 @@ mod tests {
         assert_eq!(image_hint(&jpg).pixels, Some(128 * 96));
         assert!(!image_hint(&png()).baseline);
         let marker = jpg.windows(2).position(|w| w == [255, 192]).unwrap();
+        let scan = find_sos(&jpg, marker + 19).unwrap();
+        let mut inconsistent = jpg.clone();
+        inconsistent[scan + 5] = inconsistent[scan + 7];
+        assert!(!image_hint(&inconsistent).baseline);
+        inconsistent[marker + 10] = inconsistent[marker + 13];
+        assert!(!image_hint(&inconsistent).baseline);
         assert!(!image_hint(&jpg[..marker + 19]).baseline);
         jpg[marker + 1] = 194;
         assert!(!image_hint(&jpg).baseline);
@@ -810,6 +827,12 @@ mod tests {
         let image = image::load_from_memory(&cache).unwrap();
         assert_eq!((image.width(), image.height()), (960, 600));
         assert!(reading_preview(b"broken").is_none());
+        let mut buf = Cursor::new(Vec::new());
+        photo.write_to(&mut buf, ImageFormat::Jpeg).unwrap();
+        let mut jpeg = buf.into_inner();
+        jpeg.resize(100_000, 0);
+        assert!(reading_preview_with_budget(&jpeg, 1 << 20).is_none());
+        assert!(reading_preview_with_budget(&jpeg, 4 << 20).is_some());
     }
 
     #[test]

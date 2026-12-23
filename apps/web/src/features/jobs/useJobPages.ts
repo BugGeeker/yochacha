@@ -119,6 +119,15 @@ export function useJobPages(
     });
   }
   onMounted(reload);
+  // The rolling rate and ETA change even when a large encode stays in one
+  // stage. Ordinary event-driven refreshes restart this fallback timer.
+  watch([overview, data], ([visible, jobs], _, cleanup) => {
+    if (!visible || !jobs?.activity?.running) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden && !busy.value && !error.value) reload();
+    }, 15_000);
+    cleanup(() => window.clearInterval(timer));
+  });
   let pending = false;
   let languageChanged = false;
   watch(locale, () => {

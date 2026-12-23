@@ -11,6 +11,8 @@ pub(super) struct Memory {
     pub container: Option<u64>,
     pub free: Option<u64>,
     pub critical: bool,
+    // A missing controller reading must not erase a known, tighter bound.
+    pub incomplete: bool,
 }
 impl Memory {
     pub fn total(self) -> u64 {
@@ -61,6 +63,7 @@ fn cgroup(
 ) -> Memory {
     use std::fs::read_to_string;
     let mut container: Option<u64> = None;
+    let mut incomplete = free.is_none();
     let bytes = |p: &std::path::Path| {
         read_to_string(p)
             .ok()?
@@ -112,9 +115,10 @@ fn cgroup(
                         })
                         .unwrap_or_default()
                         >> 20;
-                    free = free.map(|v| v.min(max.saturating_sub(current.saturating_sub(cache))));
-                } else if max < host.unwrap_or(u64::MAX) {
-                    free = None;
+                    let available = max.saturating_sub(current.saturating_sub(cache));
+                    free = Some(free.map_or(available, |v| v.min(available)));
+                } else if max <= host.unwrap_or(u64::MAX) {
+                    incomplete = true;
                 }
             }
         }
@@ -124,6 +128,7 @@ fn cgroup(
         free,
         container: container.filter(|m| *m < (1 << 40)),
         critical: false,
+        incomplete,
     }
 }
 
@@ -134,8 +139,7 @@ pub(super) fn memory() -> Memory {
     };
     sys.refresh_memory_specifics(sysinfo::MemoryRefreshKind::nothing().with_ram());
     let host = (sys.total_memory() > 0).then_some(sys.total_memory() >> 20);
-    let free =
-        host.and_then(|_| (sys.available_memory() > 0).then_some(sys.available_memory() >> 20));
+    let free = host.map(|_| sys.available_memory() >> 20);
     #[cfg(target_os = "macos")]
     let critical = {
         let mut level = 0i32;
@@ -159,6 +163,7 @@ pub(super) fn memory() -> Memory {
         free,
         container: None,
         critical,
+        incomplete: false,
     }
 }
 
@@ -237,6 +242,13 @@ fn effective_cgroup_includes_parent_and_reclaimable_pages() {
         cgroup(Some(32768), Some(128), "0::/app", root).free,
         Some(128)
     );
+    std::fs::remove_file(root.join("app/memory.current")).unwrap();
+    let partial = cgroup(Some(32768), Some(128), "0::/app", root);
+    assert!(partial.incomplete && partial.tight());
+    assert_eq!(partial.free, Some(128));
+    let parent = cgroup(Some(32768), None, "0::/app", root);
+    assert!(parent.incomplete);
+    assert_eq!(parent.free, Some(16384 - 14000 + 1024));
     create_dir(root.join("memory")).unwrap();
     put("memory/memory.limit_in_bytes", 4096);
     put("memory/memory.usage_in_bytes", 3800);

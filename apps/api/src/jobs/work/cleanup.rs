@@ -134,9 +134,14 @@ pub(in crate::jobs) async fn migrate_one(
                 wrapped: v.get("wrapped"),
             },
         };
-        if let Ok(check) = t.check_legacy(v.get("mime")).await {
-            chosen = Some((v, check));
-            break;
+        match t.check_legacy(v.get("mime")).await {
+            Ok(check) => {
+                chosen = Some((v, check));
+                break;
+            }
+            // Memory pressure says nothing about the integrity of the preferred file.
+            Err(e) if e == crate::jobs::resources::LOW_MEMORY => return Err(e),
+            Err(_) => (),
         }
     }
     u.check()?;

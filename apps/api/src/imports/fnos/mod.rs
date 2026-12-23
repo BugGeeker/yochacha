@@ -127,6 +127,20 @@ pub(super) struct Permit {
     epoch: i64,
 }
 impl Permit {
+    // Waiting for resources must not pin the backup read lock during a restore.
+    async fn wait<T>(&self, app: &App, work: impl Future<Output = T>) -> Result<T> {
+        let value = tokio::select! {
+            biased;
+            _ = self.cancel.cancelled() => return Err(expired()),
+            _ = app.backup.wait_for_pause() => return Err(crate::http::error::conflict("恢复期间暂停上传")),
+            value = work => value,
+        };
+        self.check()?;
+        if app.backup.paused() {
+            return Err(crate::http::error::conflict("恢复期间暂停上传"));
+        }
+        Ok(value)
+    }
     pub async fn check_roots<'a>(&self, used: impl IntoIterator<Item = &'a str>) -> Result<()> {
         let roots = paths::roots(&self.owner, self.epoch).await?;
         if used.into_iter().any(|root| !roots.contains_key(root)) {
@@ -300,9 +314,8 @@ mod tests {
         assert!(old.is_cancelled());
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn permit_expires_even_if_wall_clock_stands_still() {
-        let permit = Permit {
+    fn test_permit() -> Permit {
+        Permit {
             owner: "u".into(),
             task: "t".into(),
             encrypted: false,
@@ -311,7 +324,41 @@ mod tests {
             end: now() + 3600,
             deadline: tokio::time::Instant::now() + std::time::Duration::from_secs(2),
             epoch: 1,
-        };
+        }
+    }
+
+    #[tokio::test]
+    async fn maintenance_and_revocation_interrupt_resource_waits() {
+        use crate::{backup::Control, bootstrap::open_library, http::error::conflict};
+        use futures_util::FutureExt;
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let control = Control::init(root.into(), root.join("objects"), Default::default())
+            .await
+            .unwrap();
+        let app = open_library(control, false).await.unwrap();
+        tokio::time::pause();
+        let p = test_permit();
+        let semaphore = Semaphore::new(0);
+        let mut pending = std::pin::pin!(p.wait(&app, semaphore.acquire()));
+        assert!(pending.as_mut().now_or_never().is_none());
+        p.cancel.cancel();
+        assert_eq!(pending.await.unwrap_err(), expired());
+        let p = test_permit();
+        let mut pending = std::pin::pin!(p.wait(&app, semaphore.acquire()));
+        assert!(pending.as_mut().now_or_never().is_none());
+        app.backup.pause_for_test();
+        tokio::time::advance(std::time::Duration::from_millis(301)).await;
+        assert_eq!(pending.await.unwrap_err(), conflict("恢复期间暂停上传"));
+        // Even an immediately ready slot must not start work in maintenance.
+        semaphore.add_permits(1);
+        assert!(p.wait(&app, semaphore.acquire()).await.is_err());
+        assert_eq!(semaphore.available_permits(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn permit_expires_even_if_wall_clock_stands_still() {
+        let permit = test_permit();
         assert!(permit.check().is_ok());
         tokio::time::advance(std::time::Duration::from_secs(2)).await;
         assert!(permit.check().is_err());

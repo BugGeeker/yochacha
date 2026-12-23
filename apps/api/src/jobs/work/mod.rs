@@ -98,6 +98,7 @@ impl Outcome {
 }
 
 pub async fn run(app: &App, a: &str, g: &Grant) -> Result<()> {
+    let _measuring = app.resources.rates.started(&g.owner);
     let row=sqlx::query("SELECT v.id,v.size,v.wrapped,v.mime,i.processing FROM variants v JOIN assets a ON v.asset=a.id JOIN imports i ON a.batch=i.id WHERE v.asset=? AND v.purpose='source'").bind(a).fetch_one(&app.db).await?;
     let t = Task {
         trace: Some(crate::jobs::Trace::start(app, g, a)),

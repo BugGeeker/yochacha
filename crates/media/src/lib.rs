@@ -9,8 +9,9 @@ mod reading;
 mod tools;
 pub use ffmpeg::{Info, Source};
 pub use picture::{
-    ImageHint, Output, Picture, PictureStage, image_hint, image_pixels, picture, picture_observed,
-    picture_with_budget, profile_picture, reading_preview, thumbnail, thumbnail_with_budget,
+    ImageHint, MAX_IMAGE_BYTES, Output, Picture, PictureStage, image_hint, image_pixels, picture,
+    picture_observed, picture_with_budget, profile_picture, reading_preview,
+    reading_preview_with_budget, thumbnail, thumbnail_with_budget,
 };
 use std::io::Error;
 pub use tools::{command, missing_tools};
