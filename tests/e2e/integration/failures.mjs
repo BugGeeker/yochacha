@@ -21,8 +21,19 @@ const marker = join(dir, "fail");
 await writeFile(
   join(dir, "ffmpeg"),
   `#!/bin/sh
+mode=$(cat '${marker}' 2>/dev/null)
+case "$mode $* " in
+  short*" -protocol_whitelist pipe "*|short-both*" -progress pipe:1 "*)
+    cat >/dev/null
+    printf 'frame=24\\nout_time_us=1000000\\nprogress=end\\n'
+    exit 0 ;;
+  short*" -f null - "*) touch '${dir}/stored-short' ;;
+esac
 for opt in "$@"; do
- if [ "$opt" = "libx264" ] && [ "$(cat '${marker}')" = "hold" ]; then
+ if [ "$opt" = "null" ] && [ "$mode" = "pipe" ]; then
+   touch '${dir}/stored-decode'
+ fi
+ if [ "$opt" = "libx264" ] && [ "$mode" = "hold" ]; then
    if mkdir '${dir}/first' 2>/dev/null; then
      while [ ! -f '${dir}/resume' ]; do sleep 0.1; done
    else
@@ -30,7 +41,7 @@ for opt in "$@"; do
      exec sleep 30
    fi
  fi
- if [ "$opt" = "$(cat '${marker}')" ]; then exit 1; fi
+ if [ "$opt" = "$mode" ]; then exit 1; fi
 done
 exec '${binary}' "$@"
 `,
@@ -375,6 +386,34 @@ try {
   } finally {
     db.close();
   }
+  // Only the streaming decoder has the single-protocol allowlist "pipe".
+  // If it exits early, also require a successful decode of the stored MP4.
+  // On smaller hosts this is the normal serial verification path.
+  await a(
+    "admin/settings",
+    { encrypted: false, hours: 24, performance: "fast" },
+    "PATCH",
+  );
+  for (const mode of ["pipe", "short"]) {
+    await writeFile(marker, mode);
+    const checked = await importFile(a, src, mode + ".mp4", "", "video", {
+      video: { format: "av1" },
+    });
+    assert.equal((await published(a, checked)).outcome, "transcoded");
+    await readFile(
+      join(dir, mode === "pipe" ? "stored-decode" : "stored-short"),
+    );
+  }
+  // Neither AV1 check covers the two-second fixture. Validate and retain
+  // the source even when both decoder processes report success.
+  await writeFile(marker, "short-both");
+  const short = await importFile(a, src, "short-both.mp4", "", "video", {
+    video: { format: "av1" },
+  });
+  const kept = await published(a, short);
+  assert.equal(kept.outcome, "kept");
+  assert(kept.notice);
+  assert((await get(short, await playback(short))).equals(src));
   // Preview while the first real encoder is held. Publish that item, then
   // discard the next running encoder and its queued sibling in one request.
   await a(

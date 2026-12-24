@@ -9,6 +9,8 @@ use std::{
 };
 use tokio::sync::Notify;
 
+mod av1;
+
 pub(super) const LOW_MEMORY: Error = Error(
     axum::http::StatusCode::CONFLICT,
     "可用内存不足，请释放内存后重试",
@@ -99,7 +101,6 @@ impl State {
         }
     }
     fn acquire(&mut self, cost: Cost) -> Option<Allocation> {
-        self.refresh();
         let budget = self.budget();
         // Re-evaluate the mode and headroom even for an already queued image.
         let rgb = cost
@@ -329,16 +330,28 @@ impl Resources {
         self.claim(cost).await
     }
     async fn claim(&self, cost: Cost) -> Result<Arc<Reservation>> {
+        self.claim_with(|state| state.acquire(cost).map(|a| (a, ())))
+            .await
+            .map(|(permit, ())| permit)
+    }
+    async fn claim_with<T>(
+        &self,
+        attempt: impl Fn(&mut State) -> Option<(Allocation, T)>,
+    ) -> Result<(Arc<Reservation>, T)> {
         let _turn = self.ledger.queue.lock().await;
         let mut idle_since = None;
         loop {
             {
                 let mut state = self.ledger.state.lock().unwrap();
-                if let Some(allocation) = state.acquire(cost) {
-                    return Ok(Arc::new(Reservation {
+                // Re-evaluate both the encoder choice and its charge against
+                // one fresh snapshot after each wait, under the same lock.
+                state.refresh();
+                if let Some((allocation, plan)) = attempt(&mut state) {
+                    let permit = Arc::new(Reservation {
                         ledger: self.ledger.clone(),
                         allocation,
-                    }));
+                    });
+                    return Ok((permit, plan));
                 }
                 // Never time out behind another codec. With no holders, only
                 // external pressure can improve, so bound head-of-line delay.

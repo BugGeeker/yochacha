@@ -7,7 +7,7 @@ pub use iso::{iso_media, simple_avif};
 mod picture;
 mod reading;
 mod tools;
-pub use ffmpeg::{Info, Source};
+pub use ffmpeg::{Av1Plan, Info, Source, VideoCheck, VideoEncoder};
 pub use picture::{
     ImageHint, MAX_IMAGE_BYTES, Output, Picture, PictureStage, image_hint, image_pixels, picture,
     picture_observed, picture_with_budget, profile_picture, reading_preview,

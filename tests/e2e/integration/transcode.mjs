@@ -108,7 +108,7 @@ try {
   await commit(old);
   assert.deepEqual(await profile(), settings);
   await main(batch.items[0], "webp", 302);
-  await main(batch.items[1], "av1", 320);
+  const av1 = await main(batch.items[1], "av1", 320);
   assert((await main(old.items[0], "png", 604, "kept")).equals(image));
   const id = await importFile(r, image, "small.png", "", "image", {
     image: { format: "original", maxWidth: 302, quality: 68 },
@@ -237,6 +237,34 @@ try {
     1280,
     "resized",
   );
+  // Automatic AV1 on a compatible MP4 must still bypass the encoder.
+  assert(
+    (
+      await main(
+        await importFile(r, av1, "match-av1.mp4", "", "video", {
+          video: { format: "av1" },
+        }),
+        "av1",
+        320,
+        "kept",
+      )
+    ).equals(av1),
+  );
+  for (const performance of ["eco", "fast"]) {
+    await r(
+      "admin/settings",
+      { encrypted: true, hours: 24, performance },
+      "PATCH",
+    );
+    await main(
+      await importFile(r, hd, "convert.mp4", "", "video", {
+        video: { format: "av1" },
+      }),
+      "av1",
+      1600,
+    );
+    assert.equal((await r("admin/resources")).reservedMib, 0);
+  }
   console.log(
     "PASS batch settings, cross-session preference, publication, AVIF input, single-file codecs and thumbnails",
   );

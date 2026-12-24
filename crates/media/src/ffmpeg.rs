@@ -9,6 +9,137 @@ use tokio::{
     process::Child,
 };
 use yo_storage::Writer;
+
+// SVT-AV1 3+ interprets lp as a parallelism level. Older versions interpret
+// the same bounded values as logical processor counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Av1Plan {
+    L1,
+    L2,
+    L3,
+    L3WithCheck,
+    L4WithCheck,
+}
+
+impl Av1Plan {
+    pub fn checks_in_parallel(self) -> bool {
+        matches!(self, Self::L3WithCheck | Self::L4WithCheck)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VideoEncoder {
+    H264,
+    Av1(Av1Plan),
+}
+impl VideoEncoder {
+    fn decode_threads(self) -> &'static str {
+        match self {
+            Self::Av1(Av1Plan::L1) => "1",
+            Self::Av1(Av1Plan::L3 | Av1Plan::L3WithCheck | Av1Plan::L4WithCheck) => "4",
+            Self::H264 | Self::Av1(Av1Plan::L2) => "2",
+        }
+    }
+    fn verify_threads(self) -> &'static str {
+        // Serial verification (including fallback) runs after encoding.
+        match self {
+            Self::Av1(Av1Plan::L4WithCheck | Av1Plan::L3WithCheck) => "8",
+            Self::Av1(Av1Plan::L3) => "6",
+            _ => self.decode_threads(),
+        }
+    }
+}
+
+// Request final progress even for short clips. Limit intermediate reports
+// to one per day to keep stdout small while feeding a long input.
+const MP4_CHECK: &[&str] = &[
+    "-nostats",
+    "-stats_period",
+    "86400",
+    "-progress",
+    "pipe:1",
+    "-abort_on",
+    "empty_output_stream",
+    "-map",
+    "0:v:0",
+    "-map",
+    "0:a:0?",
+    "-f",
+    "null",
+    "-",
+];
+
+// FFmpeg can exit successfully at the end of any complete MP4 fragment.
+// Only the final record counts; ignore any earlier progress snapshots.
+fn decoded_seconds(report: &[u8]) -> Option<f64> {
+    let report = std::str::from_utf8(report).ok()?;
+    let mut lines = report.lines().rev();
+    if lines.next()? != "progress=end" {
+        return None;
+    }
+    let (mut frames, mut micros) = (None, None);
+    for line in lines.take_while(|line| !line.starts_with("progress=")) {
+        if let Some(n) = line.strip_prefix("frame=") {
+            frames = n.trim().parse::<u64>().ok();
+        } else if let Some(t) = line.strip_prefix("out_time_us=") {
+            micros = t.trim().parse::<u64>().ok();
+        }
+    }
+    let micros = micros?;
+    if frames? == 0 || micros == 0 {
+        return None;
+    }
+    Some(micros as f64 / 1_000_000.)
+}
+
+#[test]
+fn requires_complete_final_decode_report() {
+    assert_eq!(
+        decoded_seconds(b"frame= 24\r\nout_time_us=1000000\r\nprogress=end\r\n"),
+        Some(1.)
+    );
+    for bad in [
+        &b""[..],
+        b"frame=0\nout_time_us=1000000\nprogress=end\n",
+        b"frame=12\nout_time_us=N/A\nprogress=end\n",
+        b"frame=12\nout_time_us=500000\nprogress=continue\n",
+        b"frame=2\nout_time_us=100000\nprogress=continue\nframe=12\nprogress=end\n",
+    ] {
+        assert_eq!(decoded_seconds(bad), None);
+    }
+}
+
+#[must_use]
+pub struct VideoCheck {
+    encoder: VideoEncoder,
+    decoded: Option<f64>,
+}
+
+impl VideoCheck {
+    pub async fn verify(self, stored: &Source, duration: f64) -> Result<()> {
+        if self.encoder == VideoEncoder::H264 {
+            return stored.validate().await;
+        }
+        // Match the duration tolerance used when probing the candidate.
+        let covers = |end: f64| (end - duration).abs() <= 0.5;
+        if self.decoded.is_some_and(covers) {
+            return Ok(());
+        }
+        let report = stored
+            .small(
+                "ffmpeg",
+                &["-xerror", "-threads", self.encoder.verify_threads()],
+                MP4_CHECK,
+            )
+            .await?;
+        if decoded_seconds(&report).is_some_and(covers) {
+            Ok(())
+        } else {
+            Err(Failure::Verify)
+        }
+    }
+}
+
 pub struct Source {
     pub url: String,
     pub authorization: String,
@@ -341,13 +472,14 @@ impl Source {
         .await?;
         Ok(())
     }
+    /// Complete verification against the probed duration of the stored MP4.
     pub async fn video(
         &self,
-        av1: bool,
+        encoder: VideoEncoder,
         crf: u8,
         dimensions: (i64, i64),
         writer: &mut Writer,
-    ) -> Result<()> {
+    ) -> Result<VideoCheck> {
         let quality = crf.to_string();
         let filter = format!(
             "scale={}:{}:flags=lanczos,setsar=1",
@@ -367,7 +499,7 @@ impl Source {
             "-g",
             "60",
         ];
-        if av1 {
+        if let VideoEncoder::Av1(level) = encoder {
             args.extend([
                 "-c:v",
                 "libsvtav1",
@@ -376,7 +508,12 @@ impl Source {
                 "-crf",
                 &quality,
                 "-svtav1-params",
-                "lp=2",
+                match level {
+                    Av1Plan::L1 => "lp=1",
+                    Av1Plan::L2 => "lp=2",
+                    Av1Plan::L3 | Av1Plan::L3WithCheck => "lp=3",
+                    Av1Plan::L4WithCheck => "lp=4",
+                },
             ])
         } else {
             args.extend([
@@ -408,12 +545,22 @@ impl Source {
         let mut p = self
             .spawn(
                 "ffmpeg",
-                &["-xerror", "-threads", "2", "-filter_threads", "2"],
+                &[
+                    "-xerror",
+                    "-threads",
+                    encoder.decode_threads(),
+                    "-filter_threads",
+                    "2",
+                ],
                 &args,
                 None,
             )
             .await?;
         let mut stdout = p.stdout.take().ok_or(Failure::Encode)?;
+        let mut check = match encoder {
+            VideoEncoder::Av1(plan) if plan.checks_in_parallel() => StreamCheck::start().ok(),
+            _ => None,
+        };
         let mut buf = vec![0u8; 64 * 1024];
         loop {
             let n = stdout.read(&mut buf).await?;
@@ -421,6 +568,11 @@ impl Source {
                 break;
             }
             writer.push(&buf[..n]).await?;
+            if let Some(child) = &mut check
+                && !child.feed(&buf[..n]).await
+            {
+                check = None;
+            }
         }
         let status = p.wait().await?;
         if !status.success() {
@@ -428,7 +580,82 @@ impl Source {
             eprintln!("视频编码失败 {status}");
             return Err(Failure::Encode);
         }
-        Ok(())
+        let decoded = match check {
+            Some(child) => child.finish().await,
+            None => None,
+        };
+        Ok(VideoCheck { encoder, decoded })
+    }
+}
+
+// Only our own fragmented MP4 is piped to this decoder. Backpressure keeps
+// the queue bounded; a broken or stalled pipe falls back to the stored file.
+// Dropping the encode future kills both children, including on vault lock.
+struct StreamCheck {
+    child: Child,
+    input: tokio::process::ChildStdin,
+}
+
+impl StreamCheck {
+    const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+    fn start() -> std::io::Result<Self> {
+        let mut child = crate::tools::ff_command("ffmpeg")
+            .args([
+                "-nostdin",
+                "-v",
+                "error",
+                "-xerror",
+                "-threads",
+                "2",
+                "-protocol_whitelist",
+                "pipe",
+                "-f",
+                "mov",
+                "-i",
+                "pipe:0",
+            ])
+            .args(MP4_CHECK)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()?;
+        let input = child
+            .stdin
+            .take()
+            .ok_or_else(|| Error::other("missing FFmpeg stdin"))?;
+        Ok(Self { child, input })
+    }
+
+    async fn feed(&mut self, bytes: &[u8]) -> bool {
+        matches!(
+            tokio::time::timeout(Self::TIMEOUT, self.input.write_all(bytes)).await,
+            Ok(Ok(()))
+        )
+    }
+
+    async fn finish(mut self) -> Option<f64> {
+        drop(self.input);
+        let read = async {
+            let mut report = Vec::new();
+            let n = self
+                .child
+                .stdout
+                .take()?
+                .take(4096)
+                .read_to_end(&mut report)
+                .await
+                .ok()?;
+            if n >= 4096 || !self.child.wait().await.ok()?.success() {
+                return None;
+            }
+            decoded_seconds(&report)
+        };
+        tokio::time::timeout(Self::TIMEOUT, read)
+            .await
+            .ok()
+            .flatten()
     }
 }
 
