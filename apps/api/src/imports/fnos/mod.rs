@@ -29,6 +29,19 @@ pub(crate) fn enabled() -> bool {
         && std::env::var("YOCHACHA_FPK").as_deref() == Ok("1")
         && std::env::var_os("TRIM_APPDEST").is_some()
 }
+pub(crate) const MEDIA_RESERVE: u64 = 512 << 20;
+
+// Source bytes are an estimate. Transcodes, previews and concurrent jobs
+// can still change the cost, so the object writer checks each block too.
+fn check_space(app: &App, bytes: u64) -> Result<()> {
+    if crate::backup::free(&app.backup.media())? < bytes.saturating_add(MEDIA_RESERVE)
+        || crate::backup::free(&app.backup.data())? < 128 << 20
+    {
+        return Err(crate::http::error::FULL);
+    }
+    Ok(())
+}
+
 pub(crate) struct Runtime {
     scans: Mutex<HashMap<String, Arc<browse::Scan>>>,
     tokens: Mutex<HashMap<String, CancellationToken>>,

@@ -1,0 +1,69 @@
+#!/bin/bash
+# Sourced by main under service.lock. Never create a missing mount or
+# silently reopen an old default library after an upgrade.
+media_config="$var/media.path"
+default_media="$YOCHACHA_DATA/objects"
+current_media="$default_media"
+if [[ -e "$media_config" ]]; then
+    IFS= read -r current_media < "$media_config" || fail "无法读取媒体目录配置。"
+    [[ "$current_media" == */objects ]] || fail "媒体目录配置无效。"
+fi
+requested=${wizard_media_dir:-}
+case "$requested" in
+    "") media="$current_media" ;;
+    default) media="$default_media" ;;
+    *) media="${requested%/}/objects" ;;
+esac
+if [[ "$media" != "$default_media" ]]; then
+    parent=${media%/objects}
+    [[ "$parent" =~ ^/vol[0-9]+/.+ && "$parent" != *[[:cntrl:]]* &&
+       -d "$parent" && -r "$parent" && -w "$parent" && -x "$parent" &&
+       "$(realpath -e -- "$parent")" == "$parent" &&
+       "$parent/" != "$(realpath -e -- "$var")/"* ]] ||
+        fail "媒体目录必须是 /vol数字/ 下已挂载、可读写的独立目录，不能使用链接或应用数据目录。"
+fi
+if [[ "$current_media" != "$default_media" ]]; then
+    [[ -d "$current_media" && ! -L "$current_media" &&
+       -r "$current_media" && -w "$current_media" && -x "$current_media" &&
+       "$(realpath -e -- "$current_media")" == "$current_media" &&
+       -f "$var/media.id" && -f "${current_media%/objects}/.yochacha-id" ]] &&
+        cmp -s "$var/media.id" "${current_media%/objects}/.yochacha-id" ||
+        fail "原媒体目录缺失或标记不匹配，请检查挂载和权限。"
+fi
+if [[ "$media" != "$current_media" ]]; then
+    running && fail "请先停止私匣，复制媒体文件后再更改媒体目录。"
+    [[ ! -L "$media" ]] || fail "媒体目录不能是符号链接。"
+    if [[ -d "$current_media" ]]; then
+        if [[ ! -e "$media" && ! -L "$media" ]]; then
+            first=$(find "$current_media" -mindepth 1 -print -quit) || storage_error
+            if [[ -z "$first" ]]; then mkdir -- "$media" || storage_error; fi
+        fi
+        # The operator copies existing objects offline; never remove the source.
+        [[ -d "$media" ]] && special=$(find "$media" ! -type d ! -type f -print -quit) &&
+            [[ -z "$special" ]] &&
+            diff -qr --no-dereference -- "$current_media" "$media" >/dev/null ||
+            fail "请在停服后将原 objects 目录完整复制到目标目录，再重新配置。"
+    elif [[ -e "$YOCHACHA_DATA/transfers/control.sqlite" || -e "$YOCHACHA_DATA/library.sqlite" ]]; then
+        fail "原媒体目录缺失，请检查挂载后重试。"
+    else
+        mkdir -- "$media" || fail "请为新图库选择可写且不含 objects 的空目录。"
+    fi
+    [[ -r "$media" && -w "$media" && -x "$media" ]] || fail "媒体目录不可读写。"
+    if [[ "$media" != "$default_media" ]]; then
+        if [[ ! -f "$var/media.id" ]]; then
+            cat /proc/sys/kernel/random/uuid > "$var/media.id" || storage_error
+        fi
+        marker="$parent/.yochacha-id"
+        if [[ ! -e "$marker" ]]; then
+            (set -C; cat "$var/media.id" > "$marker") || storage_error
+        fi
+        [[ -f "$marker" && ! -L "$marker" ]] && cmp -s "$var/media.id" "$marker" ||
+            fail "此目录已用于其他图库。"
+    fi
+    if [[ "$media" == "$default_media" ]]; then
+        rm -f "$media_config" || storage_error
+    else
+        printf '%s\n' "$media" > "$media_config.tmp" && mv -f "$media_config.tmp" "$media_config" || storage_error
+    fi
+fi
+export YOCHACHA_MEDIA="$media"

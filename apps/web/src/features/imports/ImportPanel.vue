@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import PdfDraft from "./PdfDraft.vue";
-import { ref } from "vue";
+import { computed, ref, watch } from "vue";
+import { bytes } from "../../shared/format";
 import FnosFilePicker from "../../shared/fnos/FnosFilePicker.vue";
 import {
   HardDrive,
@@ -72,6 +73,17 @@ const {
   skipped,
   unreadable,
 } = useImport(props.creator, props.collection, props.studio);
+const sourceSize = computed(() =>
+  bytes(entries.value.reduce((sum, entry) => sum + entry.file.size, 0)),
+);
+watch(
+  error,
+  (value) => {
+    if (value && content.value)
+      content.value.scrollTop = content.value.scrollHeight;
+  },
+  { flush: "post" },
+);
 function close() {
   if (!busy.value && !request.value) emit("close");
 }
@@ -95,11 +107,11 @@ defineExpose({ accept });
             >{{ $t("从 fnOS 导入") }} ·
             {{ $t("{count} 项", { count: entries.length }) }}</strong
           >
-          <small>{{
-            $t(
-              "后台只读导入，退出登录后仍会继续。图片提交前请保持源文件和授权可用。",
-            )
-          }}</small>
+          <small
+            >{{
+              $t("原件共 {size}。每次导入都会保存副本。", { size: sourceSize })
+            }}<br />{{ $t("退出后仍会导入，请保留原件和授权。") }}</small
+          >
         </div>
         <div
           class="stack"

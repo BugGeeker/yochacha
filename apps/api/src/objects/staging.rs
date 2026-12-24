@@ -174,6 +174,12 @@ async fn forget_batch(app: &App, ids: &[&str]) -> Result<()> {
 pub async fn stage(app: &App, v: &str, key: Option<Key>) -> Result<yo_storage::Writer> {
     app.media_activity.record(1);
     let writer = app.store.write(v, key).await?;
+    #[cfg(unix)]
+    let writer = if crate::imports::fnos::enabled() {
+        writer.reserve_space(crate::imports::fnos::MEDIA_RESERVE)
+    } else {
+        writer
+    };
     sqlx::query("INSERT INTO staging VALUES(?)")
         .bind(v)
         .execute(&app.db)

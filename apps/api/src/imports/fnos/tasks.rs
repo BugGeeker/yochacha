@@ -108,6 +108,11 @@ pub(super) async fn start(
         return Ok(Json(Id { id }));
     }
     let scan = browse::get(&app, &u, epoch, &req.scan)?;
+    let bytes = req.order.iter().try_fold(0_u64, |total, &index| {
+        let item = scan.items.get(index).ok_or_else(|| bad("请求参数无效"))?;
+        Ok::<_, crate::http::error::Error>(total.saturating_add(item.size))
+    })?;
+    super::check_space(&app, bytes)?;
     let title = req.title.clone().or_else(|| {
         let mut names = std::collections::BTreeSet::new();
         for &n in &req.order {

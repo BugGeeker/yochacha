@@ -167,6 +167,7 @@ async fn process(
     let ready = r.get::<bool, _>("ready");
     let stamp: String = r.get("stamp");
     p.check()?;
+    super::check_space(app, 0)?;
     let result = if ready && r.get::<bool, _>("copied") {
         // Pre-upgrade images and ordinary video/PDF uploads already have a source.
         Ok(())

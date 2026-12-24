@@ -1,6 +1,6 @@
 [
   {
-    "stepTitle": "私匣网络设置",
+    "stepTitle": "私匣网络与存储设置",
     "items": [
       {
         "type": "text",
@@ -31,6 +31,16 @@
       {
         "type": "tips",
         "helpText": "建议勾选「监听 IPv6 网络」。如果你通过 IPv6 直连私匣，请务必勾选，否则升级后将无法通过 IPv6 访问。"
+      },
+      {
+        "type": "text",
+        "field": "wizard_media_dir",
+        "label": "媒体存储目录（可选）",
+        "initValue": ""
+      },
+      {
+        "type": "tips",
+        "helpText": "留空不变。填写专用可写目录，如 /vol2/私匣。迁移前请停服、备份并复制 objects。"
       }
     ]
   }

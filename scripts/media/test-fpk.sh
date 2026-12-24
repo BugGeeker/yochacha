@@ -32,4 +32,20 @@ docker run --rm --network none --platform "linux/$arch" \
     if test -f /pkgvar/service.log; then cat /pkgvar/service.log; fi
     exit 1
   fi
+  # The previous test left a populated, stopped library.
+  mkdir -p /vol2/media
+  chown yochacha /vol2/media
+  service() { runuser -u yochacha -- /pkg/cmd/main "$@"; }
+  export wizard_media_dir=/vol2/media
+  if service reconfigure; then echo "Accepted an empty replacement" >&2; exit 1; fi
+  cp -a /pkgvar/data/objects /vol2/media/
+  service reconfigure
+  unset wizard_media_dir
+  service start
+  service status
+  test "$(cat /pkgvar/media.path)" = /vol2/media/objects
+  service stop
+  mv /vol2/media /vol2/offline
+  if service start; then echo "Fell back to stale media" >&2; exit 1; fi
+
 '

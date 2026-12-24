@@ -40,6 +40,8 @@ impl Store {
         Ok(Writer {
             file,
             pending,
+            #[cfg(unix)]
+            reserve: 0,
             id: id.to_owned(),
             key,
             hash: Sha256::new(),
@@ -118,6 +120,8 @@ fn manifest(len: u64) -> Vec<u8> {
 pub struct Writer {
     file: File,
     pending: layout::Pending,
+    #[cfg(unix)]
+    reserve: u64,
     key: Option<Key>,
     id: String,
     hash: Sha256,
@@ -125,6 +129,12 @@ pub struct Writer {
     pub len: u64,
 }
 impl Writer {
+    #[cfg(unix)]
+    pub fn reserve_space(mut self, bytes: u64) -> Self {
+        self.reserve = bytes;
+        self
+    }
+
     pub async fn push(&mut self, mut data: &[u8]) -> Result<()> {
         self.hash.update(data);
         while !data.is_empty() {
@@ -140,6 +150,16 @@ impl Writer {
     async fn chunk(&mut self) -> Result<()> {
         if self.buf.is_empty() {
             return Ok(());
+        }
+        #[cfg(unix)]
+        if self.reserve != 0 {
+            // Check the open file, including the last block and encryption footer.
+            let stat = rustix::fs::fstatvfs(&self.file).map_err(io::Error::from)?;
+            let free = (stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64);
+            let need = (self.buf.len() + OVERHEAD + FOOTER) as u64;
+            if free < self.reserve.saturating_add(need) {
+                return Err(io::Error::from(io::ErrorKind::StorageFull).into());
+            }
         }
         if let Some(k) = self.key.as_ref() {
             let encrypted = seal(
@@ -218,6 +238,28 @@ mod tests {
         root.join(&name[..3]).join(name)
     }
     use super::*;
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn reserve_stops_full_blocks_and_short_final_writes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::init(tmp.path()).await.unwrap();
+        for len in [17, BLOCK] {
+            let id = Uuid::new_v4().to_string();
+            let mut writer = store
+                .write(&id, None)
+                .await
+                .unwrap()
+                .reserve_space(u64::MAX);
+            let error = if len == BLOCK {
+                writer.push(&vec![0; len]).await.unwrap_err()
+            } else {
+                writer.push(&vec![0; len]).await.unwrap();
+                writer.finish().await.unwrap_err()
+            };
+            assert!(matches!(error, Error::Io(e) if e.kind() == io::ErrorKind::StorageFull));
+        }
+    }
+
     #[tokio::test]
     async fn plain_ranges_read_only_requested_bytes_and_stop_at_block_boundaries() {
         let tmp = tempfile::tempdir().unwrap();

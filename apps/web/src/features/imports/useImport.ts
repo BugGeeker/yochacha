@@ -450,7 +450,13 @@ export function useImport(creator = "", collection = "", studio = "") {
           }),
           request: scan.value,
         };
-        await startFnosImport({ body }, controller.signal);
+        try {
+          await startFnosImport({ body }, controller.signal);
+        } catch (e) {
+          if (e instanceof ApiError && e.status === 507)
+            throw Error("空间不足，请少选文件或释放空间。");
+          throw e;
+        }
         scan.value = "";
         success();
         return;

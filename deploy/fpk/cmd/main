@@ -65,11 +65,15 @@ if [[ "$1" == stop ]]; then
     stop_service || fail "私匣未能及时停止，请检查进程与磁盘状态。详见 $log。"
     exit 0
 fi
-if [[ "$1" == reconfigure ]] && ! running; then exit 0; fi
-export YOCHACHA_DATA="$var/data"
 if (( EUID == 0 )) || [[ $(id -un) != yochacha ]]; then
     fail "私匣运行账号错误，请检查应用权限。"
 fi
+storage_error() {
+    fail "无法写入私匣服务文件，请检查 $var 的读写权限、可用空间和磁盘状态。"
+}
+export YOCHACHA_DATA="$var/data"
+source "$(dirname "$0")/media"
+if [[ "$1" == reconfigure ]] && ! running; then exit 0; fi
 # Keep the user's choice even when the system only supports IPv4.
 case "${wizard_listen_ipv6:-}" in
     1|'["1"]'|'[1]') export YOCHACHA_FPK_IPV6=1 ;;
@@ -103,9 +107,6 @@ export YOCHACHA_FPK=1
 export YOCHACHA_FPK_READY="$readyfile"
 export YOCHACHA_SECURE=0
 if [[ -f "$var/https-only" ]]; then export YOCHACHA_SECURE=1; fi
-storage_error() {
-    fail "无法写入私匣服务文件，请检查 $var 的读写权限、可用空间和磁盘状态。"
-}
 ready() {
     local owner
     [[ -r "$readyfile" ]] && read -r owner <"$readyfile" && [[ $owner == "$child" ]]

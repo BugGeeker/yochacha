@@ -53,7 +53,7 @@ async fn private(path: &FsPath) -> Result<()> {
 }
 
 #[cfg(windows)]
-fn free(path: &FsPath) -> Result<u64> {
+pub(crate) fn free(path: &FsPath) -> Result<u64> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
     let path = path
@@ -78,7 +78,7 @@ fn free(path: &FsPath) -> Result<u64> {
 }
 
 #[cfg(unix)]
-fn free(path: &FsPath) -> Result<u64> {
+pub(crate) fn free(path: &FsPath) -> Result<u64> {
     let v = rustix::fs::statvfs(path).map_err(std::io::Error::from)?;
     Ok((v.f_bavail as u64).saturating_mul(v.f_frsize as u64))
 }

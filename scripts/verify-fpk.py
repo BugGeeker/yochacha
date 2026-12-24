@@ -72,9 +72,14 @@ def check_payload(files, version, platform):
     privilege = json.loads(files["config/privilege"])
     require(privilege == {"defaults": {"run-as": "package"}, "username": "yochacha",
                           "groupname": "yochacha"}, "Unexpected service privileges")
+    require(b"export YOCHACHA_MEDIA=" in files["cmd/media"] and b'/media"' in files["cmd/main"],
+            "Missing FPK media directory configuration")
     port = "${wizard_port}"
     for step in ("install", "config", "upgrade"):
         items = json.loads(files["wizard/" + step])[0]["items"]
+        media, = [item for item in items if item.get("field") == "wizard_media_dir"]
+        require(media["type"] == "text" and media["initValue"] == "",
+                "Media override must be optional in " + step)
         ipv6, = [item for item in items if item.get("field") == "wizard_listen_ipv6"]
         require(ipv6["type"] == "checkbox" and ipv6["initValue"] == ""
                 and [opt["value"] for opt in ipv6["options"]] == ["1"],

@@ -115,12 +115,28 @@ test("FPK 成员开关、未授权提示、跨目录混选和后台任务", asyn
     }
     await page.setViewportSize({ width: 375, height: 740 });
     await button("确认选择").click();
+    await expect(
+      page.getByText(/原件共 .+。每次导入都会保存副本/),
+    ).toBeVisible();
     const book = page.locator("details").filter({ hasText: "Book" });
     await book.locator("summary").click();
     await book.getByLabel("作品集名称").fill("Edited");
     await book.getByRole("button", { name: "移除" }).last().click();
     await expect(button("导入 4 项")).toBeEnabled({ timeout: 3000 });
     await expect(book.getByLabel("作品集名称")).toHaveValue("Edited");
+    await page.route(
+      "**/api/fnos/imports",
+      (route) =>
+        route.fulfill({
+          status: 507,
+          json: { code: "storage_full", message: "存储空间不足" },
+        }),
+      { times: 1 },
+    );
+    await button("导入 4 项").click();
+    await expect(page.getByText(/空间不足，请少选文件/)).toBeInViewport({
+      ratio: 1,
+    });
     await button("导入 4 项").click();
     await expect(page.getByRole("dialog", { name: "导入作品" })).toHaveCount(0);
     await page.setViewportSize({ width: 1200, height: 840 });
