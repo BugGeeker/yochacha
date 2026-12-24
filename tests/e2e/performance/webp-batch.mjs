@@ -1,5 +1,5 @@
 // Opt-in, isolated loopback libraries. Pass two release binaries and a local
-// baseline JPEG. Neither the source nor individual digests are logged.
+// baseline JPEG or a flat directory of JPEGs. Neither the source nor individual digests are logged.
 import { client, server, password } from "../support/api.mjs";
 import {
   copyFile,
@@ -7,6 +7,8 @@ import {
   mkdir,
   rm,
   readFile,
+  readdir,
+  stat,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -23,7 +25,14 @@ assert(source && binaries.length);
 // deterministic generated fixtures and exercise the 32-image commit boundary.
 // Exclude ordinary uploads and fnOS scan from timing. Verify main bytes after
 // playback decryption as well as stored dimensions and integrity of previews.
-const count = Number(process.env.YO_BENCH_SIZE ?? 36);
+const folder = (await stat(source)).isDirectory();
+const inputs = folder
+  ? (await readdir(source, { withFileTypes: true }))
+      .filter((f) => f.isFile() && /\.jpe?g$/i.test(f.name))
+      .map((f) => join(source, f.name))
+      .sort()
+  : undefined;
+const count = inputs?.length ?? Number(process.env.YO_BENCH_SIZE ?? 36);
 const allLarge = process.env.YO_BENCH_ALL_LARGE === "1";
 assert(Number.isInteger(count) && count > 0);
 const root = await mkdtemp(join(tmpdir(), "yo-webp-"));
@@ -55,12 +64,15 @@ async function run(binary, files, direct, encrypted) {
     );
     const n = files.length,
       processing = { image: { format: "webp" } };
-    let begin;
+    let begin,
+      scanMs = 0;
     if (direct) {
       const rootRef = (await a("fnos/roots")).items[0].source;
+      const scanStart = performance.now();
       const scan = await a("fnos/scans", {
         items: [{ ...rootRef, path: "batch" }],
       });
+      scanMs = performance.now() - scanStart;
       assert.equal(scan.total, n);
       begin = () =>
         a("fnos/imports", {
@@ -92,14 +104,25 @@ async function run(binary, files, direct, encrypted) {
       encoding,
       waiting,
       maxCpu,
-      nextSample = 0;
+      nextSample = 0,
+      previousEncoding = 0,
+      codecMs = 0;
     const gallery = [],
-      start = performance.now();
+      start = performance.now(),
+      timeout = Math.max(900000, n * 60000);
+    let last = start;
+    // Approximate the area under the sampled concurrency curve, including
+    // the partial intervals before the first sample and after the last.
+    function observe(now, active) {
+      codecMs += ((previousEncoding + active) * (now - last)) / 2;
+      previousEncoding = active;
+      last = now;
+    }
     await begin();
     while (true) {
       const r = check.get();
       assert(
-        !r.failed && !r.interrupted && performance.now() - start < 900000,
+        !r.failed && !r.interrupted && performance.now() - start < timeout,
         JSON.stringify(r),
       );
       if (r.n === n) break;
@@ -109,6 +132,8 @@ async function run(binary, files, direct, encrypted) {
       );
       const activity = (await a("jobs?grouped=true")).activity;
       if (activity?.encoding != null) {
+        const now = performance.now();
+        observe(now, activity.encoding);
         encoding = Math.max(encoding ?? 0, activity.encoding);
         waiting = Math.max(waiting ?? 0, activity.waitingResources);
         assert(
@@ -117,7 +142,13 @@ async function run(binary, files, direct, encrypted) {
         if (performance.now() >= nextSample) {
           const sample = await a("admin/resources");
           if (sample.cpu != null) maxCpu = Math.max(maxCpu ?? 0, sample.cpu);
-          nextSample = performance.now() + 3000;
+          if (process.env.YO_BENCH_TRACE === "1")
+            console.error(
+              JSON.stringify({ elapsed: Math.round(now - start), ...sample }),
+            );
+          nextSample =
+            performance.now() +
+            (process.env.YO_BENCH_TRACE === "1" ? 1000 : 3000);
         }
       }
       const t = performance.now();
@@ -125,7 +156,9 @@ async function run(binary, files, direct, encrypted) {
       gallery.push(performance.now() - t);
       await sleep(150);
     }
-    const ms = Math.round(performance.now() - start);
+    const end = performance.now();
+    observe(end, 0);
+    const ms = Math.max(1, Math.round(end - start));
     const rows = db
       .prepare(
         `SELECT a.id, a.width, a.height,
@@ -145,7 +178,7 @@ async function run(binary, files, direct, encrypted) {
         height,
         thumb,
         reader,
-        bytes: await a(p + "/variants/" + main.id),
+        main: hash("sha256", await a(p + "/variants/" + main.id)),
       });
     }
     console.log(
@@ -155,18 +188,22 @@ async function run(binary, files, direct, encrypted) {
         encrypted,
         n,
         ms,
+        scanMs: Math.round(scanMs),
         perMinute: +((60000 * n) / ms).toFixed(2),
+        averageEncoding:
+          encoding == null ? undefined : +(codecMs / (end - start)).toFixed(2),
         peakMiB: Math.round(rss / 1024),
         encoding,
         waiting,
         maxCpu,
-        galleryP95: Math.round(
-          gallery.sort((a, b) => a - b)[Math.floor(gallery.length * 0.95)],
-        ),
-        digest: hash(
-          "sha256",
-          outputs.map((o) => hash("sha256", o.bytes)).join(""),
-        ),
+        galleryP95: gallery.length
+          ? Math.round(
+              gallery.sort((a, b) => a - b)[
+                Math.ceil(gallery.length * 0.95) - 1
+              ],
+            )
+          : null,
+        digest: hash("sha256", JSON.stringify(outputs)),
       }),
     );
     return outputs;
@@ -180,8 +217,12 @@ try {
   await mkdir(dir);
   const files = [];
   for (let i = 0; i < count; i++) {
-    const file = join(dir, String(i).padStart(4, "0") + ".jpg");
-    if (allLarge || i < 6) await copyFile(source, file);
+    const file = join(
+      dir,
+      String(i).padStart(String(count).length, "0") + ".jpg",
+    );
+    if (inputs) await copyFile(inputs[i], file);
+    else if (allLarge || i < 6) await copyFile(source, file);
     else
       await writeFile(
         file,
@@ -214,7 +255,9 @@ try {
       );
     files.push(file);
   }
-  for (const direct of [true, false])
+  for (const direct of process.env.YO_BENCH_DIRECT_ONLY === "1"
+    ? [true]
+    : [true, false])
     for (const encrypted of process.env.YO_BENCH_ENCRYPTED_ONLY === "1"
       ? [true]
       : [false, true]) {
@@ -229,7 +272,7 @@ try {
                 item.height === other.height &&
                 item.thumb === other.thumb &&
                 item.reader === other.reader &&
-                item.bytes.equals(other.bytes),
+                item.main === other.main,
               "Unexpected output at position " + index,
             );
           }

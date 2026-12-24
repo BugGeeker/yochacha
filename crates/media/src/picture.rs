@@ -290,14 +290,17 @@ fn decode_limited(input: &[u8], budget: u64) -> Result<Decoded> {
 pub struct ImageHint {
     pub pixels: Option<u64>,
     pub baseline: bool,
+    // A coarse JPEG can conceal high-frequency noise behind a small file.
+    pub fine_quantization: bool,
 }
 
 // Only discount a complete, ordinary 8-bit SOF0 + interleaved SOS prefix.
 // Unknown, repaired, progressive and multi-scan inputs retain the full budget.
 // This is only a scheduling hint. decode_limited enforces the actual dimensions.
-fn baseline_pixels(header: &[u8]) -> Option<u64> {
+fn baseline_info(header: &[u8]) -> Option<(u64, bool)> {
     let mut rest = header.strip_prefix(&[0xff, 0xd8])?;
     let mut frame = None;
+    let mut tables = [None; 4];
     loop {
         let &[0xff, marker, hi, lo, ..] = rest else {
             return None;
@@ -321,22 +324,45 @@ fn baseline_pixels(header: &[u8]) -> Option<u64> {
                 if ids[0] == ids[1] || ids[1] == ids[2] || ids[0] == ids[2] {
                     return None;
                 }
-                frame = Some((u64::from(w) * u64::from(h), ids));
+                frame = Some((
+                    u64::from(w) * u64::from(h),
+                    ids,
+                    [body[8], body[11], body[14]],
+                ));
             }
             0xda if body.len() == 10 && body[0] == 3 && body[7..] == [0, 63, 0] => {
-                let (area, ids) = frame?;
-                return (ids == [body[1], body[3], body[5]]).then_some(area);
+                let (area, ids, selectors) = frame?;
+                let fine = selectors
+                    .iter()
+                    .all(|&id| tables.get(usize::from(id)) == Some(&Some(true)));
+                return (ids == [body[1], body[3], body[5]]).then_some((area, fine));
             }
-            0xc4 | 0xdb | 0xdd | 0xe0..=0xef | 0xfe => (),
+            0xdb => {
+                // Each baseline DQT entry has an 8-bit table ID followed by
+                // 64 coefficients. No discount for invalid or redefined tables.
+                if body.is_empty() || !body.len().is_multiple_of(65) {
+                    return None;
+                }
+                for entry in body.chunks_exact(65) {
+                    let table = tables.get_mut(usize::from(entry[0]))?;
+                    if table.is_some() || entry[1..].contains(&0) {
+                        return None;
+                    }
+                    *table = Some(entry[1..].iter().all(|&step| step <= 16));
+                }
+            }
+            0xc4 | 0xdd | 0xe0..=0xef | 0xfe => (),
             _ => return None,
         }
     }
 }
 pub fn image_hint(header: &[u8]) -> ImageHint {
     let pixels = image_pixels(header);
+    let baseline = baseline_info(header).filter(|(area, _)| Some(*area) == pixels);
     ImageHint {
         pixels,
-        baseline: pixels.is_some() && baseline_pixels(header) == pixels,
+        baseline: baseline.is_some(),
+        fine_quantization: baseline.is_some_and(|(_, fine)| fine),
     }
 }
 
@@ -773,6 +799,33 @@ mod tests {
         jpg[marker + 4] = 12;
         assert!(!image_hint(&jpg).baseline);
         assert!(!image_hint(&[255, 216, 255, 224, 0, 1]).baseline);
+    }
+    #[test]
+    fn fast_webp_requires_fine_tables_for_all_components() {
+        let mut jpg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpg, 98)
+            .encode_image(&DynamicImage::new_rgb8(128, 96))
+            .unwrap();
+        assert!(image_hint(&jpg).fine_quantization);
+        let q = jpg.windows(2).position(|w| w == [255, 219]).unwrap();
+        let mut coarse = jpg.clone();
+        coarse[q + 5] = 16;
+        assert!(image_hint(&coarse).fine_quantization);
+        coarse[q + 5] = 17;
+        assert!(image_hint(&coarse).baseline);
+        assert!(!image_hint(&coarse).fine_quantization);
+        coarse[q + 5] = 0;
+        assert!(!image_hint(&coarse).baseline);
+        let len = usize::from(u16::from_be_bytes([jpg[q + 2], jpg[q + 3]]));
+        let mut duplicate = jpg.clone();
+        duplicate.splice(q..q, jpg[q..q + 2 + len].iter().copied());
+        assert!(!image_hint(&duplicate).baseline);
+        let mut invalid = jpg.clone();
+        invalid[q + 4] = 0x10;
+        assert!(!image_hint(&invalid).baseline);
+        let marker = jpg.windows(2).position(|w| w == [255, 192]).unwrap();
+        jpg[marker + 12] = 3;
+        assert!(!image_hint(&jpg).fine_quantization);
     }
     #[test]
     fn observed_webp_preserves_quality_and_verifies_once() {

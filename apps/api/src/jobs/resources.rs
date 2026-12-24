@@ -49,6 +49,11 @@ struct State {
     slots: usize,
     ceiling: usize,
     used: u64,
+    // Only decoded baseline RGB frames that were live at the last system
+    // sample may be deducted from outstanding (not yet allocated) memory.
+    live_rgb: u64,
+    sampled_rgb: u64,
+    sample_id: u64,
     holders: usize,
     exclusive: bool,
 }
@@ -64,6 +69,8 @@ impl State {
     }
     fn update(&mut self, memory: Memory, cpus: usize) {
         self.memory = memory;
+        self.sampled_rgb = self.live_rgb;
+        self.sample_id = self.sample_id.wrapping_add(1);
         self.cpus = cpus;
         self.ceiling = if memory.tight() {
             1
@@ -77,54 +84,98 @@ impl State {
     fn capacity(&self) -> usize {
         self.slots.min(self.ceiling)
     }
-    fn budget(&self) -> u64 {
-        let total = self.memory.total();
-        if self.fast
+    fn fast_budget(&self) -> bool {
+        self.fast
             && self.memory.host.is_some()
             && self.memory.free.is_some()
             && !self.memory.incomplete
-        {
+    }
+    fn budget(&self) -> u64 {
+        let total = self.memory.total();
+        if self.fast_budget() {
             (total.saturating_mul(4) / 5).max(1)
         } else {
             (total / 2).clamp(128, 8192).min(total.max(1))
         }
     }
-    fn acquire(&mut self, cost: Cost) -> Option<u64> {
+    fn acquire(&mut self, cost: Cost) -> Option<Allocation> {
         self.refresh();
         let budget = self.budget();
-        // Available memory includes reclaimable cache. Leave room for other services.
-        // Limit outstanding reservations even before the workers touch their pages.
-        let room = self
-            .memory
-            .free
-            .map_or(budget, |free| free.saturating_mul(9) / 10);
+        // Re-evaluate the mode and headroom even for an already queued image.
+        let rgb = cost
+            .rgb
+            .filter(|plan| self.fast_budget() && !self.memory.tight() && plan.amount <= budget);
+        let (requested, minimum) = match rgb {
+            Some(plan) => (plan.amount, plan.amount),
+            None => (cost.estimate.unwrap_or(budget), cost.minimum().min(budget)),
+        };
+        // Free memory already excludes live RGB frames. Count them once, but
+        // never discount queued work, anticipated scratch or the global budget.
+        let room = self.memory.free.map_or(budget, |free| {
+            let accounted = if rgb.is_some() { self.sampled_rgb } else { 0 };
+            (free.saturating_mul(9) / 10).saturating_add(accounted)
+        });
         let limit = budget.min(room);
-        let requested = cost.estimate.unwrap_or(budget);
         let amount = requested.min(limit);
         // A job may already hold a CPU slot when the administrator lowers
         // the limit. Recheck here too, including detached blocking codecs.
         if self.exclusive
             || self.holders >= self.capacity()
             || self.used.saturating_add(amount) > limit
-            || amount < cost.minimum().min(budget)
+            || amount < minimum
         {
             return None;
         }
         self.holders += 1;
         self.used += amount;
         self.exclusive = cost.estimate.is_none() || requested >= limit;
-        Some(amount)
+        Some(Allocation {
+            amount,
+            rgb_bytes: rgb.map(|plan| plan.decoded),
+            clipped: cost.estimate.is_none() && amount < budget.min(cost.ceiling),
+        })
     }
+}
+struct Allocation {
+    amount: u64,
+    rgb_bytes: Option<u64>,
+    clipped: bool,
 }
 pub(crate) struct Reservation {
     ledger: Arc<Ledger>,
-    amount: u64,
-    clipped: bool,
+    allocation: Allocation,
+}
+// Borrow the permit so its reservation always outlives the frame, even if
+// the async task is cancelled while a blocking codec is still running.
+pub(super) struct LiveFrame<'a> {
+    ledger: &'a Ledger,
+    mib: u64,
+    born: u64,
+}
+impl Drop for LiveFrame<'_> {
+    fn drop(&mut self) {
+        let mut state = self.ledger.state.lock().unwrap();
+        state.live_rgb -= self.mib;
+        // A frame born and released between samples was never credited.
+        if self.born != state.sample_id {
+            state.sampled_rgb -= self.mib;
+        }
+    }
 }
 impl Reservation {
+    pub(super) fn decoded_frame(&self) -> Option<LiveFrame<'_>> {
+        let mib = self.allocation.rgb_bytes? >> 20;
+        let mut state = self.ledger.state.lock().unwrap();
+        state.live_rgb += mib;
+        Some(LiveFrame {
+            ledger: &self.ledger,
+            mib,
+            born: state.sample_id,
+        })
+    }
     // An incomplete header may only reveal the required size after admission.
     pub(crate) fn failure(&self, error: yo_media::Failure) -> Error {
-        if self.clipped && matches!(error, yo_media::Failure::ImageTooLarge) {
+        if self.allocation.clipped && matches!(error, yo_media::Failure::ImageTooLarge) {
             LOW_MEMORY
         } else {
             error.into()
@@ -135,7 +186,7 @@ impl Drop for Reservation {
     fn drop(&mut self) {
         let mut state = self.ledger.state.lock().unwrap();
         state.holders -= 1;
-        state.used -= self.amount;
+        state.used -= self.allocation.amount;
         if state.used == 0 {
             state.exclusive = false;
         }
@@ -235,7 +286,13 @@ impl Resources {
     }
 
     pub(crate) fn decode_budget(permit: &Reservation, bytes: u64) -> u64 {
-        (permit.amount << 20).saturating_sub(bytes.saturating_mul(2)) / 6
+        let allocation = &permit.allocation;
+        let room = (allocation.amount << 20).saturating_sub(bytes.saturating_mul(2));
+        // This path reserves at least four RGB frames. Never give a decoder
+        // more than the confirmed 8-bit, three-channel dimensions.
+        allocation
+            .rgb_bytes
+            .map_or(room / 6, |rgb| rgb.min(room / 4))
     }
     pub(crate) async fn reserve(
         &self,
@@ -259,7 +316,17 @@ impl Resources {
         let simple = hint.baseline
             && settings.format == crate::imports::settings::ImageFormat::Webp
             && settings.max_width.is_none();
-        self.claim(image_cost(hint.pixels, bytes, simple)).await
+        let mut cost = image_cost(hint.pixels, bytes, simple);
+        // libwebp buffers coefficient tokens. Highly textured images can
+        // require much more scratch even at the same dimensions and quality.
+        // Limit the smaller estimate to finely quantized, compact sources.
+        if !hint.fine_quantization
+            || hint.pixels.is_none_or(|n| bytes > n / 2)
+            || settings.quality.is_some_and(|q| q > 85)
+        {
+            cost.rgb = None;
+        }
+        self.claim(cost).await
     }
     async fn claim(&self, cost: Cost) -> Result<Arc<Reservation>> {
         let _turn = self.ledger.queue.lock().await;
@@ -267,12 +334,10 @@ impl Resources {
         loop {
             {
                 let mut state = self.ledger.state.lock().unwrap();
-                if let Some(amount) = state.acquire(cost) {
+                if let Some(allocation) = state.acquire(cost) {
                     return Ok(Arc::new(Reservation {
                         ledger: self.ledger.clone(),
-                        amount,
-                        clipped: cost.estimate.is_none()
-                            && amount < state.budget().min(cost.ceiling),
+                        allocation,
                     }));
                 }
                 // Never time out behind another codec. With no holders, only
@@ -298,6 +363,12 @@ impl Resources {
 struct Cost {
     estimate: Option<u64>,
     ceiling: u64,
+    rgb: Option<RgbPlan>,
+}
+#[derive(Clone, Copy)]
+struct RgbPlan {
+    amount: u64,
+    decoded: u64,
 }
 impl Cost {
     fn minimum(self) -> u64 {
@@ -308,6 +379,7 @@ impl Cost {
         Self {
             estimate: Some(amount),
             ceiling: amount,
+            rgb: None,
         }
     }
 }
@@ -321,10 +393,21 @@ fn image_cost(pixels: Option<u64>, bytes: u64, simple: bool) -> Cost {
             + n.saturating_mul(if simple { 24 } else { 48 })
                 .div_ceil(1 << 20)
     });
+    // Full-size lossy WebP from baseline RGB8: the source RGB (3 B/px),
+    // libwebp ARGB (4) and YUV420 (1.5) overlap during encoding. Verification
+    // runs after those codec buffers are released. Include scratch, encoded
+    // bytes, two compressed inputs and fixed overhead for small images.
+    let rgb = pixels
+        .filter(|&n| simple && n > 0 && n <= yo_media::MAX_IMAGE_BYTES / 3)
+        .map(|n| RgbPlan {
+            amount: 96 + input + (13 * n).div_ceil(1 << 20),
+            decoded: 3 * n,
+        });
     // An exclusive image need never wait for more than the decoder can
     // consume. Unknown headers can still run alone on smaller machines.
     Cost {
         estimate,
+        rgb,
         ceiling: input + ((yo_media::MAX_IMAGE_BYTES * 6) >> 20),
     }
 }
@@ -439,6 +522,153 @@ mod tests {
         r.ledger.changed.notify_one();
     }
 
+    #[test]
+    fn full_size_webp_respects_nas_and_container_limits() {
+        let cost = image_cost(Some(100_000_000), 32 << 20, true);
+        // 100 MP baseline JPEG on an otherwise available machine. A cgroup
+        // limit, a CPU quota and another service's RSS can each be decisive.
+        for (cores, gib, free, expected) in [
+            (8, 2, 2048, 1),
+            (8, 4, 4096, 2),
+            (8, 8, 8192, 4),
+            (8, 16, 16384, 8),
+            (2, 16, 16384, 2),
+            (8, 16, 6000, 3),
+            (8, 16, 500, 0),
+            (10, 24, 13300, 8),
+        ] {
+            let mut state = State {
+                fast: true,
+                slots: 8,
+                ceiling: 8,
+                ..Default::default()
+            };
+            state.update(
+                Memory {
+                    host: Some(65536),
+                    container: Some(gib * 1024),
+                    free: Some(free),
+                    ..Default::default()
+                },
+                cores,
+            );
+            for _ in 0..expected {
+                assert!(state.acquire(cost).is_some());
+            }
+            assert!(
+                state.acquire(cost).is_none(),
+                "{cores} CPUs, {gib} GiB, {free} MiB free"
+            );
+            assert!(state.used <= state.budget() && state.used <= free * 9 / 10);
+        }
+    }
+
+    #[tokio::test]
+    async fn rgb_plan_only_for_supported_jobs_and_trusted_headroom() {
+        use crate::imports::settings::{ImageFormat, ImageSettings};
+        let r = test_resources(8, 16384);
+        let mut settings = ImageSettings {
+            format: ImageFormat::Webp,
+            ..Default::default()
+        };
+        let mut hint = yo_media::ImageHint {
+            pixels: Some(100_000_000),
+            baseline: true,
+            fine_quantization: true,
+        };
+        let size = 32 << 20;
+        for mode in [
+            Performance::Eco,
+            Performance::Auto,
+            Performance::Custom,
+            Performance::Balanced,
+        ] {
+            r.configure(mode, 8);
+            let p = r.reserve_picture(hint, size, &settings).await.unwrap();
+            assert!(p.decoded_frame().is_none());
+            assert_eq!(
+                Some(p.allocation.amount),
+                image_cost(hint.pixels, size, true).estimate
+            );
+        }
+        r.configure(Performance::Fast, 8);
+        for (format, width, quality, baseline, eligible) in [
+            (ImageFormat::Webp, None, None, true, true),
+            (ImageFormat::Webp, None, Some(85), true, true),
+            (ImageFormat::Webp, None, Some(100), true, false),
+            (ImageFormat::Webp, Some(1920), None, true, false),
+            (ImageFormat::Avif, None, None, true, false),
+            (ImageFormat::Original, None, None, true, false),
+            (ImageFormat::Webp, None, None, false, false),
+        ] {
+            settings = ImageSettings {
+                format,
+                max_width: width,
+                quality,
+            };
+            hint.baseline = baseline;
+            let p = r.reserve_picture(hint, size, &settings).await.unwrap();
+            assert_eq!(p.allocation.rgb_bytes.is_some(), eligible);
+            if eligible {
+                assert_eq!(Resources::decode_budget(&p, size), 300_000_000);
+            }
+        }
+        settings = ImageSettings {
+            format: ImageFormat::Webp,
+            ..Default::default()
+        };
+        hint.baseline = true;
+        for (fine, bytes) in [(false, size), (true, 50_000_001)] {
+            hint.fine_quantization = fine;
+            let p = r.reserve_picture(hint, bytes, &settings).await.unwrap();
+            assert!(p.allocation.rgb_bytes.is_none());
+            assert_eq!(
+                Some(p.allocation.amount),
+                image_cost(hint.pixels, bytes, true).estimate
+            );
+        }
+        let cost = image_cost(hint.pixels, size, true);
+        r.ledger.state.lock().unwrap().memory.incomplete = true;
+        let p = r.claim(cost).await.unwrap();
+        assert!(p.decoded_frame().is_none());
+        assert_eq!(Some(p.allocation.amount), cost.estimate);
+        assert!(image_cost(None, size, true).rgb.is_none());
+        assert!(
+            image_cost(Some(yo_media::MAX_IMAGE_BYTES / 3 + 1), size, true)
+                .rgb
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn only_sampled_live_frames_release_headroom() {
+        use futures_util::FutureExt;
+        let r = test_resources(8, 16384);
+        r.configure(Performance::Fast, 8);
+        let cost = image_cost(Some(100_000_000), 32 << 20, true);
+        let first = r.claim(cost).await.unwrap();
+        available(&r, 2900);
+        assert!(r.claim(cost).now_or_never().is_none());
+        let frame = first.decoded_frame().unwrap();
+        // The old free-memory reading predates the allocation.
+        assert!(r.claim(cost).now_or_never().is_none());
+        available(&r, 2900);
+        let second = r.claim(cost).now_or_never().unwrap().unwrap();
+        assert!(r.claim(cost).now_or_never().is_none());
+        let reserved = first.allocation.amount + second.allocation.amount;
+        assert_eq!(r.ledger.state.lock().unwrap().used, reserved);
+        let short = second.decoded_frame().unwrap();
+        drop(short);
+        drop(second);
+        // Finishing a newer frame must not erase the first one's credit.
+        assert!(r.claim(cost).now_or_never().unwrap().is_ok());
+        drop(frame);
+        assert!(r.claim(cost).now_or_never().is_none());
+        drop(first);
+        let s = r.ledger.state.lock().unwrap();
+        assert_eq!((s.used, s.live_rgb, s.sampled_rgb), (0, 0, 0));
+    }
+
     #[tokio::test(start_paused = true)]
     async fn pressure_waits_then_decodes_at_full_budget() {
         use futures_util::FutureExt;
@@ -450,9 +680,9 @@ mod tests {
         assert!(wait.as_mut().now_or_never().is_none());
         assert_eq!(r.ledger.state.lock().unwrap().used, 0);
         tokio::time::advance(Duration::from_secs(10)).await;
-        available(&r, 4096);
+        available(&r, 2048);
         let permit = wait.await.unwrap();
-        assert_eq!(Some(permit.amount), cost.estimate);
+        assert_eq!(permit.allocation.amount, cost.rgb.unwrap().amount);
         assert!(Resources::decode_budget(&permit, 32 << 20) >= 300_000_000);
         assert_ne!(permit.failure(yo_media::Failure::ImageTooLarge), LOW_MEMORY);
         // A slow in-flight encoder cannot time out the next job.
@@ -493,22 +723,35 @@ mod tests {
         assert!(cost.estimate < image_cost(pixels, 32 << 20, false).estimate);
         r.configure(Performance::Fast, 1);
         let mut permits = Vec::new();
-        for _ in 0..5 {
+        for _ in 0..8 {
             permits.push(r.claim(cost).now_or_never().unwrap().unwrap());
         }
         assert!(r.claim(cost).now_or_never().is_none());
         let blocking = permits[0].clone();
+        let frame = blocking.decoded_frame().unwrap();
+        available(&r, 12000);
         r.configure(Performance::Eco, 1);
         assert!(r.claim(Cost::fixed(256)).now_or_never().is_none());
         drop(permits);
+        // A cancelled parent cannot reclaim a blocking codec's frame or slot.
+        {
+            let state = r.ledger.state.lock().unwrap();
+            assert_eq!(state.holders, 1);
+            assert_eq!(state.sampled_rgb, 300_000_000 >> 20);
+        }
         assert!(r.claim(image_cost(None, 0, false)).now_or_never().is_none());
+        drop(frame);
         drop(blocking);
+        {
+            let state = r.ledger.state.lock().unwrap();
+            assert_eq!((state.used, state.live_rgb, state.sampled_rgb), (0, 0, 0));
+        }
         let unknown = r.claim(image_cost(None, 0, false)).await.unwrap();
         r.configure(Performance::Fast, 1);
         assert!(r.claim(Cost::fixed(256)).now_or_never().is_none());
         drop(unknown);
         let first = r.claim(cost).await.unwrap();
-        assert!(Resources::decode_budget(&first, 32 << 20) > 300_000_000);
+        assert_eq!(Resources::decode_budget(&first, 32 << 20), 300_000_000);
         let mut state = r.ledger.state.lock().unwrap();
         state.update(
             Memory {
@@ -519,7 +762,20 @@ mod tests {
             },
             8,
         );
+        // The fast RGB allocation now fits inside 2 GiB, but another
+        // full-size frame would exceed the remaining budget.
+        assert!(state.acquire(cost).is_none());
+        let smaller = Memory {
+            container: Some(1536),
+            free: Some(1536),
+            ..state.memory
+        };
+        state.update(smaller, 8);
+        assert!(state.used > state.budget());
         assert!(state.acquire(Cost::fixed(128)).is_none());
+        drop(state);
+        drop(first);
+        assert!(r.claim(Cost::fixed(128)).now_or_never().unwrap().is_ok());
     }
     #[test]
     fn both_queues_share_slots_across_capacity_changes() {

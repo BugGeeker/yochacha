@@ -222,7 +222,13 @@ impl Task<'_> {
         let encoding = memory.clone();
         let trace = self.trace.clone();
         let mut out = tokio::task::spawn_blocking(move || {
+            // The first preview begins after decode. The original RGB frame
+            // stays live through both previews and the full-size WebP encode.
+            let frame = std::cell::OnceCell::new();
             yo_media::picture_observed(data, output, width, quality, avif, budget, |s| {
+                if s == yo_media::PictureStage::Previews {
+                    frame.get_or_init(|| encoding.decoded_frame());
+                }
                 if let Some(t) = &trace {
                     t.set(s.into());
                 }
