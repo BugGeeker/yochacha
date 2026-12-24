@@ -1,5 +1,7 @@
 #[cfg(windows)]
 pub(crate) mod desktop;
+#[cfg(unix)]
+mod fpk_log;
 mod library;
 mod previews;
 use crate::http::router;
@@ -52,8 +54,17 @@ pub(crate) async fn run() -> std::result::Result<(), Box<dyn std::error::Error +
         .with_target(false)
         .with_ansi(false);
     #[cfg(windows)]
-    let logging = logging.with_writer(std::io::stderr);
-    logging.init();
+    logging.with_writer(std::io::stderr).init();
+    #[cfg(unix)]
+    if let Some(path) =
+        env::var_os("YOCHACHA_FPK_LOG").filter(|_| env::var("YOCHACHA_FPK").as_deref() == Ok("1"))
+    {
+        logging
+            .with_writer(std::sync::Mutex::new(fpk_log::Writer::new(path.into())))
+            .init();
+    } else {
+        logging.init();
+    }
     let mut stage = Stage::start("数据目录与锁");
     let data = PathBuf::from(env::var("YOCHACHA_DATA").unwrap_or_else(|_| "data".into()));
     let media = env::var_os("YOCHACHA_MEDIA")
@@ -166,6 +177,7 @@ pub(crate) fn install(app: App) {
     desktop::activate(&app);
     crate::media::cdn::activate(&app);
     let router = router::build(&app);
+    tokio::spawn(jobs::history::run(app.clone()));
     tokio::spawn(jobs::worker(app.clone()));
     *app.backup.host.upgrade().unwrap().write().unwrap() = router;
     tokio::spawn(previews::scan(app.clone()));

@@ -21,6 +21,12 @@ Docker 镜像、原生包和飞牛 FPK 均自带 [PDF 藏品](pdf.md) 处理工�
 
 发行包和镜像均自带 FFmpeg 与 FFprobe。Intel / AMD 64 位选 `amd64`，Apple 芯片或 64 位 ARM 选 `arm64`。原生包和 FPK 从 [GitHub Releases](https://github.com/kci-lnk/yochacha/releases) 下载，核对同一版本的 `SHA256SUMS`。
 
+## 日志轮转
+
+fnOS 和项目提供的 Docker Compose 配置按服务轮转日志。单份达到 10 MiB 时切换，保留当前文件及最近两份旧日志。启用 CDN 时，图库和回源容器分别计算，每个容器约 30 MiB。使用已有 Compose 部署时请同步更新配置并重新创建对应容器。Windows 托盘仍保留约 4 MiB × 2 份。
+
+fnOS 的日志按从新到旧依次为 `service.log`、`service.log.old` 和 `service.log.old.1`，位于 `/var/apps/yochacha/var/`。运行期间按大小轮转，服务重启时也会切换。
+
 ## Docker Hub 镜像
 
 [快速开始](../README.md#启动服务)会把发行附件 `compose.release.yaml` 保存为 `compose.yaml`。以下命令均在这个目录执行。若保留了原文件名，请使用 `docker compose -f compose.release.yaml`。仓库根目录的 `compose.yaml` 用于构建源码。

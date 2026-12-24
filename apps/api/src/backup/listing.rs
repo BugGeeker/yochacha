@@ -1,11 +1,10 @@
-use crate::backup::{actor, uuid};
+use crate::backup::{actor, records};
 use crate::http::error::{Reply, Result};
 use crate::state::App;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use sqlx::Row;
-use tokio::fs;
 
 #[derive(serde::Serialize, utoipa::ToSchema, sqlx::Type)]
 #[serde(rename_all = "lowercase")]
@@ -72,7 +71,7 @@ pub(super) async fn list(State(app): State<App>, h: HeaderMap) -> Result<Json<Ba
     let owner = actor(&app, &h).await?;
     let c = &app.backup;
     let rows = sqlx::query(
-        "SELECT * FROM tasks WHERE library=? AND owner=? ORDER BY updated DESC,rowid DESC",
+        "SELECT t.*,r.directory FROM tasks t LEFT JOIN server_records r ON t.id=r.task WHERE t.library=? AND t.owner=? ORDER BY t.updated DESC,t.rowid DESC",
     )
     .bind(&c.generation)
     .bind(&owner)
@@ -81,22 +80,60 @@ pub(super) async fn list(State(app): State<App>, h: HeaderMap) -> Result<Json<Ba
     let old = sqlx::query("SELECT id,created FROM libraries WHERE state='old'")
         .fetch_all(&c.db)
         .await?;
-    let mut archives = Vec::new();
-    let mut files = fs::read_dir(&c.formal).await?;
-    while let Some(f) = files.next_entry().await? {
-        if f.file_type().await?.is_file()
-            && let Some(n) = f.file_name().to_str().and_then(|s| s.strip_suffix(".ycb"))
-            && uuid(n).is_ok()
+    // If there is no server task on which to display a warning (e.g. an
+    // initial restore), a failed directory scan must not look like an empty list.
+    let files = match records::inventory(c).await {
+        Ok(files) => Some(files),
+        Err(_)
+            if rows.iter().any(|r| {
+                r.get::<&str, _>("kind") == "server" && r.get::<&str, _>("phase") == "ready"
+            }) =>
         {
-            archives.push(ArchiveFile {
-                id: n.to_owned(),
-                size: f.metadata().await?.len(),
-            })
+            None
         }
+        Err(_) => {
+            return Err(crate::http::error::Error(
+                axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                "无法核实备份文件",
+            ));
+        }
+    };
+    let marker = records::marker(c).await;
+    let mut items = Vec::new();
+    for row in &rows {
+        let mut task = summary(row);
+        if matches!(
+            (&task.kind, &task.phase),
+            (TaskKind::Server, TaskPhase::Ready)
+        ) {
+            let expected = row.get::<Option<&str>, _>("directory");
+            let present = files.as_ref().and_then(|f| f.get(&task.id));
+            if present != Some(&(task.total as u64)) {
+                let missing = files.is_some()
+                    && present.is_none()
+                    && expected.is_some()
+                    && expected == marker.as_deref()
+                    && records::absent(&c.formal.join(format!("{}.ycb", task.id))).await;
+                task.error = Some(
+                    crate::http::language::message(if missing {
+                        "未找到备份文件，正在复核"
+                    } else {
+                        "无法核实备份文件"
+                    })
+                    .to_owned(),
+                );
+            }
+        }
+        items.push(task);
     }
-
+    let mut archives: Vec<_> = files
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(id, size)| ArchiveFile { id, size })
+        .collect();
+    archives.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(Json(Backups {
-        items: rows.iter().map(summary).collect(),
+        items,
         archives,
         libraries: old
             .iter()

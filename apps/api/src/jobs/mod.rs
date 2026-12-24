@@ -5,6 +5,7 @@ mod covers;
 mod discard;
 mod events;
 pub(crate) use events::changed;
+pub(crate) mod history;
 mod metrics;
 mod monitor;
 mod resources;

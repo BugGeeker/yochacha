@@ -142,7 +142,14 @@ exited() {
 }
 mkdir -p "$YOCHACHA_DATA" || storage_error
 cd "$app" || fail "无法访问私匣安装目录，请检查应用权限。"
-if [[ -f "$log" ]]; then mv -f "$log" "$log.old" || storage_error; fi
+for file in "$log" "$log.old" "$log.old.1"; do
+    [[ ! -L "$file" && ( ! -e "$file" || -f "$file" ) ]] || storage_error
+done
+if [[ -f "$log" ]]; then
+    if [[ -f "$log.old" ]]; then mv -f "$log.old" "$log.old.1" || storage_error; fi
+    mv -f "$log" "$log.old" || storage_error
+fi
+export YOCHACHA_FPK_LOG="$log"
 rm -f "$portfile" "$listenfile" "$readyfile" || storage_error
 : >"$log" || storage_error
 nohup "$app/start.sh" </dev/null >>"$log" 2>&1 9>&- &

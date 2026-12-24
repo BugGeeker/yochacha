@@ -140,7 +140,20 @@ async fn check_ownership(db: &mut sqlx::SqliteConnection) -> Result<()> {
         ) OR EXISTS(
             SELECT 1 FROM assets a JOIN imports i ON i.id=a.batch WHERE i.owner<>a.owner
         ) OR EXISTS(
+            SELECT 1 FROM jobs j JOIN assets a ON a.id=j.asset WHERE j.history_owner<>a.owner
+        ) OR EXISTS(
             SELECT 1 FROM imports i JOIN fnos_tasks t ON i.fnos_task=t.id WHERE i.owner<>t.owner
+        ) OR EXISTS(
+            SELECT 1 FROM fnos_tasks t LEFT JOIN fnos_summary s ON s.task=t.id
+            WHERE (t.retired<>0 OR s.task IS NOT NULL) AND (
+                t.state NOT IN ('done','cancelled') OR s.submitted>t.total
+                OR EXISTS(SELECT 1 FROM imports WHERE fnos_task=t.id AND state='open')
+                OR EXISTS(SELECT 1 FROM fnos_items WHERE task=t.id AND submitted=0)
+            )
+        ) OR EXISTS(
+            SELECT 1 FROM jobs j CROSS JOIN assets a ON a.id=j.asset
+            JOIN imports i ON i.id=a.batch JOIN fnos_tasks t ON t.id=i.fnos_task
+            WHERE j.state!='done' AND (t.retired<>0 OR EXISTS(SELECT 1 FROM fnos_summary WHERE task=t.id))
         ) OR EXISTS(
             SELECT 1 FROM fnos_items f JOIN assets a ON a.id=f.asset
             JOIN imports i ON i.id=a.batch WHERE i.fnos_task IS NOT f.task
@@ -221,6 +234,12 @@ async fn restore_allows_shares_but_rejects_cross_account_ownership() {
         r#"UPDATE assets SET pending_creators='["a","A"]'"#,
         r#"UPDATE assets SET pending_creators='[" "]'"#,
         "UPDATE assets SET pending_creator='legacy'",
+        "INSERT INTO fnos_tasks(id,owner,request,created,expires,state,total,retired) VALUES('t','a','r',0,0,'done',1,1);
+         UPDATE imports SET fnos_task='t' WHERE id='batch'",
+        "INSERT INTO fnos_tasks(id,owner,request,created,expires,state,total) VALUES('t','a','r',0,0,'cancelled',1);
+         UPDATE imports SET fnos_task='t',state='committed' WHERE id='batch';
+         INSERT INTO jobs(asset,state,updated) VALUES('pic','failed',0);
+         INSERT INTO fnos_summary(task,submitted,offsets) VALUES('t',1,'{}')",
         "UPDATE imports SET owner='b'",
         "INSERT INTO collection_items(collection,asset,position) VALUES('album','pic',0)",
         "UPDATE collections SET cover='pic'",

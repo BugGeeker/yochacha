@@ -108,7 +108,11 @@ try {
   assert((await a("status")).setup);
   for (const path of sentinels)
     assert.equal(await readFile(path, "utf8"), "keep");
-  assert.deepEqual(await readdir(join(s.data, "backups")), ["other.txt"]);
+  // The directory identity is shared by all libraries and contains no user data.
+  assert.deepEqual((await readdir(join(s.data, "backups"))).sort(), [
+    ".yochacha-directory",
+    "other.txt",
+  ]);
   const dirs = (await readdir(join(s.data, "objects"))).filter(
     (f) => f !== "other.txt",
   );

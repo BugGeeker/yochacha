@@ -238,7 +238,7 @@ test("fnOS导入记录独立分页，返回保留文件页和提示筛选", asyn
     await expect(pager).toHaveCount(0);
     db.exec(`BEGIN IMMEDIATE;
       WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<21)
-      INSERT INTO fnos_tasks SELECT 't'||n,id,'r'||n,unixepoch()-n*3600,0,'cancelled',1,NULL FROM users CROSS JOIN seq;
+      INSERT INTO fnos_tasks(id,owner,request,created,expires,state,total,error) SELECT 't'||n,id,'r'||n,unixepoch()-n*3600,0,'cancelled',1,NULL FROM users CROSS JOIN seq;
       UPDATE fnos_tasks SET state='done',total=3 WHERE id='t1';
       UPDATE fnos_tasks SET total=3 WHERE id='t2';
       INSERT INTO imports(id,owner,request,created,state,title,fnos_task)
@@ -337,8 +337,8 @@ test("fnOS 同名任务按 ID 展开，区分数据库中断和处理授权", as
     });
     db = new DatabaseSync(join(s.data, "library.sqlite"));
     db.exec(`PRAGMA busy_timeout=5000; BEGIN IMMEDIATE;
-    INSERT INTO fnos_tasks SELECT 'first',id,'r1',2,unixepoch()+3600,'waiting',9258,'数据库操作失败' FROM users WHERE admin=0;
-    INSERT INTO fnos_tasks SELECT 'second',id,'r2',1,unixepoch()+3600,'paused',1,NULL FROM users WHERE admin=0;
+    INSERT INTO fnos_tasks(id,owner,request,created,expires,state,total,error) SELECT 'first',id,'r1',2,unixepoch()+3600,'waiting',9258,'数据库操作失败' FROM users WHERE admin=0;
+    INSERT INTO fnos_tasks(id,owner,request,created,expires,state,total,error) SELECT 'second',id,'r2',1,unixepoch()+3600,'paused',1,NULL FROM users WHERE admin=0;
     INSERT INTO imports(id,owner,request,created,state,fnos_task,title)
       SELECT 'first-a',owner,'a',1,'committed',id,'album' FROM fnos_tasks WHERE id='first';
     INSERT INTO imports(id,owner,request,created,state,fnos_task,title)

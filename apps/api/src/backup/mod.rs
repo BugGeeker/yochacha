@@ -9,6 +9,7 @@ use uuid::Uuid;
 mod archive;
 mod export;
 pub(crate) mod layout;
+mod records;
 mod reset;
 mod restore;
 mod upload;

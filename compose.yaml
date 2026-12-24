@@ -1,6 +1,11 @@
 services:
   gallery:
     build: .
+    logging:
+      driver: json-file
+      options:
+        max-size: "10485760"
+        max-file: "3"
     init: true
     restart: unless-stopped
     ports:

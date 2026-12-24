@@ -99,7 +99,12 @@ async fn sweep(app: &App) -> Result<()> {
     .fetch_all(&c.db)
     .await?;
     for t in tasks {
-        erase(c, &t).await?
+        erase(c, &t).await?;
+    }
+    if !c.paused()
+        && let Err(e) = super::records::sweep(c, now()).await
+    {
+        tracing::warn!(error = e.1, "备份记录核验暂缓");
     }
     Ok(())
 }

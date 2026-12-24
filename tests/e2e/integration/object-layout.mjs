@@ -140,7 +140,9 @@ try {
     // Recreate the v13 fixture before exercising the subsequent migrations.
     const db = new DatabaseSync(library);
     try {
-      db.exec(`DROP TABLE organize_receipts; DROP INDEX organize_appends; DROP INDEX organize_fnos;
+      db.exec(`DROP TABLE fnos_summary; DROP TRIGGER completed_insert; DROP TRIGGER completed_update; DROP TRIGGER completed_delete;
+        DROP INDEX recent_jobs; ALTER TABLE jobs DROP COLUMN history_owner;
+        DROP TABLE organize_receipts; DROP INDEX organize_appends; DROP INDEX organize_fnos;
         DROP TRIGGER favorite_album; DROP TRIGGER favorite_account; DROP TRIGGER favorite_member; DROP TRIGGER favorite_revoked;
         DROP VIEW visible_favorites; DROP TABLE favorites; DROP TABLE favorite_folders;
         DROP TABLE fnos_ready;
@@ -215,7 +217,7 @@ try {
   await wait(() => state()?.cursor);
   assert(!existsSync(stale) && existsSync(foreign));
   await s.stop();
-  assert.equal(query(library, "PRAGMA user_version")[0].user_version, 29);
+  assert.equal(query(library, "PRAGMA user_version")[0].user_version, 30);
   const [legacy] = query(
     library,
     "SELECT count(*) n,count(outcome) classified FROM jobs WHERE state='done'",
@@ -280,7 +282,7 @@ try {
     server: true,
     source: v13 ? previous : snapshot,
   });
-  assert.equal(plan.manifest.schema, v13 ? 13 : 29);
+  assert.equal(plan.manifest.schema, v13 ? 13 : 30);
   await a("admin/restores/" + plan.id + "/start", {
     ...proof,
     confirm: true,

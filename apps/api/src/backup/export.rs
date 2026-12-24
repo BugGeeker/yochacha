@@ -102,6 +102,9 @@ pub async fn begin(
                 }
                 fs::rename(&part, &output).await?;
                 sync_dir(dir).await?;
+                if req.mode == "server" && super::records::bind(&c, &task, n).await.is_err() {
+                    tracing::warn!("服务器备份已保存，暂时无法核实目录");
+                }
                 c.progress(&task, "ready", n, n).await
             }
             .await;

@@ -34,7 +34,10 @@ const date = (time: number) =>
         :value="Math.floor((t.done * 100) / t.total)"
         :label="progress(t)"
       />
-      <small v-else>{{ progress(t) }}</small>
+      <small
+        v-else-if="!(t.kind === 'server' && t.phase === 'ready' && t.error)"
+        >{{ progress(t) }}</small
+      >
       <small v-if="t.phase === 'packing'">{{ rates[t.id] }}</small>
       <small
         v-if="

@@ -18,6 +18,7 @@ import {
   open,
   stat,
   readFile,
+  rename,
   writeFile,
   symlink,
   unlink,
@@ -80,6 +81,10 @@ for (const encrypted of [false, true]) {
     await a("sessions", login);
     if (encrypted)
       await a("vault/verify-recovery", await a("vault/setup", login));
+    const directory = join(s.data, "backups");
+    await rename(directory, directory + ".offline");
+    await a("admin/backups", undefined, "GET", 503);
+    await rename(directory + ".offline", directory);
     const src = fixture();
     const jpeg = readingFixture();
     const asset = await importFile(a, jpeg, "岸.jpg", "new:海岸");
@@ -392,7 +397,7 @@ for (const encrypted of [false, true]) {
       token,
     );
     const plan = await b(preview, source, "POST", 200, token);
-    assert.equal(plan.manifest.schema, 29);
+    assert.equal(plan.manifest.schema, 30);
     assert.equal(plan.manifest.assets, 4);
     await b(
       "admin/restores/" + plan.id + "/start",
@@ -557,6 +562,16 @@ for (const encrypted of [false, true]) {
     await wait(a, formal.taskId);
     const filename = join(s.data, "backups", formal.taskId + ".ycb");
     const original = await readFile(filename);
+    const directoryId = join(s.data, "backups", ".yochacha-directory");
+    await rename(filename, filename + ".moved");
+    const missing = await backupTask(a, formal.taskId);
+    assert(missing.error);
+    await rename(directoryId, directoryId + ".offline");
+    const offline = await backupTask(a, formal.taskId);
+    assert(offline.error && offline.error !== missing.error);
+    await rename(directoryId + ".offline", directoryId);
+    await rename(filename + ".moved", filename);
+    assert.equal((await backupTask(a, formal.taskId)).error, null);
 
     const check = { ...proof, source: formal.taskId, server: true };
     await a(preview, { ...check, source: "../" + formal.taskId }, "POST", 400);

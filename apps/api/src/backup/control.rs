@@ -122,6 +122,9 @@ impl Control {
    id TEXT,after_time INTEGER NOT NULL,PRIMARY KEY(library,id));
  CREATE INDEX IF NOT EXISTS layout_retry_time ON media_layout_retry(library,after_time);
  CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,library TEXT,owner TEXT,kind TEXT,phase TEXT,total INTEGER DEFAULT 0,done INTEGER DEFAULT 0,updated INTEGER,error TEXT,identity TEXT,source TEXT);
+ CREATE TABLE IF NOT EXISTS server_records(
+   task TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+   directory TEXT NOT NULL, checks INTEGER NOT NULL DEFAULT 0, checked INTEGER NOT NULL DEFAULT 0);
  CREATE TABLE IF NOT EXISTS blocks(task TEXT REFERENCES tasks ON DELETE CASCADE,idx INTEGER,digest TEXT,bytes INTEGER,PRIMARY KEY(task,idx));
  UPDATE tasks SET phase='failed',error='服务中断，请重试' WHERE phase NOT IN ('ready','upload','failed','done','preview','cancelled');").execute(&db).await?;
         if sqlx::query_scalar::<_, i64>("SELECT count(*) FROM libraries")

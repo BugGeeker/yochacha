@@ -167,14 +167,49 @@ pub(super) async fn list(
         }));
     }
     // Only fixed SQL fragments enter these clauses. All client values are bound.
-    let scope = if filter.batch.is_some() {
-        "a.batch=?2 AND j.state!='done'"
+    // Use the indexed range on steady-state reads. Until v29 rows have been
+    // backfilled, obtain that same range using the original owner join.
+    let indexed_history = filter.batch.is_none() && !super::history::upgrading(&mut tx).await?;
+    let (scope, boundary) = if filter.batch.is_some() {
+        ("a.batch=?2 AND j.state!='done'", None)
     } else {
-        "?2 IS NULL AND j.state='done'"
+        let (cutoff, scope) = if !indexed_history {
+            ("SELECT j.updated,j.rowid FROM jobs j JOIN assets a ON j.asset=a.id
+              WHERE a.owner=? AND j.state='done' ORDER BY j.updated DESC,j.rowid DESC LIMIT 1 OFFSET ?",
+             "?2 IS NULL AND j.state='done'")
+        } else {
+            (
+                "SELECT updated,rowid FROM jobs WHERE history_owner=? AND state='done'
+              ORDER BY updated DESC,rowid DESC LIMIT 1 OFFSET ?",
+                "?2 IS NULL AND j.state='done' AND j.history_owner=?1",
+            )
+        };
+        let boundary = sqlx::query_as::<_, (i64, i64)>(cutoff)
+            .bind(&u.id)
+            .bind(super::history::FILES - 1)
+            .fetch_optional(&mut *tx)
+            .await?;
+        (scope, boundary)
     };
-    let (total, notices, attention, failed): (i64, i64, i64, i64) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT count(*),count(j.notice),count(*) FILTER(WHERE j.state IN ('failed','waiting')), count(*) FILTER(WHERE j.state='failed') FROM jobs j JOIN assets a ON j.asset=a.id WHERE a.owner=?1 AND {scope}")))
-        .bind(&u.id).bind(&filter.batch).fetch_one(&mut *tx).await?;
+    let (updated, seq) = boundary.unwrap_or((i64::MIN, i64::MIN));
+    let scope = format!("{scope} AND (j.updated,j.rowid)>=(?3,?4)");
+    let (total, notices, attention, failed): (i64, i64, i64, i64) = if indexed_history {
+        // The owner index already scopes these rows. Avoid up to 50,000 asset lookups per page.
+        sqlx::query_as(
+            "SELECT count(*),count(notice),0,0 FROM jobs
+            WHERE history_owner=? AND state='done' AND (updated,rowid)>=(?,?)",
+        )
+        .bind(&u.id)
+        .bind(updated)
+        .bind(seq)
+        .fetch_one(&mut *tx)
+        .await?
+    } else {
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT count(*),count(j.notice),count(*) FILTER(WHERE j.state IN ('failed','waiting')),count(*) FILTER(WHERE j.state='failed')
+             FROM jobs j JOIN assets a ON j.asset=a.id WHERE a.owner=?1 AND {scope}")))
+            .bind(&u.id).bind(&filter.batch).bind(updated).bind(seq).fetch_one(&mut *tx).await?
+    };
     let priority = if filter.batch.is_some() {
         "CASE WHEN j.state IN ('failed','waiting') THEN 0 WHEN j.state='running' THEN 1 ELSE 2 END"
     } else {
@@ -190,8 +225,8 @@ pub(super) async fn list(
                j.notice,j.outcome,j.updated,j.rowid seq,{priority} priority,
                coalesce(nullif(a.path,''),a.name) path
         FROM jobs j JOIN assets a ON j.asset=a.id JOIN imports i ON a.batch=i.id
-        WHERE a.owner=?1 AND {scope} AND (NOT ?3 OR j.notice IS NOT NULL)
-        ORDER BY {order} LIMIT ?4 OFFSET ?5
+        WHERE a.owner=?1 AND {scope} AND (NOT ?5 OR j.notice IS NOT NULL)
+        ORDER BY {order} LIMIT ?6 OFFSET ?7
     )
     SELECT page.*,
         (SELECT coalesce(sum(size),0) FROM variants WHERE asset=page.id AND purpose IN ('main','thumb','reader960','source')) total,
@@ -199,7 +234,7 @@ pub(super) async fn list(
     FROM page LEFT JOIN variants m ON page.state='done' AND m.asset=page.id
         AND m.purpose='main' AND m.verified=1
     ORDER BY priority,updated DESC,seq DESC")))
-        .bind(&u.id).bind(&filter.batch).bind(filter.notices).bind(limit).bind(filter.offset).fetch_all(&mut *tx).await?;
+        .bind(&u.id).bind(&filter.batch).bind(updated).bind(seq).bind(filter.notices).bind(limit).bind(filter.offset).fetch_all(&mut *tx).await?;
     tx.commit().await?;
 
     let stages = app.resources.stages.member(&u.id);

@@ -96,18 +96,15 @@ pub(super) async fn page(
 ) -> Result<Vec<FnosTask>> {
     // Only scan unfinished jobs for the history boundary. A cancelled import
     // stays active while a committed batch still needs work or attention.
-    let rows = sqlx::query(
-        "WITH active AS MATERIALIZED (
-            SELECT DISTINCT i.fnos_task task FROM jobs j CROSS JOIN assets a ON a.id=j.asset
-            JOIN imports i ON i.id=a.batch
-            WHERE j.state!='done' AND a.owner=?1 AND i.fnos_task IS NOT NULL
-        )
-        SELECT t.*, (SELECT title FROM imports WHERE fnos_task=t.id LIMIT 1) title
-        FROM fnos_tasks t WHERE t.owner=?1 AND (?2 IS NULL OR
-          (t.state IN ('done','cancelled') AND t.id NOT IN (SELECT task FROM active))=?2)
-        ORDER BY t.state='running' DESC,t.created DESC,t.rowid DESC LIMIT 21 OFFSET ?3",
-    )
+    let rows = sqlx::query(concat!(include_str!("../../jobs/fnos_history.sql"),"
+        SELECT t.*, (SELECT submitted FROM fnos_summary WHERE task=t.id) archived, (SELECT title FROM imports WHERE fnos_task=t.id LIMIT 1) title
+        FROM fnos_tasks t WHERE t.owner=?1 AND t.retired=0 AND (
+          (?4 IS NOT 0 AND t.id IN (SELECT id FROM history)) OR
+          (?4 IS NOT 1 AND (t.state NOT IN ('done','cancelled') OR t.id IN (SELECT task FROM active))))
+        ORDER BY t.state='running' DESC,t.created DESC,t.rowid DESC LIMIT 21 OFFSET ?5"))
     .bind(owner)
+    .bind(crate::jobs::history::IMPORTS)
+    .bind(0_i64)
     .bind(history)
     .bind(offset)
     .fetch_all(&mut **tx)
@@ -131,34 +128,53 @@ pub(super) async fn page(
         let mut progress = FnosProgress::default();
         let mut submitted = 0;
         let mut batches = Vec::new();
-        let counts = sqlx::query(
-            "WITH items AS MATERIALIZED (
-              SELECT a.batch,f.ordinal,f.submitted,
-                CASE WHEN a.id IS NULL THEN 'unavailable'
-                WHEN f.submitted=1 THEN coalesce(j.state,'unavailable')
-                WHEN f.reason IS NOT NULL THEN 'rejected'
-                WHEN a.kind='image' AND EXISTS(SELECT 1 FROM fnos_ready WHERE asset=f.asset) THEN 'prepared'
-                WHEN a.original_size IS NOT NULL THEN 'copied'
-                WHEN a.id IN (SELECT value FROM json_each(?2))
-                     THEN CASE WHEN a.kind='image' THEN 'preparing' ELSE 'copying' END
-                ELSE 'todo' END stage
-              FROM fnos_items f LEFT JOIN assets a ON a.id=f.asset AND a.owner=?3
-              LEFT JOIN jobs j ON j.asset=f.asset WHERE f.task=?1
+        let archived = row.get::<Option<i64>, _>("archived");
+        let counts = if archived.is_some() {
+            // An actual gallery deletion still reduces the live batch count.
+            sqlx::query(
+                "SELECT i.id batch,count(*) total,count(*) submitted,count(*) completed,
+                0 pending,0 copying,0 preparing,0 copied,0 prepared,0 failed,0 queued,
+                0 processing,0 waiting,0 job_failed,0 unavailable
+                FROM fnos_summary s CROSS JOIN json_each(s.offsets) o
+                CROSS JOIN imports i ON i.id=o.key AND i.fnos_task=s.task AND i.owner=?2
+                CROSS JOIN assets a ON a.batch=i.id AND a.owner=?2 AND a.visible=1
+                WHERE s.task=?1 GROUP BY i.id ORDER BY min(a.position+o.value)",
             )
-            SELECT batch,count(*) total,sum(submitted) submitted,
-                sum(stage='todo') pending,sum(stage='copying') copying,
-                sum(stage='preparing') preparing,sum(stage='copied') copied,
-                sum(stage='prepared') prepared,sum(stage='rejected') failed,sum(stage='pending') queued,
-                sum(stage='running') processing,sum(stage='waiting') waiting,
-                sum(stage='failed') job_failed,sum(stage='done') completed,
-                sum(stage='unavailable') unavailable
-            FROM items GROUP BY batch ORDER BY min(ordinal)",
-        )
-        .bind(&id)
-        .bind(&active)
-        .bind(owner)
-        .fetch_all(&mut **tx)
-        .await?;
+            .bind(&id)
+            .bind(owner)
+            .fetch_all(&mut **tx)
+            .await?
+        } else {
+            sqlx::query(
+                "WITH items AS MATERIALIZED (
+                  SELECT a.batch,f.ordinal,f.submitted,
+                    CASE WHEN a.id IS NULL THEN 'unavailable'
+                    WHEN f.submitted=1 AND j.asset IS NULL AND f.processed=1 AND a.visible=1 THEN 'done'
+                    WHEN f.submitted=1 THEN coalesce(j.state,'unavailable')
+                    WHEN f.reason IS NOT NULL THEN 'rejected'
+                    WHEN a.kind='image' AND EXISTS(SELECT 1 FROM fnos_ready WHERE asset=f.asset) THEN 'prepared'
+                    WHEN a.original_size IS NOT NULL THEN 'copied'
+                    WHEN a.id IN (SELECT value FROM json_each(?2))
+                         THEN CASE WHEN a.kind='image' THEN 'preparing' ELSE 'copying' END
+                    ELSE 'todo' END stage
+                  FROM fnos_items f LEFT JOIN assets a ON a.id=f.asset AND a.owner=?3
+                  LEFT JOIN jobs j ON j.asset=f.asset WHERE f.task=?1
+                )
+                SELECT batch,count(*) total,sum(submitted) submitted,
+                    sum(stage='todo') pending,sum(stage='copying') copying,
+                    sum(stage='preparing') preparing,sum(stage='copied') copied,
+                    sum(stage='prepared') prepared,sum(stage='rejected') failed,sum(stage='pending') queued,
+                    sum(stage='running') processing,sum(stage='waiting') waiting,
+                    sum(stage='failed') job_failed,sum(stage='done') completed,
+                    sum(stage='unavailable') unavailable
+                FROM items GROUP BY batch ORDER BY min(ordinal)",
+            )
+            .bind(&id)
+            .bind(&active)
+            .bind(owner)
+            .fetch_all(&mut **tx)
+            .await?
+        };
         let mut accounted = 0;
         for r in counts {
             let part = <FnosProgress as sqlx::FromRow<_>>::from_row(&r)?;
@@ -219,7 +235,7 @@ pub(super) async fn page(
             created: row.get("created"),
             expires: row.get("expires"),
             total,
-            submitted,
+            submitted: archived.unwrap_or(submitted),
             copied: progress.copied + progress.prepared,
             failed: progress.failed,
             progress,
