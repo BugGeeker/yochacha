@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { stageLabels } from "./stages";
+import { stageLabels, memoryHint } from "./stages";
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import DiscardDialog from "./DiscardDialog.vue";
@@ -588,6 +588,13 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
             <small v-if="j.state !== 'done' && j.mime">{{
               j.mime.split("/")[1]?.toUpperCase()
             }}</small>
+            <Notice
+              v-if="j.stage === 'waitingResources' && j.memoryWait"
+              compact
+              tone="warning"
+              role="note"
+              >{{ memoryHint(j.memoryWait) }}</Notice
+            >
             <Notice v-if="j.notice" compact tone="warning" role="note">{{
               j.notice
             }}</Notice>

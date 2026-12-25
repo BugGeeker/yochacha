@@ -67,6 +67,8 @@ enum FnosCause {
 
 #[derive(Serialize, ToSchema)]
 struct FnosStage {
+    #[serde(rename = "memoryWait", skip_serializing_if = "Option::is_none")]
+    memory_wait: Option<crate::jobs::MemoryWait>,
     title: String,
     stage: crate::jobs::JobStage,
 }
@@ -221,7 +223,11 @@ pub(super) async fn page(
                 } else {
                     current.get(&asset).copied()
                 } {
-                    stages.push(FnosStage { title, stage });
+                    stages.push(FnosStage {
+                        title,
+                        stage,
+                        memory_wait: app.resources.stages.memory_wait(owner, &asset),
+                    });
                 }
             }
         }

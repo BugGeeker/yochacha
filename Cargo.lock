@@ -1363,6 +1363,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ea1f30cedd69f0a2954655f7188c6a834246d2bcf1e315e2ac40c4b24dc9519"
 dependencies = [
  "cfg-if",
+ "rayon",
 ]
 
 [[package]]
@@ -3056,8 +3057,10 @@ dependencies = [
 name = "yo-media"
 version = "1.0.1"
 dependencies = [
+ "avif-serialize",
  "image",
  "moxcms",
+ "rav1e 0.8.1+pastey",
  "serde_json",
  "thiserror",
  "tokio",

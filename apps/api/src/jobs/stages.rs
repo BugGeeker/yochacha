@@ -31,7 +31,15 @@ impl From<yo_media::PictureStage> for JobStage {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, utoipa::ToSchema)]
+pub(crate) struct MemoryWait {
+    /// Minimum reservation and currently usable allowance, in MiB.
+    pub(super) required: u64,
+    pub(super) available: u64,
+}
+
 struct Entry {
+    memory_wait: Option<MemoryWait>,
     owner: String,
     asset: String,
     stage: JobStage,
@@ -51,6 +59,20 @@ impl Stages {
             .map(|e| (e.asset.clone(), e.stage))
             .collect()
     }
+    pub(crate) fn memory_wait(&self, owner: &str, asset: &str) -> Option<MemoryWait> {
+        self.0
+            .lock()
+            .unwrap()
+            .values()
+            .find(|e| {
+                e.owner == owner
+                    && e.asset == asset
+                    && e.visible
+                    && !e.cancel.is_cancelled()
+                    && e.stage == JobStage::WaitingResources
+            })
+            .and_then(|e| e.memory_wait)
+    }
     pub(super) fn counts(&self) -> (usize, usize) {
         let entries = self.0.lock().unwrap();
         let count = |s| entries.values().filter(|e| e.stage == s).count();
@@ -69,6 +91,7 @@ impl Trace {
         app.resources.stages.0.lock().unwrap().insert(
             id,
             Entry {
+                memory_wait: None,
                 owner: g.owner.clone(),
                 asset: asset.into(),
                 stage: JobStage::Reading,
@@ -98,12 +121,28 @@ impl Trace {
             e.visible = false;
         }
     }
+    pub(super) fn memory_wait(&self, wait: Option<MemoryWait>) {
+        let mut map = self.app.resources.stages.0.lock().unwrap();
+        if let Some(e) = map.get_mut(&self.id)
+            && e.memory_wait != wait
+        {
+            let changed = e.memory_wait.is_some() != wait.is_some()
+                || e.memory_wait.zip(wait).is_some_and(|(old, new)| {
+                    old.available.abs_diff(new.available) >= 16 || old.required != new.required
+                });
+            if changed {
+                e.memory_wait = wait;
+                super::changed(&self.app, &e.owner);
+            }
+        }
+    }
     pub(crate) fn set(&self, stage: JobStage) {
         let mut map = self.app.resources.stages.0.lock().unwrap();
         if let Some(e) = map.get_mut(&self.id)
             && e.stage != stage
         {
             tracing::debug!(stage=?e.stage,ms=e.since.elapsed().as_millis() as u64,"media stage");
+            e.memory_wait = None;
             e.stage = stage;
             e.since = Instant::now();
             super::changed(&self.app, &e.owner);
@@ -134,6 +173,7 @@ fn detached_and_cancelled_stages_stay_out_of_member_views() {
         stages.0.lock().unwrap().insert(
             Uuid::new_v4(),
             Entry {
+                memory_wait: None,
                 owner: owner.into(),
                 asset: asset.into(),
                 cancel,

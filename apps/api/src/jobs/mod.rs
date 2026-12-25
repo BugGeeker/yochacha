@@ -13,7 +13,7 @@ mod routes;
 mod scheduler;
 mod stages;
 pub(crate) use resources::{Performance, Reservation, Resources};
-pub(crate) use stages::{JobStage, Trace};
+pub(crate) use stages::{JobStage, MemoryWait, Trace};
 mod source;
 mod work;
 pub(crate) use authorization::{Grant, expire};

@@ -36,6 +36,7 @@ pub struct Picture {
 pub enum Output {
     Original,
     Avif,
+    CompactAvif,
     Webp,
 }
 
@@ -663,9 +664,31 @@ pub fn picture_observed(
         Some(Space::Wide) => icc.as_deref(),
         _ => None,
     };
+    if output == Output::CompactAvif {
+        // Only the scheduler can select this path, for an opaque baseline
+        // JPEG. Never drop alpha or allocate a full-size conversion on mismatch.
+        if format != Some(ImageFormat::Jpeg) || img.as_rgb8().is_none() || limit != img.width() {
+            return Err(Failure::Probe);
+        }
+        let reading = if profile.is_none() {
+            reading_webp(&img, bytes)
+        } else {
+            None
+        };
+        stage(PictureStage::Encoding);
+        let mut data = crate::compact_avif::encode(img.into_rgb8(), quality.unwrap_or(80))?;
+        if let Some(icc) = profile {
+            crate::iso::attach_icc(&mut data, icc).ok_or(Failure::Verify)?;
+        }
+        stage(PictureStage::Verifying);
+        result.reading =
+            reading.filter(|copy| data.len() >= 64 * 1024 && copy.len() * 4 < data.len() * 3);
+        result.output = Some((data, "image/avif"));
+        return Ok(result);
+    }
     let target = match output {
         Output::Original => format.ok_or(Failure::Probe)?,
-        Output::Avif => ImageFormat::Avif,
+        Output::Avif | Output::CompactAvif => ImageFormat::Avif,
         Output::Webp => ImageFormat::WebP,
     };
     let resized = if limit < img.width() {
@@ -692,6 +715,23 @@ pub fn picture_observed(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn compact_avif_keeps_odd_dimensions_profile_and_previews() {
+        let profile = moxcms::ColorProfile::new_display_p3().encode().unwrap();
+        let src = DynamicImage::new_rgb8(257, 193);
+        let (input, _) =
+            encode(&src, ImageFormat::Jpeg, Some(88), Some(&profile), &|_| {}).unwrap();
+        let result = picture(input, Output::CompactAvif, None, Some(80), false).unwrap();
+        assert_eq!((result.width, result.height), (257, 193));
+        assert!(!result.resized);
+        assert!(!result.thumb.is_empty());
+        let (data, mime) = result.output.unwrap();
+        assert_eq!(mime, "image/avif");
+        assert_eq!(crate::iso_media(&data), Some(("image", "image/avif")));
+        assert!(data.windows(profile.len()).any(|s| s == profile));
+        assert!(picture(png(), Output::CompactAvif, None, None, false).is_err());
+    }
+
     #[test]
     fn profile_policy() {
         use moxcms::ColorProfile;

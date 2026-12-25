@@ -295,6 +295,12 @@ test("手机设置并发上限，任务概览只计算可执行项目", async ({
     await page.route("**/api/jobs?*", async (route) => {
       const response = await route.fetch();
       const json = await response.json();
+      const waiting = json.items.find((item) => item.state === "running");
+      if (waiting)
+        Object.assign(waiting, {
+          stage: "waitingResources",
+          memoryWait: { required: 1513, available: 1200 },
+        });
       if (json.activity)
         Object.assign(json.activity, {
           encoding: 1,
@@ -318,6 +324,9 @@ test("手机设置并发上限，任务概览只计算可执行项目", async ({
     await expect(page.locator(".job-size")).toHaveText(
       Array(3).fill("原始大小未知"),
     );
+    await expect(
+      page.getByText("等待内存，预计需要 1513 MiB，当前可分配 1200 MiB。"),
+    ).toBeVisible();
     const progress = page.locator(".job").getByRole("progressbar").first();
     await expect(progress).toHaveAttribute("aria-valuenow", "0");
     const live = new DatabaseSync(join(s.data, "library.sqlite"));

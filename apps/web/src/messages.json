@@ -1,4 +1,10 @@
 {
+  "等待内存，预计需要 {required} MiB，当前可分配 {available} MiB。": [
+    "等待記憶體，預計需要 {required} MiB，目前可分配 {available} MiB。",
+    "Waiting for memory. Estimated need is {required} MiB, with {available} MiB available for allocation.",
+    "メモリの空きを待っています。必要な容量は約 {required} MiB、現在割り当て可能な容量は {available} MiB です。",
+    "메모리 대기 중입니다. 약 {required} MiB가 필요하며 현재 {available} MiB를 할당할 수 있습니다."
+  ],
   "撤销后，{name} 将无法再通过此共享访问作品集。原作品会保留。": [
     "撤銷後，{name} 將無法再透過此共享存取作品集。原作品會保留。",
     "{name} will lose access to this collection through this share. Original works will be kept.",

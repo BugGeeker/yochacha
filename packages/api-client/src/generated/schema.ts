@@ -2091,6 +2091,7 @@ export interface components {
             items: components["schemas"]["FnosRef"][];
         };
         FnosStage: {
+            memoryWait?: components["schemas"]["MemoryWait"] | null;
             stage: components["schemas"]["JobStage"];
             title: string;
         };
@@ -2176,6 +2177,7 @@ export interface components {
              * @description Plaintext bytes of the verified, published main file only.
              */
             mainSize: number | null;
+            memoryWait?: components["schemas"]["MemoryWait"] | null;
             mime: string | null;
             notice: string | null;
             /** Format: int64 */
@@ -2319,6 +2321,15 @@ export interface components {
             currentPassword: string;
             newUsername: string;
             username: string;
+        };
+        MemoryWait: {
+            /** Format: int64 */
+            available: number;
+            /**
+             * Format: int64
+             * @description Minimum reservation and currently usable allowance, in MiB.
+             */
+            required: number;
         };
         MissingFile: {
             id: string;

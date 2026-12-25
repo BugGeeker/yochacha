@@ -197,7 +197,7 @@ impl Task<'_> {
                     self.stage(JobStage::WaitingResources);
                     self.app
                         .resources
-                        .reserve_picture(pixels, self.orig.size, &settings)
+                        .reserve_picture(pixels, self.orig.size, &settings, self.trace.as_deref())
                         .await?
                 }
             };
@@ -211,6 +211,9 @@ impl Task<'_> {
                 None => Bytes::from(self.image_bytes().await?),
             }
         };
+        if memory.compact_avif() {
+            output = Output::CompactAvif;
+        }
         if direct.is_none() {
             self.progress(15).await?;
         } else {

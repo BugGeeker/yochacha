@@ -87,6 +87,7 @@ export type MediaTicket = components["schemas"]["MediaTicket"];
 export type Member = components["schemas"]["Member"];
 export type MemberDelete = components["schemas"]["MemberDelete"];
 export type MemberRename = components["schemas"]["MemberRename"];
+export type MemoryWait = components["schemas"]["MemoryWait"];
 export type MissingFile = components["schemas"]["MissingFile"];
 export type OldLibrary = components["schemas"]["OldLibrary"];
 export type Order = components["schemas"]["Order"];

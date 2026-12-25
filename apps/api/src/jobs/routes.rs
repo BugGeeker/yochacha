@@ -27,6 +27,8 @@ struct Job {
     expires: i64,
     state: JobState,
     stage: Option<super::JobStage>,
+    #[serde(rename = "memoryWait", skip_serializing_if = "Option::is_none")]
+    memory_wait: Option<super::MemoryWait>,
     progress: i64,
     attempt: i64,
     #[schema(required)]
@@ -241,6 +243,7 @@ pub(super) async fn list(
     let items = rows
         .into_iter()
         .map(|r| Job {
+            memory_wait: app.resources.stages.memory_wait(&u.id, r.get("id")),
             stage: if r.get::<&str, _>("state") == "running" {
                 stages.get(r.get::<&str, _>("id")).copied()
             } else {

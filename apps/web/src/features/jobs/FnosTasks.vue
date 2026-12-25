@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import DiscardDialog from "./DiscardDialog.vue";
 import { useDiscardReview } from "./useDiscardReview";
-import { stageLabels } from "./stages";
+import { stageLabels, memoryHint } from "./stages";
 import { onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import {
   ApiError,
@@ -320,6 +320,11 @@ onUnmounted(() => {
         <div v-for="(item, i) in t.stages" :key="i">
           <span class="truncate" :title="item.title">{{ item.title }}</span>
           <small>{{ $t(stageLabels[item.stage]) }}</small>
+          <small
+            class="memory-hint"
+            v-if="item.stage === 'waitingResources' && item.memoryWait"
+            >{{ memoryHint(item.memoryWait) }}</small
+          >
         </div>
       </details>
       <button
@@ -481,6 +486,9 @@ onUnmounted(() => {
 .stages {
   min-width: 0;
   font-size: 13px;
+}
+.memory-hint {
+  grid-column: 1 / -1;
 }
 .stages summary {
   color: var(--accent);

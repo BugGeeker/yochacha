@@ -108,7 +108,11 @@ pub(super) async fn image(
     let pixels = yo_media::image_hint(&bytes);
     trace.set(crate::jobs::JobStage::WaitingResources);
     let memory = p
-        .wait(app, app.resources.reserve_picture(pixels, size, settings))
+        .wait(
+            app,
+            app.resources
+                .reserve_picture(pixels, size, settings, Some(trace)),
+        )
         .await??;
     if Resources::decode_budget(&memory, size) == 0 {
         return Err(memory.failure(yo_media::Failure::ImageTooLarge));

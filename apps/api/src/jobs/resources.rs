@@ -133,6 +133,7 @@ impl State {
         Some(Allocation {
             amount,
             rgb_bytes: rgb.map(|plan| plan.decoded),
+            compact_pixels: None,
             clipped: cost.estimate.is_none() && amount < budget.min(cost.ceiling),
         })
     }
@@ -141,6 +142,7 @@ struct Allocation {
     amount: u64,
     rgb_bytes: Option<u64>,
     clipped: bool,
+    compact_pixels: Option<u64>,
 }
 pub(crate) struct Reservation {
     ledger: Arc<Ledger>,
@@ -164,6 +166,10 @@ impl Drop for LiveFrame<'_> {
     }
 }
 impl Reservation {
+    pub(super) fn compact_avif(&self) -> bool {
+        self.allocation.compact_pixels.is_some()
+    }
+
     pub(super) fn decoded_frame(&self) -> Option<LiveFrame<'_>> {
         let mib = self.allocation.rgb_bytes? >> 20;
         let mut state = self.ledger.state.lock().unwrap();
@@ -288,6 +294,9 @@ impl Resources {
 
     pub(crate) fn decode_budget(permit: &Reservation, bytes: u64) -> u64 {
         let allocation = &permit.allocation;
+        if let Some(pixels) = allocation.compact_pixels {
+            return pixels * 3;
+        }
         let room = (allocation.amount << 20).saturating_sub(bytes.saturating_mul(2));
         // This path reserves at least four RGB frames. Never give a decoder
         // more than the confirmed 8-bit, three-channel dimensions.
@@ -313,6 +322,7 @@ impl Resources {
         hint: yo_media::ImageHint,
         bytes: u64,
         settings: &crate::imports::settings::ImageSettings,
+        trace: Option<&super::Trace>,
     ) -> Result<Arc<Reservation>> {
         let simple = hint.baseline
             && settings.format == crate::imports::settings::ImageFormat::Webp
@@ -327,7 +337,78 @@ impl Resources {
         {
             cost.rgb = None;
         }
-        self.claim(cost).await
+        // The low-memory encoder releases RGB before encoding 4:2:0.
+        // Measured peak on 102 MP baseline JPEGs is ~11.8 B/px. Include
+        // headroom, input copies and the fixed cost of the worker/codec.
+        let compact = hint
+            .pixels
+            .filter(|&n| {
+                hint.baseline
+                    && settings.format == crate::imports::settings::ImageFormat::Avif
+                    && settings.max_width.is_none()
+                    && (16_000_000..=yo_media::MAX_IMAGE_BYTES / 3).contains(&n)
+            })
+            .map(|n| {
+                (
+                    n,
+                    128 + bytes.div_ceil(1 << 19) + (13 * n).div_ceil(1 << 20),
+                )
+            });
+        loop {
+            let mut temporary = false;
+            let result = self
+                .claim_with(|state| {
+                    let budget = state.budget();
+                    let available = state
+                        .memory
+                        .free
+                        .map_or(budget, |m| (m * 9 / 10).min(budget));
+                    let plan = compact.filter(|_| cost.minimum() > available);
+                    let required = plan.map_or_else(
+                        || {
+                            cost.rgb
+                                .filter(|rgb| {
+                                    state.fast_budget()
+                                        && !state.memory.tight()
+                                        && rgb.amount <= budget
+                                })
+                                .map_or(cost.minimum().min(budget), |rgb| rgb.amount)
+                        },
+                        |(_, amount)| amount,
+                    );
+                    temporary = required <= budget && required > available;
+                    if let Some(trace) = trace {
+                        trace.memory_wait((state.holders == 0 && required > available).then_some(
+                            super::stages::MemoryWait {
+                                required,
+                                available,
+                            },
+                        ));
+                    }
+                    let allocation = if let Some((pixels, amount)) = plan {
+                        // Fixed costs normally clip at the budget. Never shrink a
+                        // known encoder footprint, even when this is the only job.
+                        if state.holders != 0 || amount > available {
+                            return None;
+                        }
+                        let mut a = state.acquire(Cost::fixed(amount))?;
+                        state.exclusive = true;
+                        a.compact_pixels = Some(pixels);
+                        a
+                    } else {
+                        state.acquire(cost)?
+                    };
+                    Some((allocation, ()))
+                })
+                .await;
+            // Return to the tail after a pressure timeout. A smaller request
+            // can now proceed. Grant cancellation, pause and expiry still apply.
+            if matches!(result, Err(LOW_MEMORY)) && temporary {
+                tokio::task::yield_now().await;
+                continue;
+            }
+            return result.map(|(permit, ())| permit);
+        }
     }
     async fn claim(&self, cost: Cost) -> Result<Arc<Reservation>> {
         self.claim_with(|state| state.acquire(cost).map(|a| (a, ())))
@@ -336,7 +417,7 @@ impl Resources {
     }
     async fn claim_with<T>(
         &self,
-        attempt: impl Fn(&mut State) -> Option<(Allocation, T)>,
+        mut attempt: impl FnMut(&mut State) -> Option<(Allocation, T)>,
     ) -> Result<(Arc<Reservation>, T)> {
         let _turn = self.ledger.queue.lock().await;
         let mut idle_since = None;
@@ -576,6 +657,52 @@ mod tests {
         }
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn large_avif_waits_exclusively_and_rechecks_after_pressure() {
+        use crate::imports::settings::{ImageFormat, ImageSettings};
+        use futures_util::FutureExt;
+        let r = test_resources(4, 3884);
+        r.configure(Performance::Custom, 8);
+        let settings = ImageSettings {
+            format: ImageFormat::Avif,
+            ..Default::default()
+        };
+        let pixels = 8736 * 11648u64;
+        let hint = yo_media::ImageHint {
+            pixels: Some(pixels),
+            baseline: true,
+            ..Default::default()
+        };
+        let size = 64_287_294;
+        available(&r, 1200);
+        let mut job = std::pin::pin!(r.reserve_picture(hint, size, &settings, None));
+        assert!(job.as_mut().now_or_never().is_none());
+        tokio::time::advance(Duration::from_secs(35)).await;
+        assert!(job.as_mut().now_or_never().is_none());
+        let other = r.claim(Cost::fixed(100)).now_or_never().unwrap().unwrap();
+        available(&r, 1781);
+        assert!(job.as_mut().now_or_never().is_none());
+        drop(other);
+        let permit = job.await.unwrap();
+        assert!(permit.compact_avif());
+        assert_eq!(Resources::decode_budget(&permit, size), pixels * 3);
+        assert!(permit.allocation.amount <= 1602);
+        assert!(r.claim(Cost::fixed(1)).now_or_never().is_none());
+        drop(permit);
+        assert!(r.claim(Cost::fixed(1)).await.is_ok());
+        let roomy = test_resources(8, 16384);
+        let full = roomy
+            .reserve_picture(hint, size, &settings, None)
+            .await
+            .unwrap();
+        assert!(!full.compact_avif());
+        let tiny = test_resources(2, 2048);
+        assert!(matches!(
+            tiny.reserve_picture(hint, size, &settings, None).await,
+            Err(LOW_MEMORY)
+        ));
+    }
+
     #[tokio::test]
     async fn rgb_plan_only_for_supported_jobs_and_trusted_headroom() {
         use crate::imports::settings::{ImageFormat, ImageSettings};
@@ -597,7 +724,10 @@ mod tests {
             Performance::Balanced,
         ] {
             r.configure(mode, 8);
-            let p = r.reserve_picture(hint, size, &settings).await.unwrap();
+            let p = r
+                .reserve_picture(hint, size, &settings, None)
+                .await
+                .unwrap();
             assert!(p.decoded_frame().is_none());
             assert_eq!(
                 Some(p.allocation.amount),
@@ -620,7 +750,10 @@ mod tests {
                 quality,
             };
             hint.baseline = baseline;
-            let p = r.reserve_picture(hint, size, &settings).await.unwrap();
+            let p = r
+                .reserve_picture(hint, size, &settings, None)
+                .await
+                .unwrap();
             assert_eq!(p.allocation.rgb_bytes.is_some(), eligible);
             if eligible {
                 assert_eq!(Resources::decode_budget(&p, size), 300_000_000);
@@ -633,7 +766,10 @@ mod tests {
         hint.baseline = true;
         for (fine, bytes) in [(false, size), (true, 50_000_001)] {
             hint.fine_quantization = fine;
-            let p = r.reserve_picture(hint, bytes, &settings).await.unwrap();
+            let p = r
+                .reserve_picture(hint, bytes, &settings, None)
+                .await
+                .unwrap();
             assert!(p.allocation.rgb_bytes.is_none());
             assert_eq!(
                 Some(p.allocation.amount),

@@ -1,5 +1,6 @@
 //! FFmpeg 仅可读取进程提供的本机媒体流。临时授权通过继承管道传入。
 mod color;
+mod compact_avif;
 pub mod cover;
 mod ffmpeg;
 mod iso;
