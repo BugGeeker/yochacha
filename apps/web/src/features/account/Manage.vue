@@ -8,7 +8,13 @@ import ReleaseFooter from "./ReleaseFooter.vue";
 import CdnPanel from "./CdnPanel.vue";
 import BackupPanel from "../backup/BackupPanel.vue";
 import { computed, ref, watch } from "vue";
-import { Button, ArrowLeft, CheckBoxField, SelectField } from "@yochacha/ui";
+import {
+  Notice,
+  Button,
+  ArrowLeft,
+  CheckBoxField,
+  SelectField,
+} from "@yochacha/ui";
 import { useAction } from "../../shared/useAction";
 import {
   type Performance,
@@ -36,7 +42,9 @@ const sections = [
   ["cdn", "CDN 加速", "CDN"],
 ] as const;
 function selectTab(key: string, event: MouseEvent) {
+  if (busy.value) return;
   tab.value = key;
+  error.value = "";
   note.value = "";
   (event.currentTarget as HTMLButtonElement).scrollIntoView({
     block: "nearest",
@@ -109,6 +117,7 @@ function setPerformance(value: Performance) {
 }
 function save() {
   void run(async () => {
+    note.value = "";
     await updateSettings({
       body: {
         locale: siteLocale.value,
@@ -138,16 +147,16 @@ function save() {
   <main class="admin-page" v-if="status.user?.admin">
     <header class="row">
       <h1>{{ $t("设置") }}</h1>
-      <Button variant="ghost" @click="back"
+      <Button variant="ghost" :disabled="busy" @click="back"
         ><ArrowLeft />{{ $t("返回图库") }}</Button
       >
     </header>
     <div class="stack">
-      <p v-if="error" class="error" role="alert">{{ $t(error) }}</p>
-      <nav class="settings-tabs" :aria-label="$t('设置')">
+      <nav class="settings-tabs underline-tabs" :aria-label="$t('设置')">
         <button
           v-for="[key, label, short] of sections"
           :key="key"
+          :disabled="busy"
           :aria-pressed="tab === key"
           :aria-label="$t(label)"
           @click="selectTab(key, $event)"
@@ -171,6 +180,8 @@ function save() {
       <form
         v-else
         class="stack preferences"
+        :inert="busy"
+        :aria-busy="busy"
         @submit.prevent="save"
         @input="note = ''"
       >
@@ -308,12 +319,13 @@ function save() {
           ></CheckBoxField
         >
         <div class="row save-row">
-          <small role="status">{{ $t(note) }}</small><Button
-            variant="primary"
-            type="submit"
-            :disabled="busy"
-            >{{ $t("保存设置") }}</Button
-          >
+          <Notice v-if="error" tone="error">{{ $t(error) }}</Notice>
+          <Notice v-else-if="note" tone="success" compact>{{
+            $t(note)
+          }}</Notice>
+          <Button variant="primary" type="submit" :loading="busy">{{
+            $t("保存设置")
+          }}</Button>
         </div>
       </form>
       <LibrarySize v-if="tab === 'storage'" />
@@ -347,33 +359,7 @@ function save() {
   grid-template-columns: minmax(0, 1fr);
 }
 .settings-tabs {
-  display: flex;
-  gap: 20px;
-  overflow: auto;
-  scrollbar-width: none;
   border-bottom: 1px solid var(--line);
-}
-.settings-tabs button {
-  flex: none;
-  min-height: 44px;
-  color: var(--muted);
-  position: relative;
-  padding: 0 3px;
-  white-space: nowrap;
-  font-size: 14px;
-  font-weight: 500;
-  outline-offset: -2px;
-}
-.settings-tabs button[aria-pressed="true"] {
-  color: var(--fg);
-}
-.settings-tabs button[aria-pressed="true"]::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 0;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--accent);
 }
 .narrow {
   display: none;
@@ -437,9 +423,11 @@ function save() {
 }
 .save-row {
   margin-top: 24px;
+  gap: 14px;
+  justify-content: flex-end;
 }
-.save-row small {
-  color: var(--accent);
+.save-row :deep(.btn) {
+  flex: none;
 }
 .admin-page :deep(.inline) {
   flex-wrap: wrap;
@@ -499,12 +487,7 @@ function save() {
     grid-template-columns: 1fr;
     margin-top: 20px;
   }
-  .save-row small:empty {
-    display: none;
-  }
-  .save-row small {
-    text-align: center;
-  }
+
   .admin-page :deep(.choice) {
     flex-wrap: wrap;
   }

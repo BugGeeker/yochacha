@@ -15,7 +15,14 @@ import { useReadingImage } from "../media/useReadingImage";
 import { streamMain, mediaUrl, downloadMedia } from "../media/variants";
 import { message } from "../../shared/format";
 import { type Variant, type Card } from "@yochacha/api-client";
-import { ChevronLeft, ChevronRight, X, Button, RefreshCw } from "@yochacha/ui";
+import {
+  Notice,
+  ChevronLeft,
+  ChevronRight,
+  X,
+  Button,
+  RefreshCw,
+} from "@yochacha/ui";
 import { useViewerSwipe } from "./useViewerSwipe";
 import { skinTone } from "../../skinTone";
 import { vToneVideo } from "../media/toneVideo";
@@ -213,6 +220,15 @@ onBeforeUnmount(() => {
     @keydown.left="card?.kind !== 'pdf' && move(-1)"
     @keydown.right="card?.kind !== 'pdf' && move(1)"
   >
+    <div class="toast-stack">
+      <FavoriteToast v-if="card?.kind !== 'pdf'" />
+      <Notice v-if="downloadError" tone="error">
+        {{ $t("下载失败，请刷新后重试") }}
+        <template #action
+          ><Button @click="download">{{ $t("重试") }}</Button></template
+        >
+      </Notice>
+    </div>
     <PdfReader
       v-if="card?.kind === 'pdf' && current"
       :key="[user, card.grant, card.id, current.id].join('/')"
@@ -223,7 +239,6 @@ onBeforeUnmount(() => {
       @download="download"
     />
     <template v-else>
-      <FavoriteToast />
       <header class="row">
         <FavoriteActions v-if="card" :card="card" />
         <Button v-if="current" variant="ghost" @click="download">{{
@@ -286,12 +301,9 @@ onBeforeUnmount(() => {
           </div>
           <!-- 邻页只显示海报。当前播放器独立于循环，始终对应单个视频元素。 -->
           <div class="frame" :class="{ zoom }">
-            <p v-if="downloadError" class="viewer-error" role="alert">
-              {{ $t("下载失败，请刷新后重试") }}
-            </p>
-            <p v-if="error" class="viewer-error" role="alert">
-              {{ $t(error) }}
-            </p>
+            <Notice v-if="error" class="viewer-error" tone="error">{{
+              $t(error)
+            }}</Notice>
             <video
               v-else-if="src && card?.kind === 'video'"
               :key="src"

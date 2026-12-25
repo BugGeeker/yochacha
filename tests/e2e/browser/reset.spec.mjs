@@ -16,7 +16,7 @@ test("移动端清盘要求准确文字和独立的第二次确认，取消后�
     await page.setViewportSize({ width: 320, height: 700 });
     await page.goto(s.base + "/settings");
     await button("备份与恢复").click();
-    const modal = page.getByRole("dialog");
+    const modal = page.getByRole("alertdialog");
     for (const cancel of [true, false]) {
       await button("清空全盘数据").click();
       const input = modal.getByLabel("确认文字");

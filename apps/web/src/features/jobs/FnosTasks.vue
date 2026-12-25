@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import DiscardDialog from "./DiscardDialog.vue";
+import { useDiscardReview } from "./useDiscardReview";
 import { stageLabels } from "./stages";
 import { onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import {
@@ -8,17 +10,13 @@ import {
   type FnosProgress,
   type FnosBatch,
   type BatchSummary,
-  cancelFnosImport,
   fnosFailures,
   listFnosImports,
   retryFnos,
-  previewDiscard,
-  confirmDiscard,
-  type DiscardPlan,
   type FnosFailure,
   type FnosTask,
 } from "@yochacha/api-client";
-import { Button, HardDrive, ChevronRight } from "@yochacha/ui";
+import { Notice, Button, HardDrive, ChevronRight } from "@yochacha/ui";
 import { locale, translate } from "../../locale";
 import { useAction } from "../../shared/useAction";
 
@@ -32,28 +30,33 @@ const emit = defineEmits<{
 }>();
 const rows = shallowRef<FnosTask[]>([]),
   failures = shallowRef<FnosFailure[]>([]);
-const { busy, error, run } = useAction();
+const { busy, error, run, submit, submitting } = useAction();
 const opened = ref(""),
-  confirming = ref(""),
   offset = ref(0),
   failureOffset = ref(0);
-const discard = shallowRef<DiscardPlan>();
-function review(id: string, all: boolean) {
-  void run(async () => {
-    discard.value = await previewDiscard({
-      batch: "fnos:" + id,
-      query: { all },
-    });
-    confirming.value = id;
-  });
-}
-function confirm(id: string) {
-  const body = discard.value;
-  act(() =>
-    body
-      ? confirmDiscard({ batch: "fnos:" + id, body })
-      : cancelFnosImport({ id }),
+const { confirming, requestReview } = useDiscardReview();
+function review(
+  event: MouseEvent,
+  t: FnosTask,
+  action: "cancel" | "all" | "exceptions",
+) {
+  const name =
+    (t.title || translate("fnOS导入")) +
+    " · " +
+    new Date(t.created * 1000).toLocaleString(locale.value);
+  requestReview(
+    event,
+    action === "cancel"
+      ? { kind: "cancel", id: t.id, name }
+      : { kind: "fnos", id: t.id, name, all: action === "all" },
   );
+}
+function finishReview(refresh: boolean) {
+  confirming.value = undefined;
+  if (refresh) {
+    page(offset.value);
+    emit("refresh");
+  }
 }
 const states: Record<string, string> = {
   running: "处理中…",
@@ -177,7 +180,7 @@ async function load(at = offset.value): Promise<void> {
   emit("active", items.length > 0);
 }
 function page(at: number) {
-  details.value = opened.value = confirming.value = "";
+  details.value = opened.value = "";
   void run(() => load(at));
 }
 function show(id: string, at = 0) {
@@ -190,9 +193,9 @@ function show(id: string, at = 0) {
   });
 }
 function act(fn: () => Promise<unknown>) {
-  void run(async () => {
+  void submit(async () => {
     await fn();
-    opened.value = confirming.value = "";
+    opened.value = "";
     await load(0);
     emit("refresh");
   });
@@ -201,13 +204,19 @@ defineExpose({
   refresh: () => page(props.history ? offset.value : 0),
   page,
   busy,
+  submitting,
   more,
   offset,
 });
 watch(
   () => props.pulse,
   () => {
-    if (!props.history && !rows.value.some(working) && !error.value)
+    if (
+      !confirming.value &&
+      !props.history &&
+      !rows.value.some(working) &&
+      !error.value
+    )
       void run(() => load());
   },
 );
@@ -216,7 +225,8 @@ onMounted(() => {
   page(0);
   if (props.history) return;
   timer = setInterval(() => {
-    if (rows.value.some(working) && !error.value) void run(() => load());
+    if (!confirming.value && rows.value.some(working) && !error.value)
+      void run(() => load());
   }, 2000);
 });
 onUnmounted(() => {
@@ -233,9 +243,14 @@ onUnmounted(() => {
     <h3 v-if="!history">
       <HardDrive aria-hidden="true" /> {{ $t("fnOS导入") }}
     </h3>
-    <p v-if="error" class="error" role="alert">
-      {{ $t(error) }} <Button @click="page(offset)">{{ $t("重试") }}</Button>
-    </p>
+    <Notice v-if="error" tone="error">
+      {{ $t(error) }}
+      <template #action
+        ><Button :disabled="busy" @click="page(offset)">{{
+          $t("重试")
+        }}</Button></template
+      >
+    </Notice>
     <p v-else-if="history && !rows.length" class="history-empty" role="status">
       {{ $t(busy ? "加载中…" : "暂无导入记录") }}
     </p>
@@ -279,7 +294,9 @@ onUnmounted(() => {
       <small v-if="!history && breakdown(t.progress)">{{
         breakdown(t.progress)
       }}</small>
-      <small v-if="t.error" class="attention">{{ $t(t.error) }}</small>
+      <Notice v-if="t.error" tone="error" compact role="note">{{
+        $t(t.error)
+      }}</Notice>
       <small v-if="t.cause === 'storage_full'">{{
         $t("请释放空间后重试。")
       }}</small>
@@ -361,11 +378,7 @@ onUnmounted(() => {
         </div>
       </div>
       <div
-        v-if="
-          confirming !== t.id &&
-          !history &&
-          !['done', 'cancelled'].includes(t.state)
-        "
+        v-if="!history && !['done', 'cancelled'].includes(t.state)"
         class="inline"
       >
         <Button
@@ -396,50 +409,31 @@ onUnmounted(() => {
           >{{ $t("失败明细") }}</Button
         >
         <Button
-          v-if="t.failed || t.state === 'waiting'"
+          v-if="
+            t.failed ||
+            t.progress.job_failed ||
+            t.progress.waiting ||
+            (t.state === 'waiting' && !t.error)
+          "
           variant="ghost"
           :disabled="busy"
-          @click="review(t.id, false)"
+          @click="review($event, t, 'exceptions')"
           >{{ $t("放弃异常任务") }}</Button
         >
-        <Button variant="ghost" :disabled="busy" @click="review(t.id, true)">{{
-          $t("停止并放弃全部未完成任务")
-        }}</Button>
         <Button
           variant="ghost"
           :disabled="busy"
-          @click="
-            discard = undefined;
-            confirming = t.id;
-          "
+          @click="review($event, t, 'all')"
+          >{{ $t("停止并放弃全部未完成任务") }}</Button
+        >
+        <Button
+          variant="ghost"
+          :disabled="busy"
+          @click="review($event, t, 'cancel')"
           >{{ $t("取消导入") }}</Button
         >
       </div>
-      <div v-if="confirming === t.id" class="inline">
-        <template v-if="discard">
-          <strong>{{
-            discard.all ? $t("停止并放弃全部未完成任务") : $t("放弃异常任务")
-          }}</strong>
-          <small>{{
-            $t(
-              "将放弃 {count} 个未完成任务并清理其库内文件。NAS 原件和已完成的作品不受影响。此操作无法撤销。",
-              { count: discard.assets.length },
-            )
-          }}</small>
-        </template>
-        <small v-else>{{
-          $t(
-            "将清理未提交的临时文件。已提交的文件会继续处理，NAS 原件不受影响。",
-          )
-        }}</small>
-        <Button :disabled="busy" @click="confirming = ''">{{
-          $t("返回")
-        }}</Button>
-        <Button :disabled="busy" variant="danger" @click="confirm(t.id)">{{
-          discard ? $t("确认放弃") : $t("取消导入")
-        }}</Button>
-      </div>
-      <template v-if="opened === t.id && confirming !== t.id">
+      <template v-if="opened === t.id">
         <small>{{ $t("重试将读取该路径下的当前文件，请先核对。") }}</small>
         <div v-for="f in failures" :key="f.asset" class="row failure">
           <span
@@ -476,6 +470,11 @@ onUnmounted(() => {
         $t("下一页")
       }}</Button>
     </div>
+    <DiscardDialog
+      v-if="confirming"
+      :target="confirming"
+      @close="finishReview"
+    />
   </section>
 </template>
 <style scoped>
@@ -581,6 +580,12 @@ progress {
 }
 .inline {
   flex-wrap: wrap;
+}
+.inline :deep(.btn) {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  padding-block: 6px;
 }
 .inline:empty {
   display: none;

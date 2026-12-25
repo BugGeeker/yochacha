@@ -199,7 +199,10 @@ function click(event: MouseEvent, c: Card, i: number) {
 }
 .sort-item {
   min-width: 0;
-  scroll-margin-block: 170px 36px;
+}
+.sort-item,
+.photo button {
+  scroll-margin-block: calc(var(--bar) + 118px) 36px;
 }
 .photo {
   position: relative;

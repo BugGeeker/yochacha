@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { probeMessage } from "./probeMessage";
 import { computed, onMounted, onUnmounted, ref } from "vue";
-import { Button, CheckBoxField, SelectField, TextField } from "@yochacha/ui";
+import {
+  Notice,
+  Button,
+  CheckBoxField,
+  SelectField,
+  TextField,
+} from "@yochacha/ui";
 import {
   cdnSettings,
   saveCdn,
@@ -83,8 +89,12 @@ function show(value: CdnSettings) {
   results.value = [];
   proof.value = undefined;
 }
-onMounted(() => run(async () => show(await cdnSettings())));
+function load() {
+  return run(async () => show(await cdnSettings()));
+}
+onMounted(load);
 function save(action: "save" | "toggle" | "origin" | "signing") {
+  note.value = "";
   void run(async () => {
     const d = config.value!;
     if (state.value?.editable) {
@@ -107,13 +117,13 @@ function save(action: "save" | "toggle" | "origin" | "signing") {
       rotate_signing: action === "signing",
     };
     password.value = "";
-    note.value = "";
     show(await saveCdn({ body }));
     note.value = "已保存。其他页面刷新后应用新设置。";
     emit("refresh");
   });
 }
 function test() {
+  note.value = "";
   void run(async () => {
     results.value = [];
     proof.value = undefined;
@@ -151,6 +161,7 @@ function test() {
   });
 }
 function copy(value: string) {
+  note.value = "";
   void run(async () => {
     await navigator.clipboard.writeText(value);
     note.value = "已复制，请妥善保管并及时清空剪贴板。";
@@ -197,20 +208,27 @@ const sample = computed(
               : $t("主站直连")
       }}</small>
     </div>
-    <p v-if="error" class="error" role="alert">{{ $t(error) }}</p>
+    <Notice v-if="error && !state" tone="error"
+      >{{ $t(error) }}
+      <template #action
+        ><Button :loading="busy" @click="load">{{
+          $t("重试")
+        }}</Button></template
+      >
+    </Notice>
     <p v-if="!encrypted">{{ $t("仅加密媒体库可以开启 CDN。") }}</p>
     <template v-else-if="state && config">
-      <p
+      <Notice
         v-if="state.invalid && (!state.managed || state.available)"
-        role="alert"
+        tone="error"
       >
         {{
           $t(
             "请检查部署密钥、域名许可清单和签名配置。修复后重启，或重新保存有效配置。",
           )
         }}
-      </p>
-      <p v-if="browserIssue" role="status">{{ $t(browserIssue) }}</p>
+      </Notice>
+      <Notice v-if="browserIssue" tone="warning">{{ $t(browserIssue) }}</Notice>
       <p v-if="!state.available && !state.invalid && !state.managed">
         {{
           $t(
@@ -218,13 +236,13 @@ const sample = computed(
           )
         }}
       </p>
-      <p v-if="!state.available && state.managed" role="alert">
+      <Notice v-if="!state.available && state.managed" tone="error">
         {{
           $t(
             "请检查数据目录中的 distribution.key 和 distribution.sealed，恢复配套文件后重启。",
           )
         }}
-      </p>
+      </Notice>
       <template v-if="state.available">
         <p v-if="!state.editable && new Set(state.sites).size < 2">
           {{ $t("请在 YOCHACHA_CDN_SITES 中分别配置加速地址和回源地址。") }}
@@ -412,7 +430,20 @@ const sample = computed(
             >
           </template>
         </div>
-        <small role="status">{{ $t(note) }}</small>
+        <Teleport to="#app-notices">
+          <Notice v-if="note" tone="success"
+            >{{ $t(note) }}
+            <template #action
+              ><Button @click="note = ''">{{ $t("知道了") }}</Button></template
+            ></Notice
+          >
+          <Notice v-else-if="error" tone="error"
+            >{{ $t(error) }}
+            <template #action
+              ><Button @click="error = ''">{{ $t("知道了") }}</Button></template
+            ></Notice
+          >
+        </Teleport>
         <template v-if="state.configured">
           <div
             v-for="[label, value] in [
@@ -513,13 +544,23 @@ const sample = computed(
               >{{ config.enabled ? $t("停用 CDN") : $t("启用 CDN") }}</Button
             >
           </div>
-          <small v-if="proof && !config.enabled">{{
+          <Notice tone="success" v-if="proof && !config.enabled">{{
             $t("测试成功，请在两分钟内输入管理员密码并启用。")
-          }}</small>
+          }}</Notice>
           <small v-if="dirty">{{ $t("请先保存更改。") }}</small>
-          <small v-for="(s, i) in results" :key="i">{{
-            probeMessage(s)
-          }}</small>
+          <Notice
+            compact
+            v-for="(s, i) in results"
+            :key="i"
+            :tone="
+              s.status === 'pass'
+                ? 'success'
+                : s.status === 'fail'
+                  ? 'error'
+                  : 'warning'
+            "
+            >{{ probeMessage(s) }}</Notice
+          >
           <small>{{
             $t(
               "测试仅使用合成图片。请另外核对防火墙、回源日志、Cookie 和真实播放。已发放的文件密钥无法远程收回。",

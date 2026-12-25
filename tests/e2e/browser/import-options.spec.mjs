@@ -145,8 +145,11 @@ test("混合导入按内容识别、移动端参数校验和偏好回填", async
     await modal.locator(".batch-row").filter({ hasText: "test.png" }).click();
     await expect(button("放弃此文件")).toBeVisible();
     await button("放弃此文件").click();
-    await expect(modal.getByText(/将永久删除此项未发布/)).toBeVisible();
-    await button("确认放弃").click();
+    const review = page.getByRole("alertdialog");
+    await expect(review).toContainText("test.png");
+    await expect(review.getByText(/将永久删除此项未发布/)).toBeVisible();
+    await review.getByRole("button", { name: "永久删除" }).click();
+    await expect(review).toHaveCount(0);
     await expect(modal.getByText("test.png", { exact: true })).toHaveCount(0);
     expect(
       (await a("jobs?batch=" + interrupted.id)).items.some(

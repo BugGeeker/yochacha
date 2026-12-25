@@ -31,7 +31,8 @@ function update(value: unknown) {
     @update:model-value="update"
   >
     <SelectTrigger class="yo-select-trigger" :aria-label="label"
-      ><SelectValue /><SelectIcon as-child><ChevronDown /></SelectIcon
+      ><slot name="prefix" /><SelectValue /><SelectIcon as-child
+        ><ChevronDown /></SelectIcon
     ></SelectTrigger>
     <SelectPortal :to="portalTarget">
       <SelectContent
@@ -102,7 +103,7 @@ function update(value: unknown) {
   width: 100%;
   min-height: var(--form-control-height);
 }
-.yo-select-trigger[data-state="open"] svg {
+.yo-select-trigger[data-state="open"] > svg:last-child {
   transform: rotate(180deg);
 }
 .yo-select-menu {

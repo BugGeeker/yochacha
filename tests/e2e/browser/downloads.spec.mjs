@@ -78,11 +78,38 @@ test("整集和编辑多选都交给浏览器下载，取消不丢失选择或�
     await zip.click();
     await expect(dialog).toContainText("3 项作品");
     await expect(dialog).toContainText("文件合计");
+    await expect(dialog).toHaveAccessibleDescription(/四季\.zip.*3 项作品/);
+    const cancel = dialog.getByRole("button", { name: "取消" });
+    await expect(cancel).toBeFocused();
     await shot("confirm");
+    const path = "**/api/collections/" + cid + "/downloads";
+    let requests = 0;
+    const paused = async (route) => {
+      if (++requests === 1)
+        return route.fulfill({ json: { prepared: image.length } });
+      // The pending request is deliberately left for the client to abort.
+      await route.request().response();
+    };
+    await page.route(path, paused);
+    try {
+      await button("下载 ZIP").click();
+      await expect(dialog.getByRole("progressbar")).toBeVisible();
+      const cancelled = page.waitForEvent("requestfailed", (req) =>
+        req.url().endsWith("/downloads"),
+      );
+      await cancel.click();
+      await cancelled;
+      await expect(dialog).toHaveCount(0);
+      await expect(page.locator(".download-notice")).toHaveCount(0);
+    } finally {
+      await page.unroute(path, paused);
+    }
+    await zip.click();
+    await expect(dialog).toContainText("文件合计");
+    await expect(dialog.getByRole("progressbar")).toHaveCount(0);
     // Simulate the first slice of a legacy checksum. Continuation must use the
     // same confirmation, without another click or an extra browser download.
     let firstConfirmation;
-    const path = "**/api/collections/" + cid + "/downloads";
     await page.route(path, async (route) => {
       const body = route.request().postDataJSON();
       if (!firstConfirmation) {
@@ -100,6 +127,10 @@ test("整集和编辑多选都交给浏览器下载，取消不丢失选择或�
     await expect(
       page.getByRole("status").filter({ hasText: "下载已交给浏览器" }),
     ).toBeVisible();
+    await expect(page.locator(".toast-stack .download-notice")).toHaveCSS(
+      "background-color",
+      "rgb(28, 29, 33)",
+    );
     await button("缩略图").click();
     await zip.click();
     await dialog.getByRole("button", { name: "取消", exact: true }).click();

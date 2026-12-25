@@ -2,19 +2,15 @@
 import { stageLabels } from "./stages";
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import DiscardDialog from "./DiscardDialog.vue";
 import FnosTasks from "./FnosTasks.vue";
 import { processingSummary } from "../../shared/processing";
 import { locale } from "../../locale";
 import {
   commitImport,
-  abortImport,
   uploadAsset,
   retryJob,
   retryBatch,
-  discardUnpublished,
-  previewDiscard,
-  confirmDiscard,
-  type DiscardPlan,
   type JobOutcome,
   pauseJob,
   retryCovers,
@@ -22,6 +18,7 @@ import {
   type Status,
 } from "@yochacha/api-client";
 import {
+  Notice,
   Button,
   Modal,
   Meter,
@@ -65,11 +62,13 @@ const {
   offset,
   filtered,
   confirming,
+  requestReview,
+  finishReview,
   scroller,
   overview,
   total,
   busy,
-  run,
+  submitting,
   error,
   navigate,
   back,
@@ -135,26 +134,13 @@ const canRetryBatch = computed(
     !!data.value?.failed &&
     (data.value.items[0]?.expires ?? 0) > Date.now() / 1000,
 );
-const discardPlan = ref<DiscardPlan>();
-function reviewDiscard(all: boolean) {
-  const id = batch.value?.id;
-  if (!id) return;
-  void run(async () => {
-    confirming.value = "";
-    const plan = await previewDiscard({ batch: id, query: { all } });
-    if (batch.value?.id === id) {
-      discardPlan.value = plan;
-      confirming.value = id;
-    }
-  });
-}
-function discardConfirmed() {
-  const id = batch.value?.id,
-    body = discardPlan.value;
-  if (!id || confirming.value !== id || !body) return;
-  update(async () => {
-    confirming.value = "";
-    await confirmDiscard({ batch: id, body });
+function reviewDiscard(event: MouseEvent, all: boolean) {
+  if (!batch.value) return;
+  requestReview(event, {
+    kind: "batch",
+    id: batch.value.id,
+    name: batch.value.title,
+    all,
   });
 }
 const resultLabels = {
@@ -200,11 +186,15 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
     :open="true"
     :title="$t(fnosHistory ? 'fnOS导入记录' : '处理任务')"
     wide
+    :busy="submitting || fnosTasks?.submitting || historyTasks?.submitting"
     @update:open="closePanel"
   >
     <section v-if="fnosHistory" class="task-panel">
       <div ref="historyToolbar" class="row sub">
-        <Button variant="ghost" @click="returnToHistory"
+        <Button
+          variant="ghost"
+          :disabled="historyTasks?.submitting"
+          @click="returnToHistory"
           ><ArrowLeft />{{ $t("返回") }}</Button
         >
         <Button
@@ -249,15 +239,17 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
     </section>
     <section v-else class="task-panel">
       <div class="task-tabs">
-        <button
-          v-for="name in tabs"
-          :key="name"
-          :aria-pressed="tab === name"
-          :disabled="busy"
-          @click="navigate(name)"
-        >
-          {{ $t(name) }}<b v-if="name === '待补传' && count">{{ count }}</b>
-        </button>
+        <nav class="underline-tabs" :aria-label="$t('处理任务')">
+          <button
+            v-for="name in tabs"
+            :key="name"
+            :aria-pressed="tab === name"
+            :disabled="busy"
+            @click="navigate(name)"
+          >
+            {{ $t(name) }}<b v-if="name === '待补传' && count">{{ count }}</b>
+          </button>
+        </nav>
         <button
           class="icon"
           :disabled="busy"
@@ -270,7 +262,7 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
           <RefreshCw />
         </button>
       </div>
-      <p v-if="error" class="error" role="alert">{{ $t(error) }}</p>
+      <Notice v-if="error" tone="error">{{ $t(error) }}</Notice>
       <div
         v-if="
           overview &&
@@ -315,7 +307,7 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
       <div v-if="batch" class="row sub">
         <Button variant="ghost" :disabled="busy" @click="back"
           ><ArrowLeft />{{ $t("返回") }}</Button
-        ><strong>{{ batch.title }}</strong>
+        ><strong :title="batch.title">{{ batch.title }}</strong>
         <Button
           v-if="data && data.attention > (canRetryBatch ? data.failed : 0)"
           :disabled="busy"
@@ -323,26 +315,7 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
           >{{ $t("重新授权此批次") }}</Button
         >
       </div>
-      <div v-if="batch && confirming === batch.id && discardPlan" class="stack">
-        <strong>{{
-          discardPlan.all ? $t("停止并放弃全部未完成任务") : $t("放弃异常任务")
-        }}</strong>
-        <small class="notice">{{
-          $t(
-            "将永久删除本批次中的 {count} 个未发布文件。已完成的文件会保留。此操作无法撤销。",
-            { count: discardPlan.assets.length },
-          )
-        }}</small>
-        <div class="row">
-          <Button :disabled="busy" @click="confirming = ''">{{
-            $t("取消")
-          }}</Button>
-          <Button variant="danger" :disabled="busy" @click="discardConfirmed">{{
-            $t("确认放弃")
-          }}</Button>
-        </div>
-      </div>
-      <div v-else-if="batch && data?.total" class="batch-actions">
+      <div v-if="batch && data?.total" class="batch-actions">
         <Button
           v-if="canRetryBatch"
           :disabled="busy"
@@ -353,10 +326,13 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
           v-if="data.attention"
           variant="ghost"
           :disabled="busy"
-          @click="reviewDiscard(false)"
+          @click="reviewDiscard($event, false)"
           ><Trash2 />{{ $t("放弃异常任务") }}</Button
         >
-        <Button variant="ghost" :disabled="busy" @click="reviewDiscard(true)"
+        <Button
+          variant="ghost"
+          :disabled="busy"
+          @click="reviewDiscard($event, true)"
           ><Trash2 />{{ $t("停止并放弃全部未完成任务") }}</Button
         >
       </div>
@@ -423,13 +399,13 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
               :value="open.count - open.remaining"
               :aria-label="$t('待补传')"
             />
-            <p v-if="open.recipients" class="notice">
+            <Notice v-if="open.recipients" tone="warning" role="note">
               {{
                 $t("已共享给 {count} 人。接收者也可下载自动保留的原文件。", {
                   count: open.recipients,
                 })
               }}
-            </p>
+            </Notice>
             <div class="commands">
               <Button
                 v-if="!open.remaining"
@@ -442,22 +418,16 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
               <Button
                 variant="ghost"
                 :disabled="busy"
-                @click="confirming = open.id"
+                @click="
+                  requestReview($event, {
+                    kind: 'upload',
+                    id: open.id,
+                    index,
+                    count: open.count,
+                  })
+                "
                 ><Trash2 />{{ $t("放弃该批次") }}</Button
               >
-            </div>
-            <div v-if="confirming === open.id" class="stack">
-              <p class="notice">{{ $t("将删除本批次已上传的临时文件。") }}</p>
-              <div class="commands">
-                <Button :disabled="busy" @click="confirming = ''">{{
-                  $t("取消")
-                }}</Button><Button
-                  variant="danger"
-                  :disabled="busy"
-                  @click="update(() => abortImport({ batch: open!.id }))"
-                  >{{ $t("确认放弃") }}</Button
-                >
-              </div>
             </div>
             <label v-for="m in open.missing" :key="m.id" class="resume"
               ><span>{{ m.name }}</span
@@ -618,7 +588,9 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
             <small v-if="j.state !== 'done' && j.mime">{{
               j.mime.split("/")[1]?.toUpperCase()
             }}</small>
-            <p v-if="j.notice" class="notice">{{ j.notice }}</p>
+            <Notice v-if="j.notice" compact tone="warning" role="note">{{
+              j.notice
+            }}</Notice>
             <template v-if="['running', 'pending'].includes(j.state)">
               <small
                 >{{ $t("授权至") }}
@@ -630,38 +602,28 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
                 >{{ $t("暂停处理") }}</Button
               >
             </template>
-            <p v-if="j.error">{{ j.error }}</p>
+            <Notice v-if="j.error" compact tone="error" role="note">{{
+              j.error
+            }}</Notice>
             <Button
               v-if="j.state === 'failed' && !needsAuthorization(j)"
               :disabled="busy"
               @click="update(() => retryJob({ asset: j.id }))"
               >{{ $t("重试") }}</Button
             >
-            <template v-if="j.state === 'failed' || j.state === 'waiting'">
-              <Button
-                v-if="confirming !== j.id"
-                variant="ghost"
-                :disabled="busy"
-                @click="confirming = j.id"
-                ><Trash2 />{{ $t("放弃此文件") }}</Button
-              >
-              <div v-else class="stack">
-                <small class="notice">{{
-                  $t("将永久删除此项未发布的文件。此操作无法撤销。")
-                }}</small>
-                <div class="row">
-                  <Button :disabled="busy" @click="confirming = ''">{{
-                    $t("取消")
-                  }}</Button>
-                  <Button
-                    variant="danger"
-                    :disabled="busy"
-                    @click="update(() => discardUnpublished({ asset: j.id }))"
-                    >{{ $t("确认放弃") }}</Button
-                  >
-                </div>
-              </div>
-            </template>
+            <Button
+              v-if="j.state === 'failed' || j.state === 'waiting'"
+              variant="ghost"
+              :disabled="busy"
+              @click="
+                requestReview($event, {
+                  kind: 'file',
+                  id: j.id,
+                  name: j.path || j.title,
+                })
+              "
+              ><Trash2 />{{ $t("放弃此文件") }}</Button
+            >
           </article>
         </template>
         <div v-else-if="busy" class="task-empty" role="status">
@@ -687,6 +649,11 @@ function resume(id: string, asset: { id: string; name: string }, event: Event) {
           count: status.hours ?? 0,
         })
       }}</small>
+      <DiscardDialog
+        v-if="confirming"
+        :target="confirming"
+        @close="finishReview"
+      />
     </section>
   </Modal>
 </template>

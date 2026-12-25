@@ -6,7 +6,6 @@
   font-variant-numeric: tabular-nums;
 }
 .edit-head,
-.tools,
 .problem {
   position: sticky;
   background: var(--glass-panel);
@@ -39,8 +38,7 @@
   margin-inline: 6px 14px;
   color: #64656d;
 }
-.buttons,
-.batch {
+.buttons {
   flex-shrink: 0;
 }
 .buttons .btn {
@@ -53,6 +51,8 @@
   z-index: 4;
 }
 #content.edit-layout {
+  /* WebKit may focus this main element between pointerdown and click. */
+  scroll-margin-top: var(--bar);
   display: grid;
   grid-template-columns: clamp(296px, 23vw, 328px) minmax(0, 1fr);
   max-width: 1800px;
@@ -115,8 +115,7 @@
 .disband:hover {
   color: #ffaca9;
 }
-.section-toggle,
-.touch-tip {
+.section-toggle {
   display: none;
 }
 .arrange {
@@ -124,77 +123,22 @@
   scroll-margin-top: var(--bar);
 }
 .tools {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  margin: 0 -10px 12px;
-  padding: 22px 10px 14px;
-  border-radius: 0 0 var(--radius-card) var(--radius-card);
+  position: sticky;
   top: var(--bar);
-  box-shadow: 0 1px var(--line);
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 18px;
   z-index: 3;
+  container-type: inline-size;
 }
-.tools > .row > .inline,
-.tools :deep(.yo-select-trigger) {
-  min-width: 0;
-}
-.tools :deep(.yo-select-trigger span) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tools h2 {
-  flex: none;
-  font-size: 19px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.tools h2 small {
-  font-weight: 450;
-  font-size: 14px;
-}
-.selection,
-.choose-cover {
-  min-height: 42px;
-  font-size: 13px;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-.selection label,
-.selection .yo-checkbox,
-.selected {
-  cursor: pointer;
-  min-height: 36px;
-  white-space: nowrap;
-}
-.instructions,
-.selected {
-  margin-left: 10px;
-}
-.instructions {
-  font-size: 12px;
-}
-.selected,
-.choose-cover,
 .pending button {
   color: var(--accent);
-}
-.selected svg {
-  width: 14px;
-}
-.batch {
-  max-width: 100%;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 4px;
-}
-.batch .btn {
-  padding-inline: 10px;
+  min-height: 36px;
 }
 .pending {
   font-size: 12px;
   border-top: 1px solid var(--line);
-  padding: 10px 0 0;
+  padding: 2px 0;
   color: var(--muted);
 }
 .pending button:hover {
@@ -293,8 +237,7 @@
     opacity: 0;
   }
 
-  .fields legend,
-  .instructions {
+  .fields legend {
     display: none;
   }
   .fields :deep(input) {
@@ -306,19 +249,9 @@
     min-height: 36px;
     align-self: end;
   }
-  .touch-tip {
-    display: block;
-    font-size: 12px;
-  }
   .tools {
-    gap: 6px;
-    padding-block: 14px 10px;
+    margin-bottom: 14px;
   }
-  .tools h2 {
-    font-size: 17px;
-    gap: 6px;
-  }
-  .tools :is(.icon, .btn),
   .edit-head :is(.icon, .btn) {
     min-height: 44px;
   }
@@ -348,39 +281,13 @@
     min-height: 32px;
     font-size: 12px;
   }
-  .selection:has(.batch) {
-    gap: 0;
-  }
-  .batch {
-    margin-left: auto;
-  }
-  .batch .btn {
-    padding-inline: 7px;
-  }
-  .tools .icon {
-    min-width: 44px;
-  }
-  .selected {
-    margin-left: 4px;
-  }
-  .tools .pending {
-    padding-top: 4px;
-  }
-  .tools .pending button {
-    min-height: 32px;
-  }
 }
 @media (max-width: 390px) {
   .edit-page {
     --pad: 12px;
   }
-  .edit-head .primary svg,
-  .batch .btn:not(.download-selection) svg {
+  .edit-head .primary svg {
     display: none;
-  }
-  .batch:has(.btn.ghost) {
-    width: 100%;
-    justify-content: space-between;
   }
   .tools .pending {
     flex-wrap: wrap;
@@ -396,9 +303,6 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .batch,
-  .selected,
-  .choose-cover,
   .pending {
     animation: appear 0.18s var(--motion-out);
   }

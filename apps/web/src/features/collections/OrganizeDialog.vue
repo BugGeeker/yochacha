@@ -19,7 +19,9 @@ import {
   type Creator,
 } from "@yochacha/api-client";
 import {
+  Notice,
   Button,
+  ConfirmDialog,
   Modal,
   CheckBoxField,
   TextField,
@@ -65,6 +67,33 @@ const result = shallowRef<OrganizeResult>();
 const creators = shallowRef<Creator[]>([]),
   studios = shallowRef<Studio[]>([]);
 const drafts = reactive(new Map<string, MergeDraft>());
+const initialDrafts = new Map<string, string>();
+const discard = shallowRef<{ names: string[]; apply: () => void }>();
+function reviewDrafts(ids: string[], apply: () => void) {
+  const names = ids.flatMap((id) => {
+    const current = drafts.get(id);
+    if (!current || JSON.stringify(current) === initialDrafts.get(id))
+      return [];
+    return [
+      cards.value.find((c) => c.id === id)?.title ||
+        current.title ||
+        t("编辑合并后资料"),
+    ];
+  });
+  if (names.length) discard.value = { names, apply };
+  else apply();
+}
+function discardChanges() {
+  const action = discard.value;
+  discard.value = undefined;
+  action?.apply();
+}
+function clearDraft(id: string) {
+  drafts.delete(id);
+  initialDrafts.delete(id);
+  chosenCover.value.delete(id);
+  if (target.value === id) editing.value = false;
+}
 const draft = computed(() => drafts.get(target.value ?? ""));
 // Keep the last valid labels while editing temporarily invalid fields.
 // Confirmation and permission notices always use the current preview.
@@ -154,12 +183,11 @@ const resetDrafts = computed(() =>
   conflicts.value.filter((id) => drafts.has(id)),
 );
 function reviewChanges() {
-  for (const id of resetDrafts.value) {
-    drafts.delete(id);
-    chosenCover.value.delete(id);
-    if (target.value === id) editing.value = false;
-  }
-  reload();
+  const ids = resetDrafts.value;
+  reviewDrafts(ids, () => {
+    ids.forEach(clearDraft);
+    reload();
+  });
 }
 watch(preview, (value) => {
   if (!merge || !value) return;
@@ -232,7 +260,11 @@ async function expand() {
     if (key !== target.value) return;
     creators.value = authors.items;
     studios.value = labels.items;
-    if (!drafts.has(key)) drafts.set(key, draftFrom(info));
+    if (!drafts.has(key)) {
+      const initial = draftFrom(info);
+      initialDrafts.set(key, JSON.stringify(initial));
+      drafts.set(key, initial);
+    }
     editing.value = true;
   } catch (e) {
     fieldsError.value = message(e);
@@ -241,11 +273,8 @@ async function expand() {
   }
 }
 function reset() {
-  if (target.value) {
-    drafts.delete(target.value);
-    chosenCover.value.delete(target.value);
-  }
-  editing.value = false;
+  const id = target.value;
+  if (id) reviewDrafts([id], () => clearDraft(id));
 }
 function pick(card: Card, source?: string) {
   if (coverMode.value && draft.value && target.value && source) {
@@ -264,8 +293,10 @@ function pick(card: Card, source?: string) {
   }
 }
 function close() {
-  if (busy.value) return;
+  if (busy.value || discard.value) return;
   if (coverMode.value) coverMode.value = false;
+  else if (!pending.value && !result.value && drafts.size)
+    reviewDrafts([...drafts.keys()], () => emit("close"));
   else {
     if (pending.value) emit("uncertain");
     emit("close");
@@ -279,15 +310,13 @@ const displayedCover = computed(() =>
 );
 </script>
 <template>
-  <Modal :open="true" :title="title" @update:open="close">
+  <Modal :open="true" :title="title" :busy="busy" @update:open="close">
     <div class="stack organize">
       <template v-if="result">
-        <div class="summary inline" role="status">
-          <Check />{{
-            $t("整理后共 {count} 项作品", { count: result.targetCount })
-          }}
-        </div>
-        <footer class="row">
+        <Notice tone="success">
+          {{ $t("整理后共 {count} 项作品", { count: result.targetCount }) }}
+        </Notice>
+        <footer class="modal-actions">
           <Button @click="close">{{ $t("关闭") }}</Button><Button
             variant="primary"
             @click="
@@ -383,18 +412,18 @@ const displayedCover = computed(() =>
                 {{ $t("编辑合并后资料") }}<ChevronDown />
               </button>
             </div>
-            <p v-if="fieldsError" class="error" role="alert">
+            <Notice v-if="fieldsError" tone="error">
               {{ $t(fieldsError) }}
-            </p>
+            </Notice>
             <div v-if="editing && draft" class="stack editor">
               <TextField
                 :label="$t('作品集名称')"
                 v-model="draft.title"
                 required
               />
-              <p v-if="!draft.title.trim()" class="error">
+              <Notice v-if="!draft.title.trim()" tone="error">
                 {{ $t("请填写作品集名称") }}
-              </p>
+              </Notice>
               <CreditsField v-model="draft.creators" :options="creators" />
               <div v-if="presets.length" class="presets inline">
                 <small>{{ $t("使用已有署名") }}</small>
@@ -422,7 +451,9 @@ const displayedCover = computed(() =>
                 max="4294967295"
                 :label="$t('期号（可选）')"
               />
-              <p v-if="!validIssue" class="error">{{ $t("期号应为正整数") }}</p>
+              <Notice v-if="!validIssue" tone="error">{{
+                $t("期号应为正整数")
+              }}</Notice>
               <div class="inline cover">
                 <ReadingImage
                   v-if="displayedCover && listImageUrl(displayedCover)"
@@ -500,30 +531,33 @@ const displayedCover = computed(() =>
               $t("当前手选封面将恢复为自动选择。")
             }}</small>
           </div>
-          <div v-if="preview.targetRecipientCount" class="notice inline">
-            <Share2 />
-            <div>
-              <span v-if="preview.addedCount">{{
-                $t(
-                  "目标已共享给 {people} 人，他们可查看并下载新增的 {count} 项作品。",
-                  {
-                    people: preview.targetRecipientCount,
-                    count: preview.addedCount,
-                  },
-                )
-              }}</span>
-              <span v-else>{{
-                $t("目标已共享给 {people} 人。", {
+          <Notice
+            v-if="preview.targetRecipientCount"
+            class="notice"
+            :icon="Share2"
+            tone="warning"
+            role="note"
+          >
+            <span v-if="preview.addedCount">{{
+              $t(
+                "目标已共享给 {people} 人，他们可查看并下载新增的 {count} 项作品。",
+                {
                   people: preview.targetRecipientCount,
-                })
-              }}</span>
-              <small class="recipients"
-                ><bdi v-for="(user, i) in preview.targetRecipients" :key="user"
-                  >{{ i ? " · " : "" }}{{ user }}</bdi
-                ></small
-              >
-            </div>
-          </div>
+                  count: preview.addedCount,
+                },
+              )
+            }}</span>
+            <span v-else>{{
+              $t("目标已共享给 {people} 人。", {
+                people: preview.targetRecipientCount,
+              })
+            }}</span>
+            <small class="recipients"
+              ><bdi v-for="(user, i) in preview.targetRecipients" :key="user"
+                >{{ i ? " · " : "" }}{{ user }}</bdi
+              ></small
+            >
+          </Notice>
           <template v-for="c in sources" :key="c.id ?? ''">
             <small v-if="c.recipients && merge">{{
               $t("「{name}」将停止共享，接收者不会自动转移。", {
@@ -538,8 +572,8 @@ const displayedCover = computed(() =>
           </template>
           <p v-if="noop">{{ $t("作品已全部收录") }}</p>
         </div>
-        <p v-if="error" role="alert" class="error">{{ $t(error) }}</p>
-        <footer class="row">
+        <Notice v-if="error" tone="error">{{ $t(error) }}</Notice>
+        <footer class="modal-actions">
           <Button :disabled="busy" @click="close">{{
             pending ? $t("关闭") : $t("取消")
           }}</Button>
@@ -548,7 +582,8 @@ const displayedCover = computed(() =>
           }}</Button>
           <Button
             v-else
-            variant="primary"
+            :variant="merge && !pending ? 'danger' : 'primary'"
+            :class="{ 'confirm-danger': merge && !pending }"
             :disabled="!preview || noop || opening"
             :loading="busy || loading"
             @click="submit"
@@ -557,6 +592,17 @@ const displayedCover = computed(() =>
         </footer>
       </template>
     </div>
+    <ConfirmDialog
+      v-if="discard"
+      :title="$t('放弃未保存的更改？')"
+      :icon="Images"
+      :subject="discard.names.join('、')"
+      :confirm-label="$t('放弃更改')"
+      @cancel="discard = undefined"
+      @confirm="discardChanges"
+    >
+      <p>{{ $t("本页尚未保存的资料、封面和作品变更将丢失。") }}</p>
+    </ConfirmDialog>
   </Modal>
 </template>
 <style scoped>
@@ -656,8 +702,7 @@ const displayedCover = computed(() =>
 .accent[aria-expanded="true"] svg {
   transform: rotate(180deg);
 }
-.summary,
-.notice {
+.summary {
   background: var(--glass);
   padding: 12px 14px;
   border-radius: 12px;
@@ -666,24 +711,18 @@ const displayedCover = computed(() =>
 .summary .row + .row {
   margin-top: 5px;
 }
-.summary b,
-.notice {
+.summary b {
   color: var(--accent);
 }
-.notice {
-  background: #7779ff18;
-  font-size: 13px;
-}
-.notice svg {
-  flex: none;
+.recipients {
+  display: block;
 }
 .cover,
 .edit-line {
   flex-wrap: wrap;
 }
 /* Keep confirmation after the disclosure, including at high zoom. */
-.target-title,
-.notice > div {
+.target-title {
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -693,6 +732,8 @@ const displayedCover = computed(() =>
   white-space: normal;
 }
 .organize footer {
+  justify-content: flex-end;
+  gap: 10px;
   padding-top: 6px;
   flex-wrap: wrap;
 }

@@ -14,7 +14,11 @@ import { type Card, type Creator, type Summary } from "@yochacha/api-client";
 import { collectionLabel, message } from "../../shared/format";
 import { translate as t } from "../../locale";
 import {
+  Notice,
   Button,
+  ConfirmDialog,
+  Images,
+  FileIcon,
   Modal,
   CheckBoxField,
   SelectField,
@@ -32,6 +36,7 @@ const props = defineProps<{
 const emit = defineEmits<{ close: []; saved: [] }>();
 const c = props.card,
   album = !c;
+const sharing = ref<InstanceType<typeof Sharing>>();
 const { run, busy, error } = useAction();
 const studio = ref(props.studio ?? "");
 const category = ref(c?.category ?? ""),
@@ -45,6 +50,28 @@ const title = ref(c?.title ?? ""),
   tags = ref(c?.tags.slice() ?? []),
   pending = ref(""),
   target = ref("");
+const discarding = ref(false);
+function draft() {
+  return JSON.stringify([
+    title.value,
+    author.value,
+    names.value,
+    issue.value,
+    studio.value,
+    category.value,
+    edition.value,
+    year.value,
+    tags.value,
+    pending.value,
+    target.value,
+  ]);
+}
+const original = draft();
+function close() {
+  if (busy.value || discarding.value) return;
+  if (!props.share && draft() !== original) discarding.value = true;
+  else emit("close");
+}
 const albums = ref<Summary[]>([]);
 const destination = computed(() =>
   albums.value.find((a) => a.id === target.value),
@@ -124,11 +151,11 @@ function save() {
     :title="
       share ? $t('共享作品集') : album ? $t('新建作品集') : $t('作品详情')
     "
-    @update:open="emit('close')"
+    :busy="busy || sharing?.submitting"
+    @update:open="close"
   >
     <div class="stack">
-      <p v-if="error" class="error" role="alert">{{ $t(error) }}</p>
-      <Sharing v-if="share && c" :c="c" />
+      <Sharing ref="sharing" v-if="share && c" :c="c" />
       <form v-else class="stack" @submit.prevent="save">
         <TextField :label="$t('名称')" v-model="title" required />
         <CategoryField
@@ -187,15 +214,29 @@ function save() {
             :label="$t('确认加入已共享作品集')"
           />
         </template>
-        <footer class="inline">
+        <Notice v-if="error" tone="error">{{ $t(error) }}</Notice>
+        <footer class="modal-actions">
+          <Button :disabled="busy" @click="close">{{ $t("取消") }}</Button>
           <Button
             type="submit"
             variant="primary"
-            :disabled="busy || needsConfirmation"
+            :loading="busy"
+            :disabled="needsConfirmation"
             >{{ $t("保存") }}</Button
           >
         </footer>
       </form>
     </div>
+    <ConfirmDialog
+      v-if="discarding"
+      :title="$t('放弃修改')"
+      :subject="title.trim() || c?.title || $t('新建作品集')"
+      :icon="album ? Images : FileIcon"
+      :confirm-label="$t('放弃更改')"
+      @cancel="discarding = false"
+      @confirm="emit('close')"
+    >
+      <p>{{ $t("放弃尚未保存的修改？") }}</p>
+    </ConfirmDialog>
   </Modal>
 </template>

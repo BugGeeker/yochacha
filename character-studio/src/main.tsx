@@ -13,7 +13,6 @@ import {
   Save,
   Scan,
   Undo2,
-  X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -31,7 +30,8 @@ import {
 } from "./store";
 
 import { Batch, Output, shot } from "./output";
-import { Inspector, Shelf, fit } from "./panels";
+import { Feedback, StudioDialog } from "./StudioDialog";
+import { Inspector, Shelf, PresetReview, fit } from "./panels";
 import "./style.css";
 import { Frame, stage } from "./viewport";
 import { Button, faceLabels, load } from "./widgets";
@@ -40,7 +40,7 @@ function App() {
   const [left, L] = useState(innerWidth > 840),
     [right, R] = useState(innerWidth > 840);
   const dialog = u.dialog,
-    D = (dialog: string) => ui({ dialog });
+    D = (dialog: string) => ui({ dialog, feedback: "" });
   const map = u.tris ? stage.map : null;
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -242,18 +242,13 @@ function App() {
         {u.clip || u.auto ? u.fps + " FPS" : "按需渲染"}
       </footer>
       {dialog && map && (
-        <div
-          className="cover"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) D("");
-          }}
+        <StudioDialog
+          title={dialog}
+          wide={dialog === "批量拍照"}
+          busy={u.busy}
+          close={() => D("")}
         >
-          <div className="modal">
-            <h3>
-              {dialog}
-              <div className="spacer" />
-              <Button title="关闭" icon={X} onClick={() => D("")} />
-            </h3>
+          <div inert={u.busy}>
             {dialog === "批量拍照" ? (
               <Batch map={map} />
             ) : (
@@ -262,9 +257,34 @@ function App() {
               </div>
             )}
           </div>
-        </div>
+          {u.busy && (
+            <div role="status" className="render-progress">
+              {u.status}
+            </div>
+          )}
+          <Feedback message={u.feedback} />
+        </StudioDialog>
       )}
-      {u.busy && <div className="cover">{u.status}</div>}
+      {u.presetReview && (
+        <PresetReview key={u.presetReview.action} target={u.presetReview} />
+      )}
+      {!dialog && u.busy && (
+        <StudioDialog title="导出图片" busy close={() => {}}>
+          <div className="render-progress" role="status">
+            {u.status}
+          </div>
+        </StudioDialog>
+      )}
+      {!dialog && !u.busy && u.feedback && (
+        <StudioDialog title="操作失败" close={() => ui({ feedback: "" })}>
+          <Feedback message={u.feedback} />
+          <div className="dialog-actions">
+            <button className="primary" onClick={() => ui({ feedback: "" })}>
+              知道了
+            </button>
+          </div>
+        </StudioDialog>
+      )}
     </>
   );
 }

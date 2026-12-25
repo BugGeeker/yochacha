@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { locale, translate as t } from "../../locale";
-import { Download } from "@yochacha/ui";
+import { kinds } from "./progress";
 import {
   exportBackup,
   startRestore,
@@ -9,6 +9,7 @@ import {
   stopBackup,
   removeLibrary,
   type Preview,
+  type Task,
 } from "@yochacha/api-client";
 import ResetLibrary from "./ResetLibrary.vue";
 import TaskList from "./TaskList.vue";
@@ -16,7 +17,11 @@ import ExportOptions from "./ExportOptions.vue";
 import RestorePreview from "./RestorePreview.vue";
 import { computed, ref, watch } from "vue";
 import {
+  Notice,
   Button,
+  Download,
+  ConfirmDialog,
+  HardDrive,
   CheckBoxField,
   SelectField,
   TextField,
@@ -54,9 +59,14 @@ const restore = ref(!!props.setup),
   picker = ref<HTMLInputElement>(),
   file = ref<File>(),
   plan = ref<Preview>();
-const removeId = ref(""),
-  resume = ref("");
+const resume = ref("");
+const removalPassword = ref("");
+const review = ref<
+  | { action: "stop" | "clear"; task: Task }
+  | { action: "remove"; id: string; created: number }
+>();
 const { busy, error, run } = useAction();
+defineExpose({ busy });
 const setupToken = () => (props.setup ? token.value : undefined);
 const { listing, refresh, warning, signal, rates } = useBackupTasks(setupToken);
 const { upload, percent, hint } = useBackupUpload(setupToken, signal);
@@ -197,39 +207,55 @@ function submit() {
     await refresh();
   });
 }
-function stop(id: string) {
-  void run(async () => {
-    await stopBackup({ id, setupToken: setupToken() }, signal);
-    await refresh();
-  });
+function reviewTask(action: "stop" | "clear", id: string) {
+  const task = listing.value.items.find((item) => item.id === id);
+  if (busy.value || !task) return;
+  error.value = "";
+  review.value = { action, task };
 }
-function clear(id: string) {
-  void run(async () => {
-    await clearBackup({ id, setupToken: setupToken() }, signal);
-    if (source.value === id) source.value = "";
-    if (resume.value === id) resume.value = "";
-    if (plan.value?.id === id) {
-      plan.value = undefined;
-      confirm.value = false;
-      adminPassword.value = "";
-    }
-    await refresh();
-  });
+const changedSinceReview = computed(() => {
+  const target = review.value;
+  if (!target || target.action === "remove") return false;
+  const live = listing.value.items.find((item) => item.id === target.task.id);
+  if (!live || live.kind !== target.task.kind) return true;
+  return target.action === "stop"
+    ? !["snapshot", "packing"].includes(live.phase)
+    : live.phase !== target.task.phase;
+});
+function closeReview() {
+  review.value = undefined;
+  removalPassword.value = "";
+  error.value = "";
 }
-function remove(id: string) {
+function confirmReview() {
+  const target = review.value;
+  if (!target || changedSinceReview.value) return;
   void run(async () => {
-    await removeLibrary(
-      {
-        id,
-        body: {
-          password: password.value,
-          confirm: id,
+    if (target.action === "remove") {
+      if (!removalPassword.value) return;
+      await removeLibrary(
+        {
+          id: target.id,
+          body: { password: removalPassword.value, confirm: target.id },
         },
-      },
-      signal,
-    );
-    removeId.value = "";
-    password.value = "";
+        signal,
+      );
+    } else {
+      const { id } = target.task;
+      const params = { id, setupToken: setupToken() };
+      if (target.action === "stop") await stopBackup(params, signal);
+      else {
+        await clearBackup(params, signal);
+        if (source.value === id) source.value = "";
+        if (resume.value === id) resume.value = "";
+        if (plan.value?.id === id) {
+          plan.value = undefined;
+          confirm.value = false;
+          adminPassword.value = "";
+        }
+      }
+    }
+    closeReview();
     await refresh();
   });
 }
@@ -319,11 +345,11 @@ function remove(id: string) {
           autocomplete="off"
           required
         />
-        <small v-else class="error">{{
+        <Notice v-else tone="warning">{{
           $t(
             "未加密的归档会暴露账号记录、标题与标签。媒体保持原存储状态。请只使用可信来源。",
           )
-        }}</small>
+        }}</Notice>
         <Meter v-if="hint" :value="percent" :label="hint" />
         <RestorePreview
           v-if="restore && plan"
@@ -334,7 +360,8 @@ function remove(id: string) {
           v-model:confirm="confirm"
         />
         <Button
-          variant="primary"
+          :variant="restore && plan ? 'danger' : 'primary'"
+          :class="{ 'confirm-danger': restore && plan }"
           type="submit"
           :loading="busy"
           :disabled="!!plan?.shortfall || (restore && !!plan && !confirm)"
@@ -348,16 +375,16 @@ function remove(id: string) {
         >
       </fieldset>
     </form>
-    <p v-if="error || warning" role="alert" class="error">
+    <Notice v-if="!review && (error || warning)" tone="error">
       {{ $t(error || warning) }}
-    </p>
+    </Notice>
     <TaskList
       :items="listing.items"
       :days="days"
       :busy="busy"
       :rates="rates"
-      @stop="stop"
-      @clear="clear"
+      @stop="reviewTask('stop', $event)"
+      @clear="reviewTask('clear', $event)"
     />
     <template v-if="listing.libraries.length">
       <h3>{{ $t("保留的旧库") }}</h3>
@@ -367,21 +394,74 @@ function remove(id: string) {
       <div v-for="g in listing.libraries" :key="g.id" class="stack task-row">
         <strong>{{ date(g.created) }} · {{ g.id.slice(0, 8) }}</strong>
         <Button
-          v-if="removeId !== g.id"
           variant="ghost"
-          @click="removeId = g.id"
+          :disabled="busy"
+          @click="
+            error = '';
+            review = { action: 'remove', id: g.id, created: g.created };
+          "
           ><Trash2 />{{ $t("删除旧库") }}</Button
         >
-        <div class="inline" v-else>
-          <Button @click="removeId = ''">{{ $t("取消") }}</Button><Button
-            variant="danger"
-            :disabled="!password || busy"
-            @click="remove(g.id)"
-            >{{ $t("确认永久删除此旧库") }}</Button
-          >
-        </div>
       </div>
     </template>
+    <ConfirmDialog
+      v-if="review?.action === 'remove'"
+      :icon="HardDrive"
+      :title="$t('删除旧库')"
+      :subject="date(review.created) + ' · ' + review.id"
+      :confirm-label="$t('确认永久删除此旧库')"
+      trash
+      :busy="busy"
+      :disabled="!removalPassword"
+      :error="error && $t(error)"
+      @cancel="closeReview"
+      @confirm="confirmReview"
+    >
+      <p>{{ $t("旧库没有保留期限。删除前请独立验证备份，删除无法撤销。") }}</p>
+      <template #fields>
+        <TextField
+          v-model="removalPassword"
+          :label="$t('当前管理员密码')"
+          type="password"
+          required
+          autocomplete="current-password"
+          :disabled="busy"
+        />
+      </template>
+    </ConfirmDialog>
+    <ConfirmDialog
+      v-else-if="review"
+      :icon="HardDrive"
+      :title="$t(review.action === 'stop' ? '停止备份' : '清理临时记录与文件')"
+      :subject="$t(kinds[review.task.kind]) + ' · ' + date(review.task.updated)"
+      :detail="review.task.id.slice(0, 8)"
+      :confirm-label="$t(review.action === 'stop' ? '停止备份' : '确认清理')"
+      :trash="review.action === 'clear'"
+      :busy="busy"
+      :disabled="changedSinceReview"
+      :error="
+        changedSinceReview
+          ? $t('任务范围已变更，请重新确认')
+          : error && $t(error)
+      "
+      @cancel="closeReview"
+      @confirm="confirmReview"
+    >
+      <p v-if="review.action === 'stop'">
+        {{ $t("本次备份将停止，需要重新导出。当前图库和已有备份不受影响。") }}
+      </p>
+      <template v-else>
+        <p
+          v-if="review.task.kind === 'browser' && review.task.phase === 'ready'"
+        >
+          {{ $t("清理后无法再下载此备份，请先保存到本地。") }}
+        </p>
+        <p v-if="review.task.kind === 'upload'">
+          {{ $t("清理后需要重新上传备份包。") }}
+        </p>
+        <p>{{ $t("将删除此任务的记录和临时文件。当前图库不受影响。") }}</p>
+      </template>
+    </ConfirmDialog>
     <ResetLibrary v-if="!setup" :disabled="busy" />
   </div>
 </template>

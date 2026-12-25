@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { Feedback, StudioDialog } from "./StudioDialog";
 import {
   Bookmark,
   Box,
@@ -40,6 +42,7 @@ import {
   xyz,
   type Doc,
   type Library,
+  type PresetTarget,
   type MapFile,
   type Vec,
 } from "./store";
@@ -75,22 +78,113 @@ const props = {
   输出: Download,
 };
 const libs = { pose: "姿势", face: "表情", cam: "镜头", light: "灯光" };
-function favourite(k: keyof Library) {
-  const name = prompt("保存" + libs[k] + "预设名称")?.trim();
-  if (!name) return;
+function savePreset(k: keyof Library, name: string) {
   const { lib, doc } = state();
-  try {
-    library({
-      ...lib,
-      [k]: {
-        ...lib[k],
-        [name]: k === "face" ? mixFace(doc.face, doc.strength) : doc[k],
-      },
-    });
-    ui({ tab: "收藏" });
-  } catch {
-    alert("本地存储已满");
+  library({
+    ...lib,
+    [k]: {
+      ...lib[k],
+      [name]: k === "face" ? mixFace(doc.face, doc.strength) : doc[k],
+    },
+  });
+  ui({ tab: "收藏" });
+}
+function favourite(kind: keyof Library) {
+  ui({ presetReview: { kind, name: "", action: "save" } });
+}
+
+export function PresetReview({ target }: { target: PresetTarget }) {
+  const { kind, action } = target;
+  const [name, setName] = useState(target.name);
+  const [error, setError] = useState("");
+  const replacing = action === "replace";
+  function cancel() {
+    ui({ presetReview: replacing ? { ...target, action: "save" } : null });
   }
+  function confirm() {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const { lib } = state();
+    if (action === "save" && Object.hasOwn(lib[kind], trimmed)) {
+      ui({ presetReview: { kind, name: trimmed, action: "replace" } });
+      return;
+    }
+    try {
+      if (action === "remove") {
+        const data = { ...lib[kind] };
+        delete data[target.name];
+        library({ ...lib, [kind]: data });
+      } else savePreset(kind, trimmed);
+      ui({ presetReview: null });
+    } catch {
+      setError("无法保存更改，请检查浏览器存储空间。");
+    }
+  }
+  if (action === "save")
+    return (
+      <StudioDialog title={"保存" + libs[kind] + "预设"} close={cancel}>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            confirm();
+          }}
+        >
+          <label className="preset-input">
+            预设名称
+            <input
+              value={name}
+              data-initial-focus
+              onChange={(e) => setName(e.target.value)}
+              required
+            />
+          </label>
+          <Feedback message={error} />
+          <div className="dialog-actions">
+            <button className="cancel" type="button" onClick={cancel}>
+              取消
+            </button>
+            <button className="primary" disabled={!name.trim()}>
+              保存
+            </button>
+          </div>
+        </form>
+      </StudioDialog>
+    );
+  return (
+    <StudioDialog
+      danger
+      title={replacing ? "覆盖同名预设" : "删除预设"}
+      close={cancel}
+      description="preset-name preset-warning"
+    >
+      <div className="row" id="preset-name">
+        <Bookmark aria-hidden="true" />
+        <span dir="auto">{name}</span>
+        <small>{libs[kind]}</small>
+      </div>
+      <p id="preset-warning">
+        {replacing
+          ? "将用当前设置替换此预设，原设置无法恢复。"
+          : "将永久删除此本地预设。当前场景和其他预设会保留。"}
+      </p>
+      <Feedback message={error} />
+      <div className="dialog-actions">
+        <button className="cancel" data-initial-focus onClick={cancel}>
+          {replacing ? "返回" : "取消"}
+        </button>
+        <button className="danger" onClick={confirm}>
+          {replacing ? (
+            "确认覆盖"
+          ) : (
+            <>
+              <Trash2 aria-hidden="true" />
+              永久删除
+            </>
+          )}
+        </button>
+      </div>
+    </StudioDialog>
+  );
 }
 function Shelf({ map }: { map: MapFile }) {
   const { doc: d, ui: u, lib } = useStudio(),
@@ -252,11 +346,11 @@ function Shelf({ map }: { map: MapFile }) {
                     <Button
                       title="移除"
                       icon={Trash2}
-                      onClick={() => {
-                        const data = { ...lib[k] };
-                        delete data[n];
-                        library({ ...lib, [k]: data });
-                      }}
+                      onClick={() =>
+                        ui({
+                          presetReview: { kind: k, name: n, action: "remove" },
+                        })
+                      }
                     />
                   </div>
                 ))}

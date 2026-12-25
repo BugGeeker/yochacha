@@ -628,6 +628,7 @@ export function useImport(creator = "", collection = "", studio = "") {
     drop,
     send,
     discard,
+    hasBatch: computed(() => !!batch.value),
     current,
     request,
     busy,

@@ -6,7 +6,7 @@ import {
   deleteCategory,
 } from "@yochacha/api-client";
 import { categories, presets } from "./categories";
-import { SelectField } from "@yochacha/ui";
+import { Notice, ConfirmDialog, Tag, SelectField } from "@yochacha/ui";
 import { translate } from "../locale";
 import { message } from "./format";
 const rows = inject(categories)!;
@@ -47,20 +47,18 @@ const adding = ref(false),
   layout = ref("book"),
   busy = ref(false),
   error = ref("");
-async function update(remove: boolean) {
-  if (
-    busy.value ||
-    (remove && !confirm(translate("删除类别后，藏品仍会保留。继续吗？")))
-  )
-    return;
+const removing = ref<{ id: string; name: string }>();
+async function update() {
+  if (busy.value) return;
   busy.value = true;
   error.value = "";
   try {
-    if (remove) {
-      const id = model.value;
+    if (removing.value) {
+      const { id } = removing.value;
       await deleteCategory({ id });
       rows.value = rows.value.filter((row) => row.id !== id);
-      model.value = "";
+      if (model.value === id) model.value = "";
+      removing.value = undefined;
     } else {
       const body = { name: name.value.trim(), presentation: layout.value };
       const row = editing.value
@@ -108,7 +106,10 @@ async function update(remove: boolean) {
       v-if="props.filter && current && !adding"
       type="button"
       :disabled="busy"
-      @click="update(true)"
+      @click="
+        error = '';
+        removing = current;
+      "
     >
       {{ $t("删除类别") }}
     </button>
@@ -118,18 +119,14 @@ async function update(remove: boolean) {
         maxlength="48"
         :placeholder="$t('类别名称')"
         :aria-label="$t('类别名称')"
-        @keydown.enter.prevent="name.trim() && update(false)"
+        @keydown.enter.prevent="name.trim() && update()"
       />
       <SelectField
         :label="$t('展示方式')"
         :options="layoutOptions"
         v-model="layout"
       />
-      <button
-        type="button"
-        :disabled="busy || !name.trim()"
-        @click="update(false)"
-      >
+      <button type="button" :disabled="busy || !name.trim()" @click="update()">
         {{ $t(editing ? "保存" : "创建") }}
       </button>
       <button
@@ -143,7 +140,24 @@ async function update(remove: boolean) {
         {{ $t("取消") }}
       </button>
     </template>
-    <small role="alert" v-if="error">{{ $t(error) }}</small>
+    <ConfirmDialog
+      v-if="removing"
+      :title="$t('删除类别')"
+      :subject="removing.name"
+      :icon="Tag"
+      :confirm-label="$t('删除类别')"
+      trash
+      :busy="busy"
+      :error="error && $t(error)"
+      @confirm="update()"
+      @cancel="
+        removing = undefined;
+        error = '';
+      "
+    >
+      <p>{{ $t("只删除这个类别，所有藏品都会保留。") }}</p>
+    </ConfirmDialog>
+    <Notice compact tone="error" v-else-if="error">{{ $t(error) }}</Notice>
   </div>
 </template>
 <style scoped>

@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from "vue";
 import { confirmReset, prepareReset } from "@yochacha/api-client";
-import { Button, Modal, TextField, Trash2 } from "@yochacha/ui";
+import {
+  Button,
+  ConfirmDialog,
+  HardDrive,
+  TextField,
+  Trash2,
+} from "@yochacha/ui";
 import { locale, translate } from "../../locale";
 import { useAction } from "../../shared/useAction";
 
@@ -70,13 +76,22 @@ function clear() {
       $t("清空全盘数据")
     }}</Button>
   </section>
-  <Modal
+  <ConfirmDialog
     v-if="open"
-    :open="true"
     :title="$t(ticket ? '最后确认' : '清空全盘数据')"
-    @update:open="close"
+    :subject="ticket ? expected : undefined"
+    :icon="HardDrive"
+    :confirm-label="
+      $t(ticket ? (busy ? '正在清空' : '确认永久清空') : '继续确认')
+    "
+    :trash="!!ticket"
+    :busy="busy"
+    :error="error && $t(error)"
+    :disabled="ticket ? !armed : !password || phrase !== expected"
+    @cancel="close"
+    @confirm="ticket ? clear() : prepare()"
   >
-    <form v-if="!ticket" class="stack reset-content" @submit.prevent="prepare">
+    <template v-if="!ticket">
       <p>
         {{
           $t(
@@ -85,6 +100,18 @@ function clear() {
         }}
       </p>
       <p>{{ $t("服务器备份目录中手动放入的画廊备份也会被删除。") }}</p>
+    </template>
+    <div v-else class="stack reset-content">
+      <strong ref="warning" tabindex="-1" role="alert" class="danger">{{
+        $t("所有数据将永久删除，应用内备份和旧库也无法恢复。")
+      }}</strong>
+      <p>
+        {{
+          $t("所有设备将退出登录。清空后将重新开放安装向导，请立即创建管理员。")
+        }}
+      </p>
+    </div>
+    <template v-if="!ticket" #fields>
       <TextField
         :label="$t('当前管理员密码')"
         v-model="password"
@@ -106,39 +133,8 @@ function clear() {
           :disabled="busy"
         />
       </div>
-      <p v-if="error" role="alert" class="error">{{ $t(error) }}</p>
-      <div class="reset-actions">
-        <Button :disabled="busy" @click="close">{{ $t("取消") }}</Button>
-        <Button
-          variant="danger"
-          type="submit"
-          :disabled="!password || phrase !== expected"
-          :loading="busy"
-          >{{ $t("继续确认") }}</Button
-        >
-      </div>
-    </form>
-    <div v-else class="stack reset-content">
-      <strong ref="warning" tabindex="-1" role="alert" class="danger">{{
-        $t("所有数据将永久删除，应用内备份和旧库也无法恢复。")
-      }}</strong>
-      <p>
-        {{
-          $t("所有设备将退出登录。清空后将重新开放安装向导，请立即创建管理员。")
-        }}
-      </p>
-      <div class="reset-actions">
-        <Button :disabled="busy" @click="close">{{ $t("取消") }}</Button>
-        <Button
-          variant="danger"
-          :loading="busy"
-          :disabled="!armed"
-          @click="clear"
-          >{{ $t(busy ? "正在清空" : "确认永久清空") }}</Button
-        >
-      </div>
-    </div>
-  </Modal>
+    </template>
+  </ConfirmDialog>
 </template>
 <style scoped>
 .reset-area {
@@ -172,23 +168,12 @@ function clear() {
   overflow-wrap: anywhere;
   white-space: normal;
 }
-.reset-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  flex-wrap: wrap;
-}
 .reset-content strong {
   line-height: 1.6;
   outline: none;
 }
 @media (max-width: 520px) {
-  .reset-actions {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .reset-area :deep(.btn),
-  .reset-actions :deep(.btn) {
+  .reset-area :deep(.btn) {
     width: 100%;
     height: auto;
     min-height: 44px;

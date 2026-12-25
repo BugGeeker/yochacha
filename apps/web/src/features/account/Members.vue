@@ -10,8 +10,10 @@ import {
   type Member,
 } from "@yochacha/api-client";
 import {
+  Notice,
   Button,
   CheckBoxField,
+  ConfirmDialog,
   HardDrive,
   Modal,
   TextField,
@@ -131,9 +133,9 @@ function save() {
         ><Plus />{{ $t("创建账号") }}</Button
       >
     </div>
-    <p v-if="error && !action && !revoke" class="error" role="alert">
+    <Notice v-if="error && !action && !revoke" tone="error">
       {{ $t(error) }}
-    </p>
+    </Notice>
     <div
       class="access-note"
       v-if="users.some((u) => u.fnosImport !== undefined)"
@@ -142,38 +144,28 @@ function save() {
         $t("允许从 fnOS 导入的成员可访问私匣当前及以后获授权的全部目录。")
       }}</small>
     </div>
-    <Modal
+    <ConfirmDialog
       v-if="revoke"
-      :open="true"
       :title="$t('关闭 fnOS 导入权限')"
-      @update:open="!busy && (revoke = undefined)"
+      :icon="HardDrive"
+      :subject="revoke.username"
+      :confirm-label="$t('确认关闭')"
+      :busy="busy"
+      :error="error && $t(error)"
+      @cancel="
+        revoke = undefined;
+        error = '';
+      "
+      @confirm="setAccess(revoke, false)"
     >
-      <div class="stack">
-        <strong>{{ revoke.username }}</strong>
-        <p>
-          {{
-            $t(
-              "关闭后将终止并清理该成员未提交的 fnOS 导入。已提交的作品和源文件不受影响。",
-            )
-          }}
-        </p>
-        <p v-if="error" class="error" role="alert">{{ $t(error) }}</p>
-        <div class="row">
-          <Button
-            variant="ghost"
-            :disabled="busy"
-            @click="revoke = undefined"
-            >{{ $t("取消") }}</Button
-          >
-          <Button
-            variant="danger"
-            :loading="busy"
-            @click="setAccess(revoke, false)"
-            >{{ $t("确认关闭") }}</Button
-          >
-        </div>
-      </div>
-    </Modal>
+      <p>
+        {{
+          $t(
+            "关闭后将终止并清理该成员未提交的 fnOS 导入。已提交的作品和源文件不受影响。",
+          )
+        }}
+      </p>
+    </ConfirmDialog>
     <div class="list">
       <article v-for="user in visible" :key="user.id">
         <span class="avatar" :class="{ admin: user.admin }"
@@ -229,24 +221,50 @@ function save() {
         >
       </div>
     </div>
+    <ConfirmDialog
+      v-if="action === '删除成员' && target"
+      :title="$t('删除成员')"
+      :subject="target.username"
+      :icon="UserRound"
+      :confirm-label="$t('删除成员')"
+      trash
+      :disabled="!password"
+      :busy="busy"
+      :error="error && $t(error)"
+      @cancel="edit(undefined)"
+      @confirm="save"
+    >
+      <p>
+        {{
+          $t(
+            "删除后无法撤销。该成员将退出所有设备，收到的共享和空创作者目录也会移除。",
+          )
+        }}
+      </p>
+      <template #fields>
+        <TextField
+          :label="$t('当前管理员密码')"
+          type="password"
+          autocomplete="current-password"
+          v-model="password"
+          required
+          :disabled="busy"
+        />
+      </template>
+    </ConfirmDialog>
     <Modal
-      v-if="action"
+      v-else-if="action"
       :open="true"
       :title="$t(action)"
+      :busy="busy"
       @update:open="edit(undefined)"
     >
       <form class="stack member-form" @submit.prevent="save">
         <strong v-if="target">{{ target.username }}</strong>
-        <small v-if="action === '删除成员'">{{
-          $t(
-            "删除后无法撤销。该成员将退出所有设备，收到的共享和空创作者目录也会移除。",
-          )
-        }}</small>
-        <small v-else-if="target">{{
+        <Notice tone="warning" v-if="target">{{
           $t("更改生效后，所有设备需要重新登录，未完成的转码任务需要重新授权。")
-        }}</small>
+        }}</Notice>
         <TextField
-          v-if="action !== '删除成员'"
           :label="$t('新用户名')"
           v-model="name"
           required
@@ -262,14 +280,16 @@ function save() {
           :disabled="busy"
         />
         <PasswordHint v-if="!target" :password="password" />
-        <p v-if="error" class="error" role="alert">{{ $t(error) }}</p>
-        <div class="row">
-          <Button variant="ghost" :disabled="busy" @click="edit(undefined)">{{
+        <Notice v-if="error" tone="error">{{
+          $t(error === "已有相同记录" ? "该用户名已被使用" : error)
+        }}</Notice>
+        <footer class="modal-actions">
+          <Button :disabled="busy" @click="edit(undefined)">{{
             $t("取消")
           }}</Button>
           <Button
             type="submit"
-            :variant="action === '删除成员' ? 'danger' : 'primary'"
+            variant="primary"
             :loading="busy"
             :disabled="action === '修改用户名' && name === target?.username"
             >{{
@@ -282,7 +302,7 @@ function save() {
               )
             }}</Button
           >
-        </div>
+        </footer>
       </form>
     </Modal>
   </section>

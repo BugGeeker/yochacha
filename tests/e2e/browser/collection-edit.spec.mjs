@@ -62,7 +62,17 @@ test("同页预览、选图、成组排序、批量移出和追加作品", async
     await expect(page).toHaveURL(url + "/edit?media=" + original[1]);
     await button("关闭预览").click();
     await expect(page).toHaveURL(url + "/edit");
+    const tools = page.locator(".tools");
+    const sort = page.getByRole("combobox", { name: "排序方式" });
+    const top = () =>
+      cards.first().evaluate((el) => el.getBoundingClientRect().top);
+    const initialTop = await top();
+    await expect(tools).toHaveCSS("background-color", "rgb(16, 17, 19)");
+    await expect(sort).toBeVisible();
     await picks.first().click();
+    await expect(sort).toHaveCount(0);
+    await expect(button("上传作品")).toHaveCount(0);
+    expect(await top()).toBe(initialTop);
     for (const [width, height] of [
       [320, 620],
       [390, 844],
@@ -81,8 +91,29 @@ test("同页预览、选图、成组排序、批量移出和追加作品", async
         });
     }
     await page.setViewportSize({ width: 390, height: 844 });
+    const more = button("更多操作");
+    await more.click();
+    await expect(
+      page.getByRole("menuitem", { name: "设为封面" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(button("已选 1 项")).toBeVisible();
+    await more.click();
+    await page.getByRole("menuitem", { name: "从作品集移出" }).click();
+    await expect(
+      page.getByRole("dialog", { name: "从作品集移出" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(cards).toHaveCount(10);
+    await button("已选 1 项").click();
+    await button("操作说明").click();
+    await expect(page.getByRole("dialog", { name: "操作说明" })).toContainText(
+      "预览",
+    );
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    const sort = page.getByRole("combobox", { name: "排序方式" });
     await sort.click();
     await expect(
       page.getByRole("option", { name: "跟随全局" }),
@@ -117,6 +148,7 @@ test("同页预览、选图、成组排序、批量移出和追加作品", async
       )
       .toBe("0s");
     await page.setViewportSize({ width: 1280, height: 800 });
+    await picks.first().click();
     await button("设为封面").click();
     await picks.nth(1).click();
     await picks.nth(3).click({ modifiers: ["Shift"] });
@@ -131,6 +163,10 @@ test("同页预览、选图、成组排序、批量移出和追加作品", async
     await expect(cards).toHaveCount(8);
     expect((await a(path)).items).toHaveLength(10);
     await button("撤销更改").click();
+    await page.keyboard.press("Escape");
+    await expect(cards).toHaveCount(8);
+    await button("撤销更改").click();
+    await button("放弃更改").click();
     await expect(cards).toHaveCount(10);
     await picks.first().click();
     await button("设为封面").click();
@@ -194,7 +230,7 @@ test("同页预览、选图、成组排序、批量移出和追加作品", async
     expect((await a("gallery?view=assets")).items).toHaveLength(10);
     await button("编辑").click();
     await field("名称").fill("早春随笔");
-    await button("上传").click();
+    await button("上传作品").click();
     await button("保存并上传").click();
     await page
       .locator("input[type=file]:not([webkitdirectory])")

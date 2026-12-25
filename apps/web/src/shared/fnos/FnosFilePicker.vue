@@ -8,6 +8,7 @@ import {
   shallowRef,
 } from "vue";
 import {
+  Notice,
   Button,
   Modal,
   ArrowLeft,
@@ -186,7 +187,7 @@ onUnmounted(() => controller?.abort());
         <div v-if="busy" role="status" class="empty">{{ $t("加载中…") }}</div>
         <div v-else-if="error || !displayed.length" class="empty">
           <FolderOpen aria-hidden="true" />
-          <p v-if="error" role="alert" class="error">{{ $t(error) }}</p>
+          <Notice v-if="error" tone="error">{{ $t(error) }}</Notice>
           <strong v-else>{{
             $t(trail.length ? "此目录中没有可选项目" : "暂无已授权目录")
           }}</strong>
@@ -271,10 +272,8 @@ onUnmounted(() => controller?.abort());
             {{ $t("清空") }}
           </button>
         </div>
-        <div class="inline">
-          <Button variant="ghost" @click="emit('cancel')">{{
-            $t("取消")
-          }}</Button>
+        <div class="inline modal-actions">
+          <Button @click="emit('cancel')">{{ $t("取消") }}</Button>
           <Button
             variant="primary"
             :disabled="busy || !selected.size"

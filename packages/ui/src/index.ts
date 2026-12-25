@@ -2,7 +2,9 @@
 import "./theme/index.css";
 import { defineAsyncComponent } from "vue";
 export { default as Button } from "./base/Button.vue";
+export { default as Notice } from "./feedback/Notice.vue";
 export { default as Modal } from "./feedback/Modal.vue";
+export { default as ConfirmDialog } from "./feedback/ConfirmDialog.vue";
 export const CreatorField = defineAsyncComponent(
   () => import("./forms/CreatorField.vue"),
 );
@@ -10,6 +12,7 @@ export { default as TextField } from "./forms/TextField.vue";
 export { Input } from "./shadcn-vue/input";
 export { default as Meter } from "./feedback/Meter.vue";
 export { default as Mark } from "./base/Mark.vue";
+export { Popover } from "@ark-ui/vue/popover";
 export { Menu } from "@ark-ui/vue/menu";
 export {
   Heart,
@@ -17,6 +20,10 @@ export {
   Aperture,
   ArrowRight,
   ArrowLeftRight,
+  ArrowUpDown,
+  CircleHelp,
+  CircleMinus,
+  FolderInput,
   LockKeyhole,
   EyeOff,
   ImageOff,
@@ -77,6 +84,7 @@ export {
   UserRound,
   ArrowLeft,
   Folder,
+  File as FileIcon,
   FileImage,
   Filter,
   Download,

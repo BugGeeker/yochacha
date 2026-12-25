@@ -2,7 +2,7 @@
 import { defineAsyncComponent, watch } from "vue";
 import { distributionNotice } from "./features/media/distribution";
 import { progress } from "./features/backup/progress";
-import { Meter, Button, EyeOff, LockKeyhole, Mark } from "@yochacha/ui";
+import { Notice, Meter, Button, EyeOff, LockKeyhole, Mark } from "@yochacha/ui";
 import { RouterView } from "vue-router";
 import { provideImageVisibility } from "./shared/imageVisibility";
 import { useSession } from "./app/session/useSession";
@@ -50,12 +50,31 @@ watch(
 );
 </script>
 <template>
+  <div id="app-notices" class="toast-stack">
+    <Notice
+      v-if="
+        distributionNotice &&
+        !masked &&
+        !restoring &&
+        status?.user?.step === 'ready'
+      "
+      class="media-notice"
+      tone="warning"
+    >
+      {{ $t(distributionNotice) }}
+      <template #action
+        ><Button @click="distributionNotice = ''">{{
+          $t("知道了")
+        }}</Button></template
+      >
+    </Notice>
+  </div>
   <main v-if="restoring" class="center stack">
     <Mark />
     <h1>{{ $t("画廊维护中") }}</h1>
-    <p v-if="status?.resetFailed" role="alert">
+    <Notice v-if="status?.resetFailed" tone="error">
       {{ $t("清盘未完成，请检查存储权限后重启服务继续清理") }}
-    </p>
+    </Notice>
     <p v-else>{{ $t("维护完成后会自动返回。") }}</p>
     <Meter
       v-if="task?.total"
@@ -68,7 +87,9 @@ watch(
     <h1>
       {{ connected && status ? $t("请检查操作结果") : $t("连接暂时中断") }}
     </h1>
-    <p role="alert">{{ $t(failure || "请检查画廊服务是否在线。") }}</p>
+    <Notice tone="error">{{
+      $t(failure || "请检查画廊服务是否在线。")
+    }}</Notice>
     <Button
       @click="
         retry();
@@ -130,22 +151,6 @@ watch(
     :refresh="refresh"
     @logout="requestLeave(false)"
   />
-  <div
-    class="media-notice row glass-menu"
-    v-if="
-      distributionNotice &&
-      !masked &&
-      !restoring &&
-      status?.user?.step === 'ready'
-    "
-    role="status"
-  >
-    <span>{{ $t(distributionNotice) }}</span><Button
-      variant="ghost"
-      @click="distributionNotice = ''"
-      >{{ $t("知道了") }}</Button
-    >
-  </div>
   <LogoutDialog
     v-if="confirmLogout"
     v-model:open="confirmLogout"
@@ -158,18 +163,5 @@ watch(
 .checking-session body * {
   visibility: hidden !important;
   transition: none !important;
-}
-</style>
-
-<style scoped>
-.media-notice {
-  position: fixed;
-  bottom: max(1rem, env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 100;
-  padding: 0.5rem 1rem;
-  width: max-content;
-  max-width: 94vw;
 }
 </style>

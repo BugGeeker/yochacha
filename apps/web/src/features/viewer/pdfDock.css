@@ -206,10 +206,10 @@ button:focus-visible,
   grid-template-columns: minmax(0, 1fr);
   justify-items: end;
 }
-.overlays small {
+.overlays .feedback {
+  background: var(--surface-dialog);
   justify-self: center;
   padding: 8px 14px;
-  border-radius: 18px;
   max-width: calc(100vw - 2 * var(--edge));
   width: max-content;
   text-align: center;

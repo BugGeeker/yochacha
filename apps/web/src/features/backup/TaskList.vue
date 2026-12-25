@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { locale } from "../../locale";
-import { Meter, Button, Download } from "@yochacha/ui";
+import { Notice, Meter, Button, Download } from "@yochacha/ui";
 import type { Task } from "@yochacha/api-client";
 import { kinds, progress } from "./progress";
 import { download } from "./useBackupTasks";
@@ -46,7 +46,9 @@ const date = (time: number) =>
         "
         >{{ $t("保留至") }} {{ date(t.updated + (days ?? 7) * 86400) }}</small
       >
-      <small v-if="t.error" class="error">{{ t.error }}</small>
+      <Notice v-if="t.error" tone="error" compact role="note">{{
+        t.error
+      }}</Notice>
       <small v-if="t.kind === 'server' && t.phase === 'ready'"
         >{{ t.id }}.ycb</small
       >

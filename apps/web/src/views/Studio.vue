@@ -32,6 +32,7 @@ import ProfileHeading from "../features/creators/ProfileHeading.vue";
 import { useDirectoryLayout } from "../features/creators/useDirectoryLayout";
 import Directory from "../features/creators/Directory.vue";
 import {
+  Notice,
   Button,
   CheckBoxField,
   Check,
@@ -248,7 +249,7 @@ function clickTile(i: number) {
     const ids = moveSelection.value;
     if (ids.has(item.id)) ids.delete(item.id);
     else if (ids.size < 1000) ids.add(item.id);
-    else notify("一次最多移动 1000 项");
+    else notify("一次最多移动 1000 项", "warning");
     return;
   }
   if (selecting.value && item)
@@ -712,10 +713,12 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
             }}</Button>
           </div>
         </div>
-        <div v-if="error" class="row">
-          <p role="alert" class="error">{{ $t(error) }}</p>
-          <Button @click="refresh">{{ $t("重试") }}</Button>
-        </div>
+        <Notice v-if="error" tone="error"
+          >{{ $t(error) }}
+          <template #action
+            ><Button @click="refresh">{{ $t("重试") }}</Button></template
+          >
+        </Notice>
         <Directory
           v-if="directory && matches.length"
           :cards="cards"
@@ -897,7 +900,9 @@ watch([() => props.pulse, () => props.status.videoPosition], refresh);
       @deleted="removed"
     />
     <FavoriteDialog v-if="favoritePrompt" />
-    <FavoriteToast v-if="viewing == null" />
+    <Teleport to="#app-notices"
+      ><FavoriteToast v-if="viewing == null"
+    /></Teleport>
     <Viewer
       :user="props.user.id"
       v-if="viewing != null"

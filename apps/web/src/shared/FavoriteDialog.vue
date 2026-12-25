@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { Button, CheckBoxField, Modal, Plus, TextField } from "@yochacha/ui";
+import {
+  Notice,
+  ConfirmDialog,
+  Folder,
+  Button,
+  CheckBoxField,
+  Modal,
+  Plus,
+  TextField,
+} from "@yochacha/ui";
 import {
   createFavoriteFolder,
   deleteFavoriteFolder,
@@ -35,11 +44,12 @@ const title = {
   rename: "重命名收藏夹",
   delete: "删除收藏夹",
 }[action.mode];
-onMounted(async () => {
+async function loadChoices() {
+  error.value = "";
   if (action.mode === "choose") {
     try {
       const [, rows] = await Promise.all([
-        loadFolders(),
+        loadFolders(true),
         favoriteStatus({ body: { ids: [action.card.id] } }),
       ]);
       original = new Set(rows.map((r) => r.folder));
@@ -49,18 +59,24 @@ onMounted(async () => {
       error.value = message(e);
     }
   }
-});
+}
+onMounted(loadChoices);
 function check(id: string, checked: boolean) {
   if (action.mode === "move") selected.value.clear();
   if (checked) selected.value.add(id);
   else selected.value.delete(id);
 }
 async function create() {
+  const title = name.value.trim();
   const { id } = await createFavoriteFolder({
-    body: { name: name.value.trim() },
+    body: { name: title },
   });
   name.value = "";
-  await loadFolders();
+  if (!folders.value.some((f) => f.id === id))
+    folders.value = [
+      ...folders.value,
+      { id, name: title, count: 0, preview: null },
+    ];
   check(id, true);
 }
 async function submit(onlyCreate = false) {
@@ -121,7 +137,27 @@ async function submit(onlyCreate = false) {
 }
 </script>
 <template>
+  <ConfirmDialog
+    v-if="action.mode === 'delete'"
+    class="favorite-dialog"
+    :title="$t(title)"
+    :icon="Folder"
+    :subject="action.folder.name ?? undefined"
+    :detail="$t('{count} 项', { count: action.folder.count })"
+    :confirm-label="$t('删除收藏夹')"
+    trash
+    :busy="busy"
+    :error="error && $t(error)"
+    :portal-target="portalTarget"
+    @keydown.left.stop
+    @keydown.right.stop
+    @cancel="prompt = undefined"
+    @confirm="submit()"
+  >
+    <p>{{ $t("只删除此收藏夹，原作品和其他收藏夹不受影响。") }}</p>
+  </ConfirmDialog>
   <Modal
+    v-else
     class="favorite-dialog"
     :title="$t(title)"
     :open="true"
@@ -132,75 +168,64 @@ async function submit(onlyCreate = false) {
     @keydown.right.stop
   >
     <form class="stack" novalidate @submit.prevent="submit()">
-      <template v-if="action.mode === 'delete'">
-        <strong>{{ action.folder.name }}</strong>
-        <p>{{ $t("只删除此收藏夹，原作品和其他收藏夹不受影响。") }}</p>
-      </template>
-      <template v-else>
-        <template v-if="action.mode === 'choose' || action.mode === 'move'">
-          <p v-if="action.mode === 'choose'" class="truncate">
-            {{ action.card.title }}
-          </p>
-          <p v-else>
-            {{ $t("已选 {count} 项", { count: action.ids.length }) }}
-          </p>
-          <div class="choices" v-if="ready && options.length">
-            <CheckBoxField
-              v-for="d in options"
-              :key="d.id"
-              :model-value="selected.has(d.id)"
-              :disabled="busy"
-              @update:model-value="check(d.id, $event)"
-              >{{ d.name }} <small>{{ d.count }}</small></CheckBoxField
-            >
-          </div>
-        </template>
-        <div class="folder-name">
-          <TextField
-            v-model="name"
-            :label="$t('收藏夹名称')"
-            :disabled="busy || !ready"
-            :placeholder="requiresName ? undefined : $t('新建收藏夹')"
-            maxlength="120"
-            :required="requiresName"
-          />
-          <Button
-            v-if="action.mode === 'choose' || action.mode === 'move'"
-            type="button"
-            :disabled="busy || !name.trim()"
-            :aria-label="$t('新建收藏夹')"
-            @click="submit(true)"
-            ><Plus
-          /></Button>
+      <template v-if="action.mode === 'choose' || action.mode === 'move'">
+        <p v-if="action.mode === 'choose'" class="truncate">
+          {{ action.card.title }}
+        </p>
+        <p v-else>
+          {{ $t("已选 {count} 项", { count: action.ids.length }) }}
+        </p>
+        <div class="choices" v-if="ready && options.length">
+          <CheckBoxField
+            v-for="d in options"
+            :key="d.id"
+            :model-value="selected.has(d.id)"
+            :disabled="busy"
+            @update:model-value="check(d.id, $event)"
+            >{{ d.name }} <small>{{ d.count }}</small></CheckBoxField
+          >
         </div>
       </template>
-      <p v-if="error" class="error" role="alert">{{ $t(error) }}</p>
-      <footer class="inline">
+      <div class="folder-name">
+        <TextField
+          v-model="name"
+          :label="$t('收藏夹名称')"
+          :disabled="busy || !ready"
+          :placeholder="requiresName ? undefined : $t('新建收藏夹')"
+          maxlength="120"
+          :required="requiresName"
+        />
         <Button
+          v-if="action.mode === 'choose' || action.mode === 'move'"
           type="button"
-          variant="ghost"
-          :disabled="busy"
-          @click="prompt = undefined"
-          >{{ $t("取消") }}</Button
+          :disabled="busy || !name.trim()"
+          :aria-label="$t('新建收藏夹')"
+          @click="submit(true)"
+          ><Plus
+        /></Button>
+      </div>
+      <Notice v-if="error" tone="error"
+        >{{ $t(error) }}
+        <template #action v-if="!ready"
+          ><Button @click="loadChoices">{{ $t("重试") }}</Button></template
         >
+      </Notice>
+      <p v-else-if="!ready" role="status">{{ $t("正在载入…") }}</p>
+      <footer class="modal-actions">
+        <Button type="button" :disabled="busy" @click="prompt = undefined">{{
+          $t("取消")
+        }}</Button>
         <Button
           type="submit"
-          :variant="action.mode === 'delete' ? 'danger' : 'primary'"
+          :loading="busy"
+          variant="primary"
           :disabled="
             busy ||
             !ready ||
             (requiresName && !name.trim()) ||
             (action.mode === 'move' && !selected.size && !name.trim())
           "
-          >{{
-            $t(
-              action.mode === "delete"
-                ? "删除收藏夹"
-                : action.mode === "move"
-                  ? "移动"
-                  : "保存",
-            )
-          }}</Button
+          >{{ $t(action.mode === "move" ? "移动" : "保存") }}</Button
         >
       </footer>
     </form>
@@ -231,16 +256,12 @@ small {
   flex: 1;
   min-width: 0;
 }
-footer {
-  justify-content: flex-end;
-  margin-top: 8px;
-}
 @media (max-width: 600px) {
-  :global(.positioner:has(> .favorite-dialog)) {
+  :global(.positioner:has(> .favorite-dialog[role="dialog"])) {
     padding: 0;
     align-items: end;
   }
-  :global(.modal.favorite-dialog) {
+  :global(.modal.favorite-dialog[role="dialog"]) {
     width: 100%;
     border-radius: 22px 22px 0 0;
     padding: 20px 18px calc(20px + env(safe-area-inset-bottom));

@@ -190,7 +190,7 @@ test("五种语言读取同一条历史提示和中断的备份，保留用户�
         ),
       ).toBe(true);
       await page.setViewportSize(viewport);
-      await expect(page.locator(".job p.notice")).toHaveText(notice);
+      await expect(page.locator(".job").getByRole("note")).toHaveText(notice);
       await page.goto(s.base + "/settings");
       await page.setViewportSize({ width: 320, height: 660 });
       const report = page.locator(".resources");
@@ -204,7 +204,9 @@ test("五种语言读取同一条历史提示和中断的备份，保留用户�
       ).toBe(true);
       await page.setViewportSize(viewport);
       await page.getByRole("button", { name: backup, exact: true }).click();
-      await expect(page.locator(".task-row .error")).toHaveText(error);
+      await expect(page.locator(".task-row").getByRole("note")).toHaveText(
+        error,
+      );
     }
   } finally {
     await s.close();

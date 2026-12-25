@@ -10,8 +10,12 @@ import {
 } from "@yochacha/api-client";
 import { computed, onUnmounted, ref } from "vue";
 import {
+  Notice,
   Button,
   Modal,
+  ConfirmDialog,
+  UserRound,
+  Folder,
   TextField,
   Camera,
   Image,
@@ -124,11 +128,11 @@ function remove() {
     emit("close");
     return;
   }
-  confirm.value = undefined;
+  if (!creator || !profile || confirm.value !== "remove") return;
   void run(async () => {
     await (props.studio ? deleteStudio : deleteCreator)({
-      id: creator!.id,
-      query: { revision: profile!.revision },
+      id: creator.id,
+      query: { revision: profile.revision },
     });
     emit("done");
   });
@@ -150,6 +154,7 @@ function remove() {
             ? $t('编辑创作者')
             : $t('新建创作者')
     "
+    :busy="busy"
     @update:open="dismiss"
   >
     <div class="profile-editor">
@@ -161,24 +166,6 @@ function remove() {
         @cancel="finish()"
         @done="finish"
       />
-      <div v-else-if="confirm" class="stack">
-        <p>
-          {{
-            confirm === "discard"
-              ? $t("放弃尚未保存的修改？")
-              : $t("移除空目录及其头像和背景图？")
-          }}
-        </p>
-        <div class="profile-actions inline">
-          <Button @click="confirm = undefined">{{ $t("取消") }}</Button><Button
-            variant="danger"
-            @click="remove"
-            >{{
-              confirm === "discard" ? $t("放弃修改") : $t("移除空目录")
-            }}</Button
-          >
-        </div>
-      </div>
       <form v-else class="stack" @submit.prevent="save">
         <input
           ref="picker"
@@ -263,26 +250,54 @@ function remove() {
           </div>
         </fieldset>
         <small>{{ $t("图片仅自己可见。未设置头像时显示名称首字。") }}</small>
-        <p role="alert" class="error" v-if="error">{{ $t(error) }}</p>
+        <Notice v-if="error" tone="error">{{ $t(error) }}</Notice>
         <div class="profile-actions inline">
           <Button
             v-if="creator?.count === 0"
             class="remove"
             :disabled="busy"
             variant="ghost"
-            @click="confirm = 'remove'"
+            @click="
+              error = '';
+              confirm = 'remove';
+            "
             >{{ $t("移除空目录") }}</Button
           >
           <Button :disabled="busy" @click="dismiss">{{ $t("取消") }}</Button>
           <Button
             type="submit"
-            :disabled="busy || !name.trim()"
+            :loading="busy"
+            :disabled="!name.trim()"
             variant="primary"
             ><Check />{{ $t("保存") }}</Button
           >
         </div>
       </form>
     </div>
+    <ConfirmDialog
+      v-if="confirm"
+      :title="$t(confirm === 'discard' ? '放弃修改' : '移除空目录')"
+      :subject="
+        confirm === 'remove' ? creator?.name : name.trim() || creator?.name
+      "
+      :icon="studio ? Folder : UserRound"
+      :confirm-label="$t(confirm === 'discard' ? '放弃修改' : '移除空目录')"
+      :trash="confirm === 'remove'"
+      :busy="busy"
+      :error="confirm === 'remove' && error ? $t(error) : undefined"
+      @cancel="confirm = undefined"
+      @confirm="remove"
+    >
+      <p>
+        {{
+          $t(
+            confirm === "discard"
+              ? "放弃尚未保存的修改？"
+              : "移除空目录及其头像和背景图？",
+          )
+        }}
+      </p>
+    </ConfirmDialog>
   </Modal>
 </template>
 <style>

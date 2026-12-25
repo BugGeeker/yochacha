@@ -6,7 +6,7 @@ import {
 } from "@yochacha/api-client";
 
 import { ref } from "vue";
-import { Button, CheckBoxField, TextField, Modal } from "@yochacha/ui";
+import { Notice, Button, CheckBoxField, TextField, Modal } from "@yochacha/ui";
 import { useAction } from "../../shared/useAction";
 import PasswordHint from "./PasswordHint.vue";
 
@@ -75,6 +75,7 @@ function save() {
   <Modal
     :open="true"
     :title="$t('账号安全')"
+    :busy="busy"
     @update:open="!busy && emit('close')"
   >
     <form class="stack security-form" @submit.prevent="save">
@@ -89,6 +90,7 @@ function save() {
         <TextField
           :label="$t('新恢复密钥')"
           type="password"
+          :disabled="busy"
           autocomplete="off"
           v-model="recovery"
           required
@@ -101,12 +103,7 @@ function save() {
         <code class="secret">{{ key }}</code>
       </template>
       <template v-else>
-        <div
-          class="switch inline"
-          role="group"
-          :aria-label="$t('修改项目')"
-          style="justify-self: start"
-        >
+        <div class="underline-tabs" role="group" :aria-label="$t('修改项目')">
           <button
             type="button"
             :disabled="busy"
@@ -148,6 +145,7 @@ function save() {
         <TextField
           :label="$t('当前密码')"
           type="password"
+          :disabled="busy"
           autocomplete="current-password"
           required
           v-model="currentPassword"
@@ -156,6 +154,7 @@ function save() {
           <TextField
             :label="$t('新密码')"
             type="password"
+            :disabled="busy"
             autocomplete="new-password"
             required
             v-model="password"
@@ -165,11 +164,17 @@ function save() {
           <TextField
             :label="$t('确认新密码')"
             type="password"
+            :disabled="busy"
             autocomplete="new-password"
             required
             v-model="repeat"
           />
-          <CheckBoxField v-if="encrypted" v-model="rotate" class="choice">
+          <CheckBoxField
+            :disabled="busy"
+            v-if="encrypted"
+            v-model="rotate"
+            class="choice"
+          >
             <span
               >{{ $t("同时更换恢复密钥")
               }}<small>{{
@@ -179,31 +184,41 @@ function save() {
           </CheckBoxField>
         </template>
       </template>
-      <small>{{
+      <Notice tone="warning">{{
         $t("更改生效后，所有设备需要重新登录，未完成的转码任务需要重新授权。")
-      }}</small>
-      <p v-if="error" role="alert" class="error">{{ $t(error) }}</p>
-      <Button
-        v-if="renaming"
-        type="submit"
-        variant="primary"
-        :loading="busy"
-        :disabled="!newName.trim() || newName === username || !currentPassword"
-        >{{ $t("修改用户名") }}</Button
-      >
-      <Button v-else type="submit" variant="primary" :loading="busy">{{
-        checking
-          ? $t("验证并保存")
-          : key
-            ? $t("已备份，继续验证")
-            : rotate
-              ? $t("生成新恢复密钥")
-              : $t("修改密码")
-      }}</Button>
+      }}</Notice>
+      <Notice v-if="error" tone="error">{{ $t(error) }}</Notice>
+      <footer class="modal-actions">
+        <Button :disabled="busy" @click="emit('close')">{{
+          $t("取消")
+        }}</Button>
+        <Button
+          v-if="renaming"
+          type="submit"
+          variant="primary"
+          :loading="busy"
+          :disabled="
+            !newName.trim() || newName === username || !currentPassword
+          "
+          >{{ $t("修改用户名") }}</Button
+        >
+        <Button v-else type="submit" variant="primary" :loading="busy">{{
+          checking
+            ? $t("验证并保存")
+            : key
+              ? $t("已备份，继续验证")
+              : rotate
+                ? $t("生成新恢复密钥")
+                : $t("修改密码")
+        }}</Button>
+      </footer>
     </form>
   </Modal>
 </template>
 <style scoped>
+.underline-tabs {
+  border-bottom: 1px solid var(--line);
+}
 .account-name {
   overflow-wrap: anywhere;
 }

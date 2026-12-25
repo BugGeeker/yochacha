@@ -40,6 +40,7 @@ async function selectLanguage(value: Locale) {
 }
 import { computed, ref, nextTick, watch } from "vue";
 import {
+  Notice,
   Mark,
   Layers,
   Tag,
@@ -145,8 +146,8 @@ const visibleLinks = computed(() =>
             @update:model-value="selectSkinTone"
           />
         </div>
-        <small v-if="skinToneError" role="alert">{{ $t("保存失败") }}</small>
-        <small v-if="failure" role="alert">{{ $t(failure) }}</small>
+        <Notice v-if="skinToneError" tone="error">{{ $t("保存失败") }}</Notice>
+        <Notice v-if="failure" tone="error">{{ $t(failure) }}</Notice>
         <button
           @click="
             expanded = false;

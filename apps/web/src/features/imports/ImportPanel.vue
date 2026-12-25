@@ -4,9 +4,11 @@ import { computed, ref, watch } from "vue";
 import { bytes } from "../../shared/format";
 import FnosFilePicker from "../../shared/fnos/FnosFilePicker.vue";
 import {
+  Notice,
   HardDrive,
   Button,
   CheckBoxField,
+  ConfirmDialog,
   CloudUpload,
   FileImage,
   FolderOpen,
@@ -62,6 +64,7 @@ const {
   drop,
   send,
   discard,
+  hasBatch,
   current,
   request,
   busy,
@@ -84,13 +87,31 @@ watch(
   },
   { flush: "post" },
 );
+const cancelling = ref(false);
+let previousError = "";
+function resume() {
+  cancelling.value = false;
+  error.value = previousError;
+}
 function close() {
-  if (!busy.value && !request.value) emit("close");
+  if (busy.value) return;
+  if (!hasBatch.value) return emit("close");
+  if (!cancelling.value) {
+    previousError = error.value;
+    error.value = "";
+    cancelling.value = true;
+  }
 }
 defineExpose({ accept });
 </script>
 <template>
-  <Modal :open="true" :title="$t('导入作品')" wide @update:open="close">
+  <Modal
+    :open="true"
+    :title="$t('导入作品')"
+    wide
+    :busy="busy"
+    @update:open="close"
+  >
     <div
       class="import-panel"
       @dragover.prevent
@@ -190,9 +211,9 @@ defineExpose({ accept });
             :image-types="imageTypes"
             :video-types="videoTypes"
           />
-          <p v-if="invalidWidth" role="alert" class="error">
+          <Notice v-if="invalidWidth" tone="error">
             {{ $t("宽度需为 1 至 16384 的整数") }}
-          </p>
+          </Notice>
           <FolderPreview
             :pdf-folders="pdfFolders"
             v-if="folders.length"
@@ -214,7 +235,9 @@ defineExpose({ accept });
           :value="(100 * done) / entries.length"
           :label="done + ' / ' + entries.length + '　' + current"
         />
-        <small
+        <Notice
+          compact
+          tone="warning"
           v-if="
             !request &&
             !scan &&
@@ -224,16 +247,20 @@ defineExpose({ accept });
                 image.quality)) ||
               (videos && video.format !== 'original'))
           "
-          >{{ $t("请备份原件。转换成功后仅保留处理后的文件。") }}</small
+          >{{ $t("请备份原件。转换成功后仅保留处理后的文件。") }}</Notice
         >
-        <Button v-if="!ready && error" @click="load">{{ $t("重试") }}</Button>
-        <p role="alert" class="error" v-if="error">
+        <Notice v-if="error && !cancelling" tone="error">
           {{ $t(error, { name: invalidFile }) }}
-        </p>
+          <template #action v-if="!ready"
+            ><Button :disabled="busy" @click="load">{{
+              $t("重试")
+            }}</Button></template
+          >
+        </Notice>
       </div>
       <footer v-if="entries.length || !fnos">
         <div v-if="shared.length" class="sharing">
-          <p class="audience">
+          <Notice tone="warning" class="audience">
             <template v-if="shared.length === 1">{{
               $t("已共享给 {count} 人。接收者也可下载自动保留的原文件。", {
                 count: shared[0]?.recipients ?? 0,
@@ -242,7 +269,7 @@ defineExpose({ accept });
             <template v-else>{{
               $t("多个作品集已共享，接收者也可下载自动保留的原文件。")
             }}</template>
-          </p>
+          </Notice>
           <div v-if="!request || (reviewing && ready)" class="inline">
             <CheckBoxField v-model="confirmed" :disabled="busy">
               {{ $t("确认加入已共享作品集") }} ·
@@ -257,7 +284,7 @@ defineExpose({ accept });
             }}</Button>
           </div>
         </div>
-        <div class="actions-row">
+        <div class="actions-row modal-actions">
           <small v-if="entries.length && ready" class="summary">
             <span v-if="images"
               >{{ $t("{count} 张图片", { count: images }) }} ·
@@ -271,7 +298,7 @@ defineExpose({ accept });
           <Button
             :aria-label="$t('取消导入')"
             :disabled="busy"
-            @click="discard(() => emit('close'))"
+            @click="close"
             >{{ $t(request ? "取消导入" : "取消") }}</Button
           >
           <Button
@@ -295,6 +322,23 @@ defineExpose({ accept });
         </div>
       </footer>
     </div>
+    <ConfirmDialog
+      v-if="cancelling"
+      :title="$t('取消导入')"
+      :icon="CloudUpload"
+      :subject="entries[0]?.file.name"
+      :detail="$t('{count} 项', { count: entries.length })"
+      :cancel-label="$t('返回')"
+      :confirm-label="$t('取消导入')"
+      :busy="busy"
+      :error="error && $t(error)"
+      @cancel="resume"
+      @confirm="discard(() => emit('close'))"
+    >
+      <p>
+        {{ $t("将删除本批次未提交的临时文件。已提交的作品和本地原件会保留。") }}
+      </p>
+    </ConfirmDialog>
   </Modal>
 </template>
 <style scoped>
@@ -310,9 +354,6 @@ defineExpose({ accept });
 :global(.modal:has(> .import-panel) > header) {
   margin: 0;
   padding: 18px var(--gutter) 14px;
-}
-:global(.modal:has(> .import-panel) > header h2) {
-  font-size: 20px;
 }
 .import-panel {
   display: flex;
@@ -385,11 +426,7 @@ defineExpose({ accept });
   margin-bottom: 10px;
 }
 .audience {
-  margin-bottom: 6px;
-  font-size: 13px;
-  color: #f2c98d;
-  border-left: 2px solid #dba659;
-  padding-left: 10px;
+  margin-bottom: 8px;
 }
 footer {
   flex: none;
@@ -400,22 +437,13 @@ footer .inline {
   flex-wrap: wrap;
 }
 .actions-row {
-  display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
+  margin-top: 0;
 }
 .actions-row :deep(.btn) {
   min-height: 44px;
   padding: 0 20px;
   font-size: 14px;
-}
-.actions-row :deep(.primary) {
-  background: #6062d5;
-  border-color: #7779e1;
-}
-.actions-row :deep(.primary:hover:not(:disabled)) {
-  background: #7578eb;
 }
 .inline :deep(.btn) {
   min-height: 44px;
@@ -444,9 +472,6 @@ footer .inline {
   }
   :global(.modal:has(> .import-panel) > header) {
     padding: max(10px, env(safe-area-inset-top)) var(--gutter) 8px;
-  }
-  :global(.modal:has(> .import-panel) > header h2) {
-    font-size: 18px;
   }
   .import-panel {
     flex: 1;

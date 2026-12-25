@@ -22,6 +22,7 @@ import { useLoginPow } from "./useLoginPow";
 import LoginArt from "./LoginArt.vue";
 import PasswordHint from "./PasswordHint.vue";
 import {
+  Notice,
   Mark,
   Button,
   CheckBoxField,
@@ -339,11 +340,16 @@ function submit(event: SubmitEvent) {
         <span v-if="mode === 'login'" id="remember-hint" hidden>{{
           $t("保持登录 7 天。勾选后，每次使用自动续期 1 年。")
         }}</span>
-        <p v-if="notice && mode === 'login'" role="status">{{ $t(notice) }}</p>
-        <p v-else-if="renamed && mode === 'login' && !error" role="status">
+        <Notice v-if="notice && mode === 'login'" tone="success">{{
+          $t(notice)
+        }}</Notice>
+        <Notice
+          v-else-if="renamed && mode === 'login' && !error"
+          tone="success"
+        >
           {{ $t("用户名已更新，请用新用户名和原密码登录。") }}
-        </p>
-        <p v-if="error" class="error" role="alert">{{ $t(error) }}</p>
+        </Notice>
+        <Notice v-if="error" tone="error">{{ $t(error) }}</Notice>
         <Button
           type="submit"
           variant="primary"

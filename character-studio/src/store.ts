@@ -207,8 +207,15 @@ export function decode(s: string, map: MapFile): Doc {
 }
 export const distance = (c: Doc["cam"]) =>
   new Vector3(...c.pos).distanceTo(new Vector3(...c.target));
+export type PresetTarget = {
+  kind: keyof Library;
+  name: string;
+  action: "save" | "remove" | "replace";
+};
 export const uiDefaults = {
   dialog: "",
+  feedback: "",
+  presetReview: null as PresetTarget | null,
   selected: "",
   gizmo: false,
   mode: "FK",

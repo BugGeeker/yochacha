@@ -40,12 +40,18 @@ export function provideFavorites(user: string, refresh?: () => void) {
   );
   const prompt = shallowRef<Prompt>();
   const picked = ref<Set<string>>();
-  const notice = ref("");
+  const notice = ref<{ text: string; tone: "success" | "warning" | "error" }>();
   let timeout: number | undefined;
-  function notify(text: string) {
-    notice.value = text;
+  function notify(
+    text: string,
+    tone: "success" | "warning" | "error" = "success",
+  ) {
+    notice.value = { text, tone };
     clearTimeout(timeout);
-    timeout = window.setTimeout(() => (notice.value = ""), 2400);
+    timeout = window.setTimeout(
+      () => (notice.value = undefined),
+      tone === "success" ? 3000 : 6500,
+    );
   }
   const members = reactive(new Map<string, string[]>());
   const saving = reactive(new Set<string>());
@@ -88,11 +94,11 @@ export function provideFavorites(user: string, refresh?: () => void) {
             members.set(id, next.get(id) ?? []);
       }
     } catch (e) {
-      if (ticket === epoch) notify(message(e));
+      if (ticket === epoch) notify(message(e), "error");
     }
   }
   let generation = 0;
-  async function loadFolders() {
+  async function loadFolders(reportError = false) {
     const ticket = ++generation;
     try {
       const list = await listFavoriteFolders();
@@ -101,10 +107,8 @@ export function provideFavorites(user: string, refresh?: () => void) {
       if (active.value && folder.value && !current.value)
         void router.replace("/favorites");
     } catch (e) {
-      if (ticket === generation) {
-        folders.value = [];
-        notify(message(e));
-      }
+      if (reportError) throw e;
+      if (ticket === generation) notify(message(e), "error");
     }
   }
   function changed() {
@@ -173,7 +177,7 @@ export function provideFavorites(user: string, refresh?: () => void) {
       await change(card, [], [source]);
       notify(source === user ? "已取消喜欢" : "已从收藏夹移除");
     } catch (e) {
-      notify(message(e));
+      notify(message(e), "error");
     }
   }
   async function like(card: Card) {
@@ -182,7 +186,7 @@ export function provideFavorites(user: string, refresh?: () => void) {
       await change(card, [user], []);
       notify("已加入我喜欢的作品");
     } catch (e) {
-      notify(message(e));
+      notify(message(e), "error");
     }
   }
   async function toggle(card: Card) {
@@ -204,7 +208,7 @@ export function provideFavorites(user: string, refresh?: () => void) {
       if (list.includes(user)) return removeFromFolder(card, user);
       return like(card);
     } catch (e) {
-      notify(message(e));
+      notify(message(e), "error");
     }
   }
   const state = {

@@ -11,6 +11,7 @@ test("多选合并，编辑资料，批量移动及拆分保留", async ({ page 
   const login = { username: "organizer", password: password() };
   const button = (name) => page.getByRole("button", { name, exact: true });
   const dialog = page.getByRole("dialog");
+  const discard = page.getByRole("alertdialog");
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(9000);
@@ -87,6 +88,9 @@ test("多选合并，编辑资料，批量移动及拆分保留", async ({ page 
       await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
     ).toBe(true);
     await dialog.getByRole("button", { name: "取消", exact: true }).tap();
+    await expect(discard).toContainText("画册");
+    await discard.getByRole("button", { name: "放弃更改" }).tap();
+    await expect(discard).toHaveCount(0);
     await expect(dialog).toHaveCount(0);
     expect((await api("collections")).items).toHaveLength(4);
     await page.setViewportSize({ width: 1280, height: 720 });
@@ -111,6 +115,11 @@ test("多选合并，编辑资料，批量移动及拆分保留", async ({ page 
     await expect(dialog.getByRole("alert")).toContainText("共享范围已变化");
     await expect(button("确认合并")).toHaveCount(0);
     await button("重置草稿并重新预览").click();
+    await expect(discard).toContainText("画册");
+    await discard.getByRole("button", { name: "取消" }).click();
+    await expect(title).toHaveValue("未确认的新标题");
+    await button("重置草稿并重新预览").click();
+    await discard.getByRole("button", { name: "放弃更改" }).click();
     await expect(button("确认合并")).toBeEnabled();
     await expect(dialog.locator(".recipients")).toContainText("guest");
     await button("编辑合并后资料").click();

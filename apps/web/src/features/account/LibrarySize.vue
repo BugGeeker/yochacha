@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { getLibraryUsage, type LibraryUsage } from "@yochacha/api-client";
-import { Button, RefreshCw } from "@yochacha/ui";
+import { Notice, Button, RefreshCw } from "@yochacha/ui";
 import { translate } from "../../locale";
 import { bytes } from "../../shared/format";
 import { useAction } from "../../shared/useAction";
@@ -44,11 +44,11 @@ function size(n: number) {
         {{ $t(error ? "重试" : "刷新") }}
       </Button>
     </div>
-    <p v-if="error" class="error" role="alert">
+    <Notice v-if="error" tone="error">
       {{
         $t(usage ? "刷新失败，仍显示上次统计。" : "暂时无法读取资料库大小。")
       }}
-    </p>
+    </Notice>
     <template v-if="usage">
       <p class="total" role="status">{{ size(total) }}</p>
       <div class="breakdown" aria-hidden="true">

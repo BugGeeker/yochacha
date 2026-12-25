@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { ref, shallowRef, watch } from "vue";
 import { getGallery, getCollectionPage, type Card } from "@yochacha/api-client";
-import { Button, TextField, Images, Plus, ChevronRight } from "@yochacha/ui";
+import {
+  Notice,
+  Button,
+  TextField,
+  Images,
+  Plus,
+  ChevronRight,
+} from "@yochacha/ui";
 import { listImageUrl } from "../media/listImages";
 import { directOrigin } from "../media/variants";
 import ReadingImage from "../media/ReadingImage.vue";
@@ -126,7 +133,7 @@ watch(
         <ChevronRight v-if="!albums" />
       </button>
     </div>
-    <p v-if="error" role="alert" class="error">{{ $t(error) }}</p>
+    <Notice v-if="error" tone="error">{{ $t(error) }}</Notice>
     <Button
       v-if="cursor || error || loading"
       :loading="loading"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Notice } from "@yochacha/ui";
 import { onMounted, onUnmounted, ref } from "vue";
 import {
   getTranscodeResources,
@@ -57,9 +58,9 @@ onUnmounted(() => {
 </script>
 <template>
   <section class="resources" aria-labelledby="transcode-monitor">
-    <small class="warning" v-if="fast">{{
+    <Notice tone="warning" v-if="fast">{{
       $t("高性能模式最多预留服务可用总内存的 80%，可能影响其他服务。")
-    }}</small>
+    }}</Notice>
     <strong id="transcode-monitor">{{ $t("实时转码状态") }}</strong>
     <small v-if="failed">{{ $t("暂不可用") }}</small>
     <small v-else-if="!data">{{ $t("采样中…") }}</small>
@@ -104,12 +105,12 @@ onUnmounted(() => {
           <dd>{{ memory(data.containerMib) }}</dd>
         </div>
       </dl>
-      <small v-if="data.pressure" class="warning">{{
+      <Notice v-if="data.pressure" tone="warning">{{
         $t("内存紧张，已降低并发。")
-      }}</small>
-      <small v-else-if="data.waitingResources" class="warning">{{
+      }}</Notice>
+      <Notice v-else-if="data.waitingResources" tone="warning">{{
         $t("部分任务正在等待内存额度。")
-      }}</small>
+      }}</Notice>
       <small v-else-if="data.capacity < data.configured">{{
         $t("资源受限，当前上限低于已保存的设置。")
       }}</small>
@@ -153,8 +154,5 @@ dd {
   margin: 3px 0 0;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-}
-.warning {
-  color: var(--accent);
 }
 </style>

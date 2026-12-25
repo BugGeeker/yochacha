@@ -47,7 +47,7 @@ test("FPK 成员开关、未授权提示、跨目录混选和后台任务", asyn
     await expect(access).toBeChecked();
     await access.click();
     await expect(
-      page.getByRole("dialog", { name: "关闭 fnOS 导入权限" }),
+      page.getByRole("alertdialog", { name: "关闭 fnOS 导入权限" }),
     ).toBeVisible();
     await button("取消").click();
     await expect(access).toBeChecked();
@@ -405,10 +405,14 @@ test("fnOS 同名任务按 ID 展开，区分数据库中断和处理授权", as
       .first()
       .click();
     const cancel = t.getByRole("button", { name: "取消导入", exact: true });
+    const review = page.getByRole("alertdialog");
+    await t.getByRole("button", { name: "停止并放弃全部未完成任务" }).click();
+    await expect(review).toContainText("NAS 原件和已完成的作品会保留");
+    await review.getByRole("button", { name: "取消", exact: true }).click();
     await cancel.click();
-    await expect(t).toContainText("已提交的文件会继续处理");
+    await expect(review).toContainText("已提交的文件会继续处理");
     expect(db.prepare("SELECT count(*) n FROM assets").get().n).toBe(9259);
-    await cancel.click();
+    await review.getByRole("button", { name: "取消导入" }).click();
     await expect(t).toContainText("已取消");
     expect(db.prepare("SELECT count(*) n FROM assets").get().n).toBe(5001);
     expect(db.prepare("SELECT count(*) n FROM jobs").get().n).toBe(5000);

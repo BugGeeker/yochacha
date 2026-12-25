@@ -1,4 +1,41 @@
 {
+  "撤销后，{name} 将无法再通过此共享访问作品集。原作品会保留。": [
+    "撤銷後，{name} 將無法再透過此共享存取作品集。原作品會保留。",
+    "{name} will lose access to this collection through this share. Original works will be kept.",
+    "共有を解除すると、{name} はこの共有から作品集にアクセスできなくなります。元の作品は残ります。",
+    "공유를 취소하면 {name} 님은 이 공유를 통해 작품집에 접근할 수 없습니다. 원본은 유지됩니다."
+  ],
+  "确认清理": ["確認清理", "Clear files", "削除する", "정리 확인"],
+  "本次备份将停止，需要重新导出。当前图库和已有备份不受影响。": [
+    "本次備份將停止，需要重新匯出。目前的圖庫和已有備份不受影響。",
+    "This backup will stop. You’ll need to export it again. Your library and existing backups will be kept.",
+    "今回のバックアップを停止します。再度エクスポートが必要です。現在のライブラリと既存のバックアップに影響はありません。",
+    "이번 백업이 중지되며 다시 내보내야 합니다. 현재 라이브러리와 기존 백업은 유지됩니다."
+  ],
+  "清理后无法再下载此备份，请先保存到本地。": [
+    "清理後無法再下載此備份，請先儲存到本機。",
+    "Save a local copy first. This backup will no longer be available for download.",
+    "削除後はこのバックアップをダウンロードできません。先に端末に保存してください。",
+    "정리 후에는 이 백업을 다운로드할 수 없습니다. 먼저 기기에 저장하세요."
+  ],
+  "清理后需要重新上传备份包。": [
+    "清理後需要重新上傳備份包。",
+    "You’ll need to upload the backup again.",
+    "削除後はバックアップの再アップロードが必要です。",
+    "정리 후에는 백업을 다시 업로드해야 합니다."
+  ],
+  "将删除此任务的记录和临时文件。当前图库不受影响。": [
+    "將刪除此任務的記錄和暫存檔。目前的圖庫不受影響。",
+    "The task record and temporary files will be deleted. Your current library will be kept.",
+    "このタスクの記録と一時ファイルを削除します。現在のライブラリに影響はありません。",
+    "이 작업의 기록과 임시 파일이 삭제됩니다. 현재 라이브러리에는 영향이 없습니다."
+  ],
+  "将删除本批次未提交的临时文件。已提交的作品和本地原件会保留。": [
+    "將刪除本批次未提交的暫存檔。已提交的作品和本機原檔會保留。",
+    "Unsubmitted temporary files in this batch will be deleted. Submitted works and local originals will be kept.",
+    "このバッチの未送信の一時ファイルを削除します。送信済みの作品と端末の元ファイルは残ります。",
+    "이 일괄 작업에서 제출되지 않은 임시 파일이 삭제됩니다. 제출된 작품과 기기의 원본은 유지됩니다."
+  ],
   "原件共 {size}。每次导入都会保存副本。": [
     "原件共 {size}。每次匯入都會儲存副本。",
     "Originals: {size}. Each import saves a copy.",
@@ -417,6 +454,13 @@
   "显示图片": ["顯示圖片", "Show images", "画像を表示", "이미지 표시"],
   "重新加载": ["重新載入", "Reload", "再読み込み", "다시 로드"],
   "作品管理": ["作品管理", "Manage works", "作品管理", "작품 관리"],
+  "操作说明": ["操作說明", "How to use", "操作方法", "사용 방법"],
+  "勾选左上角可多选，按 Esc 清除选择。": [
+    "勾選左上角可多選，按 Esc 清除選取。",
+    "Use the top-left checkboxes to select multiple works. Press Esc to clear the selection.",
+    "左上のチェックボックスで複数選択し、Esc キーで選択を解除できます。",
+    "왼쪽 위의 체크박스로 여러 작품을 선택할 수 있습니다. Esc 키를 누르면 선택이 해제됩니다."
+  ],
   "排序方式": ["排序方式", "Sort order", "並び順", "정렬 기준"],
   "取消选图": ["取消選圖", "Cancel selection", "選択を解除", "선택 취소"],
   "前移一位": ["前移一位", "Move forward", "一つ前へ", "한 칸 앞으로"],
@@ -1707,8 +1751,14 @@
     "Enter で追加",
     "Enter로 추가"
   ],
-  "确认解散并删除独有媒体": [
-    "確認解散並刪除獨有媒體",
+  "此作品集为空。解散后将停止共享，此操作无法撤销。": [
+    "此作品集為空。解散後將停止共享，此操作無法復原。",
+    "This collection is empty. Dissolving it ends sharing and cannot be undone.",
+    "この作品集は空です。解除すると共有が停止します。この操作は元に戻せません。",
+    "이 작품집은 비어 있습니다. 해제하면 공유가 중지되며 되돌릴 수 없습니다."
+  ],
+  "解散并删除独有媒体": [
+    "解散並刪除獨有媒體",
     "Dissolve and delete media unique to this collection",
     "作品集を解除し、この作品集だけのメディアを削除",
     "작품집 해제 및 이 작품집에만 있는 미디어 삭제"
@@ -2319,8 +2369,8 @@
     "タグは128バイト以内、制御文字不可",
     "태그는 128바이트 이내, 제어 문자 불가"
   ],
-  "解散后将停止共享。仅属于此作品集的照片、视频和 PDF将从图库中永久删除，其他作品集中的媒体会保留。此操作无法撤销。": [
-    "解散後將停止分享。僅屬於此作品集的照片、影片和 PDF將從圖庫永久刪除，其他作品集中的媒體會保留。此操作無法復原。",
+  "解散后将停止共享。仅属于此作品集的照片、视频和 PDF 将从图库中永久删除，其他作品集中的媒体会保留。此操作无法撤销。": [
+    "解散後將停止分享。僅屬於此作品集的照片、影片和 PDF 將從圖庫永久刪除，其他作品集中的媒體會保留。此操作無法復原。",
     "Sharing will stop. Photos, videos and PDFs saved only in this collection will be permanently deleted from the library. Media in other collections will be kept. This cannot be undone.",
     "共有を停止し、この作品集だけに含まれる写真、動画、PDFをライブラリから完全に削除します。他の作品集にも含まれるメディアは残ります。元に戻せません。",
     "공유가 중지되고 이 작품집에만 있는 사진, 동영상 및 PDF가 라이브러리에서 영구 삭제됩니다. 다른 작품집에도 있는 미디어는 유지됩니다. 이 작업은 되돌릴 수 없습니다."
@@ -3531,17 +3581,54 @@
     "破棄できるタスクはありません。",
     "버릴 수 있는 작업이 없습니다."
   ],
-  "将放弃 {count} 个未完成任务并清理其库内文件。NAS 原件和已完成的作品不受影响。此操作无法撤销。": [
-    "將放棄 {count} 個未完成任務並清理其庫內檔案。NAS 原檔和已完成的作品不受影響。此操作無法復原。",
-    "Discard {count} unfinished tasks and remove their files from the library. NAS originals and completed items will be kept. This cannot be undone.",
-    "未完了のタスク {count} 件を破棄し、該当するライブラリ内のファイルを削除します。NAS の元ファイルと完了済みの作品は保持されます。この操作は取り消せません。",
-    "미완료 작업 {count}개를 포기하고 해당 라이브러리 파일을 삭제합니다. NAS 원본과 완료된 작품은 유지됩니다. 이 작업은 되돌릴 수 없습니다."
+  "涉及 {count} 项": [
+    "涉及 {count} 項",
+    "Affected: {count}",
+    "対象 {count} 件",
+    "대상 {count}개"
   ],
-  "将永久删除本批次中的 {count} 个未发布文件。已完成的文件会保留。此操作无法撤销。": [
-    "將永久刪除本批次中的 {count} 個未發佈檔案。已完成的檔案會保留。此操作無法復原。",
-    "This permanently deletes {count} unpublished files from this batch. Completed files will be kept. This cannot be undone.",
-    "このバッチの未公開ファイル {count} 件を完全に削除します。完了したファイルは保持されます。この操作は取り消せません。",
-    "이 배치의 미게시 파일 {count}개를 영구 삭제합니다. 완료된 파일은 유지됩니다. 이 작업은 취소할 수 없습니다."
+  "停止并删除": [
+    "停止並刪除",
+    "Stop and delete",
+    "停止して削除",
+    "중지 후 삭제"
+  ],
+  "永久删除": ["永久刪除", "Delete permanently", "完全に削除", "영구 삭제"],
+  "返回并刷新": [
+    "返回並重新整理",
+    "Back and refresh",
+    "戻って更新",
+    "돌아가서 새로고침"
+  ],
+  "将停止未完成的任务，并永久删除对应的未发布文件。": [
+    "將停止未完成的工作，並永久刪除對應的未發佈檔案。",
+    "Unfinished tasks will stop and their unpublished files will be permanently deleted.",
+    "未完了のタスクを停止し、該当する未公開ファイルを完全に削除します。",
+    "완료되지 않은 작업을 중지하고 해당 미게시 파일을 영구 삭제합니다."
+  ],
+  "仅删除失败或等待授权的未发布文件，其他任务不受影响。": [
+    "只刪除失敗或等待授權的未發佈檔案，其他工作不受影響。",
+    "Only unpublished files that failed or are awaiting authorization will be deleted. Other tasks are unaffected.",
+    "失敗したか認証待ちの未公開ファイルだけを削除します。他のタスクには影響しません。",
+    "실패했거나 승인을 기다리는 미게시 파일만 삭제합니다. 다른 작업에는 영향이 없습니다."
+  ],
+  "NAS 原件和已完成的作品会保留。此操作无法撤销。": [
+    "NAS 原檔和已完成的作品會保留。此操作無法復原。",
+    "NAS originals and completed items will be kept. This cannot be undone.",
+    "NAS の元ファイルと完了済みの作品は保持されます。この操作は取り消せません。",
+    "NAS 원본과 완료된 작품은 유지됩니다. 이 작업은 되돌릴 수 없습니다."
+  ],
+  "已完成的文件会保留。此操作无法撤销。": [
+    "已完成的檔案會保留。此操作無法復原。",
+    "Completed files will be kept. This cannot be undone.",
+    "完了済みのファイルは保持されます。この操作は取り消せません。",
+    "완료된 파일은 유지됩니다. 이 작업은 되돌릴 수 없습니다."
+  ],
+  "将删除这批导入和已上传的临时文件。本地原件会保留。此操作无法撤销。": [
+    "將刪除此批匯入和已上傳的暫存檔。本機原檔會保留。此操作無法復原。",
+    "This import batch and its uploaded temporary files will be deleted. Local originals will be kept. This cannot be undone.",
+    "このインポートとアップロード済みの一時ファイルを削除します。端末の元ファイルは保持されます。この操作は取り消せません。",
+    "이 가져오기 작업과 업로드한 임시 파일이 삭제됩니다. 기기 원본은 유지됩니다. 이 작업은 되돌릴 수 없습니다."
   ],
   "将永久删除此项未发布的文件。此操作无法撤销。": [
     "將永久刪除此項未發佈的檔案。此操作無法復原。",
@@ -3549,7 +3636,6 @@
     "未公開のファイルを完全に削除します。この操作は取り消せません。",
     "게시되지 않은 파일이 영구적으로 삭제됩니다. 이 작업은 취소할 수 없습니다."
   ],
-  "确认放弃": ["確認放棄", "Confirm discard", "破棄する", "버리기 확인"],
   "作品集还有未完成的导入，请先在处理任务中完成或放弃": [
     "作品集還有未完成的匯入，請先在處理工作中完成或放棄",
     "This collection has unfinished imports. Finish or discard them in Processing tasks first.",
@@ -3587,12 +3673,6 @@
     "No pending uploads",
     "未送信のファイルはありません",
     "미완료 업로드가 없습니다"
-  ],
-  "将删除本批次已上传的临时文件。": [
-    "將刪除此批次已上傳的暫存檔。",
-    "Uploaded temporary files in this batch will be deleted.",
-    "このグループのアップロード済み一時ファイルを削除します。",
-    "이 그룹에 업로드된 임시 파일이 삭제됩니다."
   ],
   "同一批次内，创作者和名称都相同的新作品集会合并。": [
     "同一批次內，創作者和名稱都相同的新作品集會合併。",
@@ -3793,11 +3873,11 @@
     "「{name}」を作成",
     "“{name}” 만들기"
   ],
-  "移除「{tag}」后，其他作品或作品集的同名标签仍会保留。": [
-    "移除「{tag}」後，其他作品或作品集的同名標籤仍會保留。",
-    "Removing “{tag}” leaves the same tag on other works and collections.",
-    "「{tag}」を外しても、他の作品や作品集の同名タグは残ります。",
-    "“{tag}” 태그를 삭제해도 다른 작품이나 작품집에 있는 같은 이름의 태그는 유지됩니다."
+  "其他作品或作品集的同名标签仍会保留。": [
+    "其他作品或作品集的同名標籤仍會保留。",
+    "The same tag on other works and collections will be kept.",
+    "他の作品や作品集の同名タグは残ります。",
+    "다른 작품이나 작품집에 있는 같은 이름의 태그는 유지됩니다."
   ],
   "{count} 项": ["{count} 項", "{count} items", "{count}件", "{count}개"],
   "{count} 项作品": [
@@ -4432,11 +4512,11 @@
     "フォルダーが見つからない場合は、fnOS のアプリ設定で許可するパスを追加してください。",
     "폴더가 없나요? fnOS 앱 설정에서 허용할 경로를 추가하세요."
   ],
-  "删除类别后，藏品仍会保留。继续吗？": [
-    "刪除類別後，藏品仍會保留。繼續嗎？",
-    "Delete this category and keep its items?",
-    "コレクション内の作品を残し、カテゴリを削除しますか？",
-    "작품은 유지하고 카테고리만 삭제할까요?"
+  "只删除这个类别，所有藏品都会保留。": [
+    "只刪除這個類別，所有藏品都會保留。",
+    "Only the category will be deleted. All items will be kept.",
+    "このカテゴリのみを削除します。すべての作品は残ります。",
+    "이 카테고리만 삭제됩니다. 모든 작품은 유지됩니다."
   ],
   "藏品类别": ["藏品類別", "Category", "カテゴリ", "카테고리"],
   "全部类别": [

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import {
+  Notice,
   BookOpen,
   ChevronLeft,
   ChevronRight,
@@ -183,9 +184,9 @@ function commitPage(e: Event) {
       </template>
     </div>
     <div class="overlays">
-      <small v-if="warning" role="status" class="pdf-glass">{{
+      <Notice v-if="warning" tone="warning" class="pdf-glass">{{
         $t(warning)
-      }}</small>
+      }}</Notice>
       <div v-if="panel === 'thumbs'" ref="strip" class="mini pdf-glass">
         <button
           v-for="n in thumbs"

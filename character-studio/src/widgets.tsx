@@ -1,6 +1,6 @@
 import { Camera } from "lucide-react";
 import React from "react";
-import { begin, end } from "./store";
+import { begin, end, ui } from "./store";
 
 const faceLabels: Record<string, string> = {
   Neutral: "自然",
@@ -177,10 +177,10 @@ function load(accept: string, cb: (s: string) => void, data = false) {
       try {
         cb(String(reader.result));
       } catch (e) {
-        alert(String(e));
+        ui({ feedback: e instanceof Error ? e.message : String(e) });
       }
     };
-    reader.onerror = () => alert("无法读取文件");
+    reader.onerror = () => ui({ feedback: "无法读取文件" });
     if (data) reader.readAsDataURL(f);
     else reader.readAsText(f);
   };

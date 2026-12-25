@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { Button, Download, Modal } from "@yochacha/ui";
+import { Notice, Button, Download, Modal, Meter } from "@yochacha/ui";
 import {
   ApiError,
   previewCollectionDownload,
@@ -31,6 +31,7 @@ const selection = computed<DownloadSelection>(() => ({
   items: props.cards?.map((c) => c.id) ?? [],
   grant: props.grant,
 }));
+const actions = ref<HTMLElement>();
 let current: AbortController | undefined;
 let timer: number | undefined;
 function reset() {
@@ -91,6 +92,7 @@ async function start() {
 async function confirm() {
   if (!current || busy.value || props.disabled || !summary.value) return;
   busy.value = true;
+  prepared.value = undefined;
   error.value = "";
   const { signal } = current;
   const { request, token, name, bytes: total } = summary.value;
@@ -104,7 +106,7 @@ async function confirm() {
       if (signal.aborted) return;
       prepared.value = Math.min(
         99,
-        Math.floor((ticket.prepared / total) * 100),
+        Math.floor((ticket.prepared / Math.max(1, total)) * 100),
       );
       ticket = await createCollectionDownload(input, signal);
     }
@@ -134,11 +136,14 @@ async function confirm() {
   <Button
     v-if="cards"
     class="download-selection"
+    variant="ghost"
+    :aria-label="$t('下载')"
+    :title="$t('下载')"
     :disabled="disabled || !cards.length"
     :loading="busy && !open"
     @click="start"
   >
-    <Download />{{ $t("下载") }}
+    <Download v-if="!busy || open" /><span>{{ $t("下载") }}</span>
   </Button>
   <button
     v-else
@@ -154,81 +159,57 @@ async function confirm() {
   <Modal
     v-if="open"
     :open="open"
+    :initial-focus-el="() => actions?.querySelector('button') ?? null"
     :title="$t(cards ? '下载所选作品' : '下载作品集')"
     @update:open="reset"
   >
-    <div class="stack">
-      <div v-if="summary" class="download-summary">
-        <strong>{{ summary.name }}</strong>
-        <p>
-          {{ $t("{count} 项作品", { count: summary.count }) }} ·
-          {{ $t("文件合计") }}
-          {{ bytes(summary.bytes) }}
-        </p>
-      </div>
-      <p v-if="busy" role="status">
-        {{ $t(summary ? "正在准备 ZIP…" : "正在统计文件…") }}
-        <span v-if="prepared !== undefined">{{ prepared }}%</span>
-      </p>
-      <p v-if="error" role="alert" class="error">{{ $t(error) }}</p>
-      <footer class="row">
-        <Button @click="reset">{{ $t("取消") }}</Button>
-        <Button
+    <template #description>
+      <div class="stack">
+        <Notice
           v-if="summary"
-          variant="primary"
-          :loading="busy"
-          @click="confirm"
-          ><Download />{{ $t("下载 ZIP") }}</Button
+          class="download-summary"
+          :icon="Download"
+          :title="summary.name"
         >
-        <Button v-else-if="error" variant="primary" @click="start">{{
-          $t("重试")
-        }}</Button>
-      </footer>
-    </div>
-  </Modal>
-  <Teleport to="body">
-    <div v-if="notice" class="download-notice glass-menu" role="status">
-      <Download />
-      <div>
-        {{ $t("下载已交给浏览器") }}
-        <p>{{ $t("可在浏览器下载列表中续传，有效期至") }} {{ notice }}</p>
+          {{ $t("{count} 项作品", { count: summary.count }) }} ·
+          {{ $t("文件合计") }} {{ bytes(summary.bytes) }}
+        </Notice>
+        <Meter
+          v-if="busy && prepared !== undefined"
+          :value="prepared"
+          :label="$t('正在准备 ZIP…') + ' ' + prepared + '%'"
+        />
+        <p v-else-if="busy" role="status">
+          {{ $t(summary ? "正在准备 ZIP…" : "正在统计文件…") }}
+        </p>
+        <Notice v-if="error" tone="error">{{ $t(error) }}</Notice>
       </div>
-    </div>
+    </template>
+    <footer ref="actions" class="modal-actions">
+      <Button @click="reset">{{ $t("取消") }}</Button>
+      <Button v-if="summary" variant="primary" :loading="busy" @click="confirm"
+        ><Download v-if="!busy" />{{ $t("下载 ZIP") }}</Button
+      >
+      <Button v-else-if="error" variant="primary" @click="start">{{
+        $t("重试")
+      }}</Button>
+    </footer>
+  </Modal>
+  <Teleport to="#app-notices">
+    <Notice
+      v-if="notice"
+      class="download-notice"
+      tone="success"
+      :icon="Download"
+      :title="$t('下载已交给浏览器')"
+    >
+      {{ $t("可在浏览器下载列表中续传，有效期至") }} {{ notice }}
+    </Notice>
   </Teleport>
 </template>
 <style scoped>
 .download-summary {
-  padding: 14px 16px;
-  background: #ffffff06;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-}
-.download-summary strong {
-  font-weight: 550;
-}
-.download-summary p,
-.download-notice p {
-  margin-top: 5px;
-  font-size: 13px;
+  background: var(--surface-card);
   font-variant-numeric: tabular-nums;
-}
-.download-notice {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  position: fixed;
-  bottom: calc(24px + env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 20;
-  padding: 12px 16px;
-  width: max-content;
-  max-width: calc(100vw - 32px);
-  pointer-events: none;
-  font-size: 14px;
-}
-.download-notice svg {
-  color: var(--accent);
-  flex: none;
 }
 </style>

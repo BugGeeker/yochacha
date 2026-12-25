@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { locale } from "../../locale";
-import { CheckBoxField, TextField } from "@yochacha/ui";
+import { Notice, CheckBoxField, TextField } from "@yochacha/ui";
 import { bytes } from "../../shared/format";
 import type { Preview } from "@yochacha/api-client";
 defineProps<{ plan: Preview; setup?: boolean }>();
@@ -23,14 +23,14 @@ const date = (time: number) =>
       }}
       · {{ bytes(plan.manifest.db + plan.manifest.media) }}
     </p>
-    <p v-if="plan.shortfall" class="error">
+    <Notice v-if="plan.shortfall" tone="error">
       {{ $t("还需要 {size} 可用空间", { size: bytes(plan.shortfall) }) }}
-    </p>
-    <small
+    </Notice>
+    <Notice tone="warning"
       >{{ $t("恢复期间画廊暂停服务。账号密码和共享权限将回到快照时的状态。")
       }}{{
         setup ? "" : $t(" 现有数据保留在旧库，后续变更不会自动合并。")
-      }}</small
+      }}</Notice
     >
     <TextField :label="$t('快照中的管理员用户名')" v-model="admin" required />
     <TextField

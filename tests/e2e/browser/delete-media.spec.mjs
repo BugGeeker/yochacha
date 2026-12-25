@@ -32,7 +32,7 @@ test("全部媒体卡片菜单可确认删除媒体并清理作品集", async ({
     const tile = page.locator(".tile").filter({ hasText: "海岸-01.png" });
     await tile.getByRole("button", { name: "更多操作" }).click();
     await page.getByRole("menuitem", { name: "删除作品" }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = page.getByRole("alertdialog");
     await expect(dialog).toContainText("删除媒体");
     await expect(dialog).toContainText("海岸-01.png");
     await expect(dialog.locator("img")).toBeVisible();
@@ -47,7 +47,7 @@ test("全部媒体卡片菜单可确认删除媒体并清理作品集", async ({
     await tile.getByRole("button", { name: "更多操作" }).click();
     await page.getByRole("menuitem", { name: "删除作品" }).click();
     await page.getByRole("button", { name: "确认移出并删除媒体" }).click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
     await expect(page.locator(".tile")).toHaveCount(1);
     await expect(page.locator(".tile")).toContainText("海岸-02.png");
     expect((await api("collections/" + cid)).items.map((x) => x.id)).toEqual([

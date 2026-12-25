@@ -8,7 +8,7 @@ import { issueLabel } from "../shared/format";
 import { translate } from "../locale";
 import CreditsField from "../features/creators/CreditsField.vue";
 import StudioDetails from "../features/collections/StudioDetails.vue";
-import CollectionDownload from "../features/collections/CollectionDownload.vue";
+import CollectionToolbar from "../features/collections/CollectionToolbar.vue";
 import { usePendingCovers } from "../composables/usePendingCovers";
 import { readDrop } from "../features/imports/sources";
 import { isInternalDrag } from "../shared/drag";
@@ -23,24 +23,18 @@ import {
 } from "vue";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import {
+  Notice,
   Button,
   TextField,
   TagField,
-  SelectField,
-  CheckBoxField,
   ArrowLeft,
-  ArrowLeftRight,
-  ArrowUp,
-  ArrowDown,
   LockKeyhole,
   Images,
-  Upload,
   Trash2,
   Check,
-  Modal,
+  ConfirmDialog,
   ChevronRight,
   RefreshCw,
-  X,
   BackToTop,
 } from "@yochacha/ui";
 import { listImageUrl } from "../features/media/listImages";
@@ -91,19 +85,12 @@ const {
   dissolve,
 } = useCollectionEditor(id);
 const hasPdf = computed(() => items.value.some((item) => item.kind === "pdf"));
-const sortOptions = computed(
-  () =>
-    [
-      { value: "manual", label: translate("手动排序") },
-      { value: "global", label: translate("跟随全局") },
-      { value: "original", label: translate("恢复原序") },
-    ] as const,
-);
 const panel = ref<
   | "upload"
   | "save"
   | "remove"
   | "dissolve"
+  | "undo"
   | "reload"
   | "leave"
   | "move"
@@ -116,14 +103,11 @@ const picking = ref(false),
   external = ref(false);
 const downloading = ref(false);
 const chosen = computed(() =>
-  items.value.filter((c) => selected.value.has(c.id)),
+  selected.value.size
+    ? items.value.filter((c) => selected.value.has(c.id))
+    : [],
 );
 const count = computed(() => selected.value.size);
-const single = computed(() =>
-  count.value === 1
-    ? items.value.find((c) => selected.value.has(c.id))
-    : undefined,
-);
 const viewing = computed(() =>
   route.query.media
     ? items.value.findIndex((c) => c.id === route.query.media)
@@ -212,8 +196,12 @@ function unload(e: BeforeUnloadEvent) {
 }
 function keyboard(e: KeyboardEvent) {
   if (
+    e.defaultPrevented ||
     blocked.value ||
-    (e.target instanceof Element && e.target.closest('[role="dialog"]')) ||
+    (e.target instanceof Element &&
+      e.target.closest(
+        '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+      )) ||
     locked.value ||
     !detail.value ||
     e.target instanceof HTMLInputElement ||
@@ -256,7 +244,11 @@ async function beginPick() {
   await nextTick();
   grid.value?.scrollIntoView({ block: "start" });
 }
+function requestUndo() {
+  if (dirty.value) panel.value = stale.value ? "reload" : "undo";
+}
 function undo() {
+  closePanel();
   if (stale.value) return reload();
   if (detail.value) reset(detail.value);
   picking.value = false;
@@ -305,13 +297,43 @@ async function moved() {
     reloadingMove.value = false;
   }
 }
-function confirmRemoval() {
-  remove();
-  closePanel();
+function confirmPanel() {
+  switch (panel.value) {
+    case "beforeMove":
+      return beginMove();
+    case "save":
+      return commit(true);
+    case "remove":
+      remove();
+      return closePanel();
+    case "dissolve":
+      return destroy();
+    case "reload":
+      return reload();
+    case "undo":
+      return undo();
+    case "leave":
+      return closePanel(true);
+  }
+}
+const dissolveRevision = ref<number>();
+const changedSinceReview = computed(
+  () =>
+    panel.value === "dissolve" &&
+    (stale.value || detail.value?.revision !== dissolveRevision.value),
+);
+function reviewDissolve() {
+  if (!detail.value || dirty.value || locked.value) return;
+  error.value = "";
+  dissolveRevision.value = detail.value.revision;
+  panel.value = "dissolve";
 }
 async function destroy() {
-  if (await dissolve()) void router.replace("/");
-  closePanel();
+  if (changedSinceReview.value || !detail.value) return;
+  if (await dissolve()) {
+    closePanel();
+    void router.replace("/");
+  }
 }
 function reload() {
   closePanel();
@@ -391,10 +413,10 @@ watch(panel, async (next) => {
       </div>
     </header>
     <div v-if="cause" class="problem row">
-      <p role="alert" class="error">
+      <Notice tone="error">
         {{ partial ? $t("部分更改已保存，剩余更改仍在本页。") + " " : ""
         }}{{ $t(cause) }}
-      </p>
+      </Notice>
       <Button :disabled="busy" @click="dirty ? (panel = 'reload') : reload()"
         ><RefreshCw />{{ $t("重新加载") }}</Button
       >
@@ -466,7 +488,7 @@ watch(panel, async (next) => {
             <button
               class="disband inline"
               :disabled="dirty"
-              @click="panel = 'dissolve'"
+              @click="reviewDissolve"
             >
               <Trash2 />{{ $t("解散作品集") }}
             </button>
@@ -475,91 +497,23 @@ watch(panel, async (next) => {
       </aside>
       <section class="arrange" :aria-label="$t('作品管理')" ref="grid">
         <div class="tools">
-          <div class="row">
-            <h2>
-              {{ $t("作品") }} <small>{{ items.length }}</small>
-            </h2>
-            <div class="inline">
-              <SelectField
-                :label="$t('排序方式')"
-                :options="sortOptions"
-                v-model="orderMode"
-                :disabled="locked || !items.length"
-              />
-              <Button :disabled="locked" @click="upload"
-                ><Upload />{{ $t("上传") }}</Button
-              >
-            </div>
-          </div>
-          <div v-if="picking" class="row choose-cover">
-            <span>{{ $t("点击作品设为封面") }}</span><Button
-              variant="ghost"
-              @click="picking = false"
-              ><X />{{ $t("取消选图") }}</Button
-            >
-          </div>
-          <div v-else-if="items.length" class="row selection">
-            <div class="inline">
-              <CheckBoxField
-                :model-value="all"
-                :indeterminate="!!count && !all"
-                :disabled="locked"
-                :label="$t('全选')"
-                @update:model-value="toggleAll"
-              />
-              <button v-if="count" class="inline selected" @click="clear">
-                {{ $t("已选 {count} 项", { count }) }}<X />
-              </button>
-              <small v-else class="instructions">{{
-                $t("单击预览，拖动排序，按住 Shift 连选")
-              }}</small>
-            </div>
-            <div v-if="count" class="inline batch">
-              <button
-                class="icon"
-                :aria-label="$t('上移')"
-                :title="$t('前移一位')"
-                @click="step(-1)"
-                :disabled="locked || all"
-              >
-                <ArrowUp />
-              </button>
-              <button
-                class="icon"
-                :aria-label="$t('下移')"
-                :title="$t('后移一位')"
-                @click="step(1)"
-                :disabled="locked || all"
-              >
-                <ArrowDown />
-              </button>
-              <Button
-                v-if="single"
-                variant="ghost"
-                :disabled="locked"
-                @click="pick(single.id)"
-                ><Images />{{ $t("设为封面") }}</Button
-              >
-              <Button :disabled="locked || !!dragging" @click="beginMove"
-                ><ArrowLeftRight />{{ $t("移动到…") }}</Button
-              >
-              <CollectionDownload
-                v-model:open="downloading"
-                :id="id"
-                :cards="chosen"
-                :disabled="locked || !!dragging"
-              />
-              <Button
-                variant="danger"
-                :disabled="locked"
-                @click="panel = 'remove'"
-                ><Trash2 />{{ $t("移出") }}</Button
-              >
-            </div>
-            <small v-else class="touch-tip">{{
-              $t("轻点预览，长按拖动排序")
-            }}</small>
-          </div>
+          <CollectionToolbar
+            :id="id"
+            :total="items.length"
+            :chosen="chosen"
+            :all="all"
+            :disabled="locked || !!dragging"
+            v-model:order-mode="orderMode"
+            v-model:downloading="downloading"
+            v-model:picking="picking"
+            @upload="upload"
+            @toggle-all="toggleAll"
+            @clear="clear"
+            @step="step"
+            @cover="pick"
+            @move="beginMove"
+            @remove="panel = 'remove'"
+          />
           <div v-if="dirty && !stale" class="row pending" role="status">
             <span
               >{{
@@ -572,7 +526,9 @@ watch(panel, async (next) => {
                   : ""
               }}</span
             >
-            <button @click="undo" :disabled="busy">{{ $t("撤销更改") }}</button>
+            <button @click="requestUndo" :disabled="busy || !dirty">
+              {{ $t("撤销更改") }}
+            </button>
           </div>
         </div>
         <CollectionSort
@@ -598,7 +554,7 @@ watch(panel, async (next) => {
                 : $t("上传图片、视频，或将文件夹拖到这里。")
             }}
           </p>
-          <Button @click="removed ? undo() : upload()">{{
+          <Button @click="removed ? requestUndo() : upload()">{{
             removed ? $t("撤销更改") : $t("上传作品")
           }}</Button>
         </div>
@@ -635,20 +591,49 @@ watch(panel, async (next) => {
       @close="closePanel()"
       @success="uploaded"
     />
-    <Modal
+    <ConfirmDialog
       v-else-if="panel && panel !== 'move'"
-      :open="true"
+      :icon="Images"
+      :subject="detail?.title"
+      :disabled="changedSinceReview"
+      :error="
+        changedSinceReview
+          ? $t('作品集已在其他页面修改，请重新加载。')
+          : panel === 'dissolve' && error
+            ? $t(error)
+            : undefined
+      "
+      :busy="busy"
+      :neutral="
+        panel === 'remove' || panel === 'save' || panel === 'beforeMove'
+      "
+      :trash="panel === 'dissolve'"
+      :confirm-label="
+        {
+          beforeMove: $t('保存并继续'),
+          save: $t('保存并上传'),
+          remove: $t('确认移出'),
+          dissolve: $t(
+            detail?.items.length ? '解散并删除独有媒体' : '解散作品集',
+          ),
+          reload: $t('放弃并重新加载'),
+          leave: $t('放弃更改'),
+          undo: $t('放弃更改'),
+        }[panel]
+      "
       :title="
         {
           beforeMove: $t('保存并继续'),
           save: $t('保存后上传'),
           remove: $t('从作品集移出'),
           dissolve: $t('解散作品集'),
+          undo: $t('撤销更改'),
           leave: $t('放弃未保存的更改？'),
           reload: $t('重新加载作品集'),
         }[panel]
       "
-      @update:open="closePanel()"
+      @cancel="closePanel()"
+      @confirm="confirmPanel"
     >
       <div class="stack">
         <p v-if="panel === 'beforeMove'">
@@ -668,57 +653,19 @@ watch(panel, async (next) => {
         <p v-else-if="panel === 'save'">
           {{ $t("上传会直接加入作品集。请先保存当前更改。") }}
         </p>
+        <p v-else-if="panel === 'dissolve' && !detail?.items.length">
+          {{ $t("此作品集为空。解散后将停止共享，此操作无法撤销。") }}
+        </p>
         <p v-else-if="panel === 'dissolve'">
           {{
             $t(
-              "解散后将停止共享。仅属于此作品集的照片、视频和 PDF将从图库中永久删除，其他作品集中的媒体会保留。此操作无法撤销。",
+              "解散后将停止共享。仅属于此作品集的照片、视频和 PDF 将从图库中永久删除，其他作品集中的媒体会保留。此操作无法撤销。",
             )
           }}
         </p>
         <p v-else>{{ $t("本页尚未保存的资料、封面和作品变更将丢失。") }}</p>
-        <footer class="row">
-          <Button :disabled="busy" @click="closePanel()">{{
-            $t("取消")
-          }}</Button>
-          <Button
-            v-if="panel === 'beforeMove'"
-            variant="primary"
-            :loading="busy"
-            @click="beginMove"
-            >{{ $t("保存并继续") }}</Button
-          >
-          <Button
-            v-else-if="panel === 'remove'"
-            variant="danger"
-            @click="confirmRemoval"
-            >{{ $t("确认移出") }}</Button
-          >
-          <Button
-            v-else-if="panel === 'save'"
-            variant="primary"
-            :loading="busy"
-            @click="commit(true)"
-            >{{ $t("保存并上传") }}</Button
-          >
-          <Button
-            v-else-if="panel === 'dissolve'"
-            variant="danger"
-            :loading="busy"
-            @click="destroy"
-            >{{ $t("确认解散并删除独有媒体") }}</Button
-          >
-          <Button
-            v-else-if="panel === 'reload'"
-            variant="danger"
-            @click="reload"
-            >{{ $t("放弃并重新加载") }}</Button
-          >
-          <Button v-else variant="danger" @click="closePanel(true)">{{
-            $t("放弃更改")
-          }}</Button>
-        </footer>
       </div>
-    </Modal>
+    </ConfirmDialog>
   </div>
 </template>
 <style scoped src="./collection-edit.css"></style>

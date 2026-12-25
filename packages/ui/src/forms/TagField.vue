@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { ref, useId, nextTick } from "vue";
-import { X } from "@lucide/vue";
-import Button from "../base/Button.vue";
-import Modal from "../feedback/Modal.vue";
+import { X, Tag } from "@lucide/vue";
+import ConfirmDialog from "../feedback/ConfirmDialog.vue";
 import { mergeTags } from "./tags";
 const tags = defineModel<string[]>({ required: true });
 const pending = defineModel<string>("pending", { required: true });
@@ -68,30 +67,18 @@ async function remove() {
         @paste="paste"
       />
     </div>
-    <Modal
+    <ConfirmDialog
       v-if="removing"
+      neutral
       :title="$t('移除标签？')"
-      :open="true"
-      @update:open="removing = undefined"
+      :subject="removing"
+      :icon="Tag"
+      :confirm-label="$t('确认移除')"
+      @cancel="removing = undefined"
+      @confirm="remove"
     >
-      <div class="stack">
-        <p>
-          {{
-            $t("移除「{tag}」后，其他作品或作品集的同名标签仍会保留。", {
-              tag: removing ?? "",
-            })
-          }}
-        </p>
-        <footer class="row">
-          <Button type="button" @click="removing = undefined">{{
-            $t("取消")
-          }}</Button>
-          <Button type="button" variant="danger" @click="remove">{{
-            $t("确认移除")
-          }}</Button>
-        </footer>
-      </div>
-    </Modal>
+      <p>{{ $t("其他作品或作品集的同名标签仍会保留。") }}</p>
+    </ConfirmDialog>
   </div>
 </template>
 <style scoped>

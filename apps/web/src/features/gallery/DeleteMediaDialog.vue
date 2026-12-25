@@ -4,7 +4,7 @@ import { listImageUrl } from "../media/listImages";
 import { ApiError } from "@yochacha/api-client";
 import { computed, ref } from "vue";
 import { deleteAsset, type Card } from "@yochacha/api-client";
-import { Button, Modal } from "@yochacha/ui";
+import { ConfirmDialog, FileIcon } from "@yochacha/ui";
 import { useAction } from "../../shared/useAction";
 const props = defineProps<{ card: Card }>();
 const emit = defineEmits<{ close: []; deleted: []; stale: [] }>();
@@ -36,47 +36,43 @@ function confirm() {
 }
 </script>
 <template>
-  <Modal :open="true" :title="$t('删除媒体')" @update:open="close">
-    <div class="stack">
+  <ConfirmDialog
+    :title="$t('删除媒体')"
+    :icon="FileIcon"
+    :subject="card.filename ?? card.title"
+    :confirm-label="$t(collections ? '确认移出并删除媒体' : '永久删除')"
+    trash
+    :busy="busy"
+    :disabled="stale || !card.membershipVersion"
+    :error="error && $t(error)"
+    @cancel="close"
+    @confirm="confirm"
+  >
+    <template #preview>
       <ReadingImage
         v-if="card.thumbnail"
         :src="listImageUrl(card)"
         class="preview"
         alt=""
       />
-      <strong class="filename">{{ card.filename ?? card.title }}</strong>
-      <p v-if="error" class="error" role="alert">{{ $t(error) }}</p>
-      <p v-if="collections">
-        {{
-          $t(
-            "将从作品集「{name}」中移出该媒体，并从图库中永久删除。此操作无法撤销",
-            { name: collections },
-          )
-        }}
-      </p>
-      <p v-else>
-        {{ $t("将从图库中永久删除该媒体。此操作无法撤销") }}
-      </p>
-      <footer class="row">
-        <Button :disabled="busy" @click="close">{{ $t("取消") }}</Button>
-        <Button
-          variant="danger"
-          :disabled="stale || !card.membershipVersion"
-          :loading="busy"
-          @click="confirm"
-          >{{ $t("确认移出并删除媒体") }}</Button
-        >
-      </footer>
-    </div>
-  </Modal>
+    </template>
+    <p v-if="collections">
+      {{
+        $t(
+          "将从作品集「{name}」中移出该媒体，并从图库中永久删除。此操作无法撤销",
+          { name: collections },
+        )
+      }}
+    </p>
+    <p v-else>
+      {{ $t("将从图库中永久删除该媒体。此操作无法撤销") }}
+    </p>
+  </ConfirmDialog>
 </template>
 <style scoped>
 .preview {
   width: 100%;
   max-height: 24dvh;
   object-fit: contain;
-}
-.filename {
-  overflow-wrap: anywhere;
 }
 </style>

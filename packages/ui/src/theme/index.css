@@ -224,6 +224,14 @@ p {
 .danger {
   color: #ffaca9;
 }
+.btn.confirm-danger {
+  background: #b6404d;
+  color: white;
+  border-color: transparent;
+}
+.btn.confirm-danger:enabled:hover {
+  background: #a03542;
+}
 .muted,
 small {
   color: var(--muted);
@@ -338,6 +346,7 @@ input::placeholder {
 .positioner {
   display: grid;
   place-items: center;
+  grid-template-columns: minmax(0, 1fr);
   padding: 16px;
 }
 /* Keep dialog surfaces uniform over photos and avoid creating a containing
@@ -349,16 +358,82 @@ input::placeholder {
   border: 1px solid var(--glass-edge);
   box-shadow: 0 15px 65px #0006;
   width: min(100%, 450px);
-  max-height: 90dvh;
+  max-height: min(90dvh, calc(100dvh - 32px));
+  min-width: 0;
   overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #50515c transparent;
   overflow-wrap: anywhere;
 }
 .modal.wide {
   width: min(100%, 670px);
 }
 .modal > header {
-  margin-bottom: 18px;
+  margin-bottom: 16px;
+  flex: none;
+  gap: 12px;
 }
+.modal > header h2 {
+  min-width: 0;
+  font-size: 18px;
+  text-wrap: balance;
+}
+.modal > header > .icon {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  margin-block: -4px;
+}
+.modal > .stack,
+.modal form.stack {
+  grid-template-columns: minmax(0, 1fr);
+}
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 6px;
+}
+.modal > .modal-actions {
+  margin-top: 22px;
+}
+.modal-actions > .btn {
+  min-width: 0;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+  height: auto;
+  white-space: normal;
+  padding-block: 8px;
+}
+@media (max-width: 480px) {
+  .modal-actions > .btn {
+    flex: 1 1 auto;
+    min-width: min(66px, 35%);
+    text-wrap: balance;
+    padding-inline: 6px;
+  }
+}
+
+.toast-stack {
+  position: fixed;
+  inset: auto 0 calc(24px + env(safe-area-inset-bottom));
+  z-index: 24;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 10px;
+  padding-inline: max(
+    16px,
+    env(safe-area-inset-left),
+    env(safe-area-inset-right)
+  );
+  pointer-events: none;
+}
+.toast-stack > .feedback button {
+  pointer-events: auto;
+}
+
 .track {
   height: 5px;
   background: var(--line);

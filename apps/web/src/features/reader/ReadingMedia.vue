@@ -5,6 +5,7 @@ import { message } from "../../shared/format";
 import FavoriteActions from "../../shared/FavoriteActions.vue";
 import { type Card, type Variant } from "@yochacha/api-client";
 import {
+  Notice,
   Button,
   RefreshCw,
   VideoPlayButton,
@@ -321,10 +322,12 @@ onBeforeUnmount(releaseVideo);
       @activate="play"
     />
   </div>
-  <div v-else-if="error" class="inline">
-    <small>{{ $t(error) }}</small>
-    <Button @click="retry"><RefreshCw />{{ $t("重试") }}</Button>
-  </div>
+  <Notice v-else-if="error" tone="error">
+    {{ $t(error) }}
+    <template #action
+      ><Button @click="retry"><RefreshCw />{{ $t("重试") }}</Button></template
+    >
+  </Notice>
   <button
     v-else-if="src"
     class="read-image"

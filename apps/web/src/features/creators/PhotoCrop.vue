@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
-import { Button, RotateCcw, ZoomIn, ZoomOut } from "@yochacha/ui";
+import { Notice, Button, RotateCcw, ZoomIn, ZoomOut } from "@yochacha/ui";
 import { position, type Picture } from "./photos";
 import ProfileAvatar from "./ProfileAvatar.vue";
 
@@ -110,7 +110,7 @@ function keys(e: KeyboardEvent) {
         />
       </div>
     </div>
-    <p v-if="error" role="alert" class="error">{{ $t(error) }}</p>
+    <Notice v-if="error" tone="error">{{ $t(error) }}</Notice>
     <div class="inline scale">
       <ZoomOut /><input
         type="range"

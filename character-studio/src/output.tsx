@@ -83,11 +83,12 @@ function Output() {
   );
 }
 function setDialog(dialog: string) {
-  ui({ dialog });
+  ui({ dialog, feedback: "" });
 }
 async function shot() {
   const { doc: d } = state();
-  ui({ busy: true, status: "正在渲染…" });
+  if (state().ui.busy) return;
+  ui({ busy: true, feedback: "", status: "正在渲染…" });
   try {
     const blob = await stage.photo(d);
     download(
@@ -96,8 +97,10 @@ async function shot() {
     );
     ui({ status: "已导出 " + d.out.w + " × " + d.out.h });
   } catch (e) {
-    alert(String(e));
-    ui({ status: "导出失败" });
+    ui({
+      status: "导出失败",
+      feedback: e instanceof Error ? e.message : String(e),
+    });
   } finally {
     ui({ busy: false });
   }
@@ -111,7 +114,8 @@ function Batch({ map }: { map: MapFile }) {
   const { doc: d } = state();
   const count = picks.reduce((a, p) => a * p.length, 1);
   async function run() {
-    ui({ busy: true, clip: "" });
+    if (state().ui.busy || !count) return;
+    ui({ busy: true, feedback: "", clip: "" });
     const files: Record<string, Uint8Array> = {};
     try {
       let i = 0,
@@ -143,8 +147,10 @@ function Batch({ map }: { map: MapFile }) {
       ui({ status: "已打包 " + count + " 张" });
       setDialog("");
     } catch (e) {
-      alert(String(e));
-      ui({ status: "批量导出中断" });
+      ui({
+        status: "批量导出中断",
+        feedback: e instanceof Error ? e.message : String(e),
+      });
     } finally {
       ui({ busy: false });
     }
@@ -178,9 +184,14 @@ function Batch({ map }: { map: MapFile }) {
           </div>
         ))}
       </div>
-      <button className="primary" disabled={!count} onClick={run}>
-        导出 {count} 张 · ZIP
-      </button>
+      <div className="dialog-actions">
+        <button className="cancel" onClick={() => setDialog("导出图片")}>
+          返回
+        </button>
+        <button className="primary" disabled={!count} onClick={run}>
+          导出 {count} 张 · ZIP
+        </button>
+      </div>
     </>
   );
 }

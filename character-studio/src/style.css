@@ -465,39 +465,35 @@ footer i {
   border-radius: 50%;
   background: #83dcbd;
 }
-.cover {
-  position: fixed;
-  inset: 0;
-  background: #080810b8;
-  display: grid;
-  place-items: center;
-  z-index: 10;
-}
-.modal {
-  width: max-content;
-  min-width: 340px;
-  border: 1px solid #454555;
-  border-radius: 12px;
-  padding-bottom: 12px;
-  max-height: 90vh;
-  overflow: auto;
-}
 .modal .fields {
-  padding: 20px;
+  padding: 0;
+  gap: 14px;
+}
+.modal .fields :is(button, input[type="number"], select) {
+  min-height: 42px;
+  border-radius: 10px;
+}
+.modal .fields label {
+  gap: 8px;
+}
+.modal.wide {
+  width: min(560px, calc(100% - 32px));
 }
 .batch {
-  display: flex;
-  margin: 0 12px 18px;
-  gap: 15px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
+  gap: 12px;
 }
-.batch > div {
-  width: 146px;
+.batch h3 {
+  padding: 0 8px;
+  height: 36px;
+  margin-bottom: 6px;
+  color: var(--accent);
 }
 .batch label {
-  padding: 4px 10px;
-}
-.modal > .primary {
-  margin: auto;
+  gap: 6px;
+  min-height: 32px;
+  padding-inline: 4px;
 }
 @media (max-width: 1080px) {
   .shelf {
@@ -550,4 +546,121 @@ footer i {
   header strong {
     font-size: 13px;
   }
+}
+
+.modal {
+  max-height: 90dvh;
+  overscroll-behavior: contain;
+  background: var(--bg);
+  color: #efeff3;
+  border: 1px solid var(--stroke);
+  border-radius: 20px;
+  padding: 22px;
+  width: min(450px, calc(100% - 32px));
+  overflow-wrap: anywhere;
+  box-shadow: 0 16px 60px #0006;
+}
+.modal::backdrop {
+  background: #03040787;
+}
+.modal .row {
+  gap: 10px;
+}
+.modal .dialog-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.modal .dialog-heading strong {
+  font-size: 18px;
+  letter-spacing: 0;
+}
+.modal .dialog-heading button {
+  width: 44px;
+  height: 44px;
+  margin-block: -4px;
+  border-radius: 10px;
+}
+.preset-input {
+  display: grid;
+  gap: 8px;
+}
+.preset-input input {
+  min-height: 44px;
+  background: #101116;
+  border: 1px solid #ffffff29;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.modal #preset-name {
+  margin: 16px 0 14px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #ffffff0b;
+}
+.modal #preset-name span {
+  min-width: 0;
+  max-height: 20dvh;
+  overflow: auto;
+}
+.modal #preset-name svg {
+  flex: none;
+  color: var(--accent);
+}
+.modal small {
+  margin-left: auto;
+  color: var(--muted);
+  flex: none;
+}
+.modal p {
+  margin: 0;
+  line-height: 1.65;
+  color: #c3c3d2;
+}
+.modal .feedback,
+.render-progress {
+  display: flex;
+  gap: 10px;
+  line-height: 1.6;
+  margin-top: 14px;
+  padding: 12px;
+  border-radius: 11px;
+  background: #ffaca914;
+}
+.modal .feedback svg {
+  color: #ffaca9;
+  margin-top: 2px;
+}
+.render-progress {
+  background: #aaaaff16;
+  color: #ccc5ff;
+}
+.modal :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.modal .dialog-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 22px;
+  justify-content: flex-end;
+}
+.modal .dialog-actions button {
+  min-height: 44px;
+  padding-inline: 14px;
+  border-radius: 10px;
+}
+.modal .cancel {
+  background: #ffffff0b;
+  border: 1px solid #ffffff24;
+}
+.modal .danger {
+  background: #b6404d;
+  color: white;
+}
+.modal .danger:hover {
+  background: #a03542;
 }

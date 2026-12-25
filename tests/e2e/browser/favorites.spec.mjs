@@ -90,8 +90,17 @@ for (const width of [1280, 375]) {
       await expect(icons).toHaveCount(0);
       await openMenu(tile);
       await expect(item("取消喜欢").locator("svg.filled")).toBeVisible();
+      await page.route("**/api/favorites", (route) => route.abort(), {
+        times: 1,
+      });
       await item("加入收藏夹").click();
-      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole("alert")).toBeVisible();
+      await expect(button("保存", dialog)).toBeDisabled();
+      await button("重试", dialog).click();
+      await expect(
+        dialog.getByRole("checkbox", { name: /人像/ }),
+      ).toBeVisible();
+      await expect(dialog.getByRole("alert")).toHaveCount(0);
       await button("取消", dialog).click();
       await tile.locator(".preview").click();
       await expect(viewer).toBeVisible();

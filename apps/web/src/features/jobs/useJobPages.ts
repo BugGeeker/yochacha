@@ -6,6 +6,7 @@ import {
   type PendingBatch,
   type BatchSummary,
 } from "@yochacha/api-client";
+import { useDiscardReview } from "./useDiscardReview";
 import { locale } from "../../locale";
 import { useAction } from "../../shared/useAction";
 
@@ -18,7 +19,7 @@ export function useJobPages(
   refresh: () => void,
   initialTab: Tab = "当前任务",
 ) {
-  const { busy, error, run } = useAction();
+  const { busy, error, run, submit, submitting } = useAction();
   const controller = new AbortController();
   const { signal } = controller;
   onUnmounted(() => controller.abort());
@@ -29,8 +30,8 @@ export function useJobPages(
     count = ref(0),
     index = ref(0);
   const offset = ref(0),
-    filtered = ref(false),
-    confirming = ref("");
+    filtered = ref(false);
+  const { confirming, requestReview } = useDiscardReview();
   const scroller = ref<HTMLElement>();
   const overview = computed(() => tab.value === "当前任务" && !batch.value);
   const total = computed(() =>
@@ -76,7 +77,6 @@ export function useJobPages(
       if (at) return load(0);
       if (batch.value) {
         batch.value = undefined;
-        confirming.value = "";
         return load(parentOffset);
       }
     }
@@ -96,7 +96,6 @@ export function useJobPages(
       tab.value = next;
       batch.value = group;
       filtered.value = notices;
-      confirming.value = "";
       if (next === "待补传") {
         if (index.value !== at) open.value = undefined;
         index.value = at;
@@ -149,7 +148,7 @@ export function useJobPages(
     () => props.pulse,
     () => {
       if (tab.value !== "当前任务") return;
-      if (busy.value) pending = true;
+      if (busy.value || confirming.value) pending = true;
       else void run(() => load());
     },
   );
@@ -162,11 +161,18 @@ export function useJobPages(
       if (!error.value && tab.value === "当前任务") void run(() => load());
     }
   });
+  function finishReview(changed: boolean) {
+    confirming.value = undefined;
+    if (changed || pending) {
+      pending = false;
+      reload();
+    }
+    if (changed) refresh();
+  }
   function update(action: () => Promise<unknown>, committed = false) {
-    void run(async () => {
+    void submit(async () => {
       await action();
       if (signal.aborted) return;
-      confirming.value = "";
       if (committed) {
         tab.value = "当前任务";
         offset.value = 0;
@@ -186,11 +192,13 @@ export function useJobPages(
     offset,
     filtered,
     confirming,
+    requestReview,
+    finishReview,
     scroller,
     overview,
     total,
     busy,
-    run,
+    submitting,
     error,
     navigate,
     back,

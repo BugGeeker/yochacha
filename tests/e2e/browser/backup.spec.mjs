@@ -53,6 +53,14 @@ test("从设置下载加密归档并通过浏览器恢复至空库", async ({ pa
     await button("下载备份").click();
     const file = join(source.data, "test.ycb");
     await (await waiting).saveAs(file);
+    const review = page.getByRole("alertdialog");
+    await button("清理临时记录与文件").click();
+    await expect(review).toContainText("无法再下载此备份");
+    await page.keyboard.press("Escape");
+    await expect(button("下载备份")).toBeVisible();
+    await button("清理临时记录与文件").click();
+    await review.getByRole("button", { name: "确认清理" }).click();
+    await expect(button("下载备份")).toHaveCount(0);
     await page.goto(target.base);
     await button("从完整备份恢复").click();
     let uploads = 0;

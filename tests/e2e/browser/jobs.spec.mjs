@@ -118,24 +118,67 @@ test("大批次按需加载、历史筛选和移动端补传分页", async ({ pa
     const click = (name) =>
       panel.getByRole("button", { name, exact: true }).click();
     await expect(panel.locator(".group-info")).toHaveCount(1);
+    const tabs = panel.locator(".task-tabs");
+    await expect(tabs).toHaveCSS("box-shadow", "none");
+    await expect(tabs.locator('[aria-pressed="true"]')).toHaveText("当前任务");
     expect(requests.every((url) => url.includes("grouped=true"))).toBeTruthy();
     await panel.locator(".group-info").click();
     await expect(panel.locator(".job")).toHaveCount(20);
     await expect(panel.locator(".job-size")).toHaveText(
       Array(20).fill("原始 1 KB"),
     );
-    await expect(panel.locator(".job").first().locator("p")).toHaveText(
+    await expect(panel.locator(".job").first().getByRole("note")).toHaveText(
       "输出验证失败",
     );
     await expect(panel.locator(".job .path").first()).toHaveText("旅行相册");
     await click("下一页");
     await click("下一页");
     await expect(panel.locator(".job")).toHaveCount(1);
+    const review = page.getByRole("alertdialog");
+    const cancel = review.getByRole("button", { name: "取消", exact: true });
     for (const action of ["放弃异常任务", "停止并放弃全部未完成任务"]) {
       await click(action);
-      await expect(panel.getByText(/将永久删除本批次中的 41 个/)).toBeVisible();
-      await click("取消");
+      await expect(review).toHaveAccessibleName(action);
+      await expect(review).toHaveAccessibleDescription(
+        /旅行相册.*41 项.*无法撤销/,
+      );
+      await expect(cancel).toBeFocused();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(review).toHaveCount(0);
+      await expect(panel.locator(".job")).toHaveCount(1);
+      await expect(
+        panel.getByRole("button", { name: action, exact: true }),
+      ).toBeFocused();
     }
+    // Never reuse a rejected preview, even if the list is still on the same page.
+    const response = Promise.withResolvers();
+    let submissions = 0;
+    await page.route("**/api/job-batches/*/discard", async (route) => {
+      submissions++;
+      await response.promise;
+      await route.fulfill({
+        status: 409,
+        json: { message: "任务范围已变更，请重新确认" },
+      });
+    });
+    await click("放弃异常任务");
+    const submit = review.getByRole("button", { name: "永久删除" });
+    try {
+      await submit.dblclick();
+      await expect(submit).toBeDisabled();
+      await expect(cancel).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await expect(review).toBeVisible();
+    } finally {
+      response.resolve();
+    }
+    await expect(review.getByRole("alert")).toContainText("任务范围已变更");
+    expect(submissions).toBe(1);
+    await expect(review.getByRole("button", { name: "永久删除" })).toHaveCount(
+      0,
+    );
+    await review.getByRole("button", { name: "返回并刷新" }).click();
     await click("返回");
     await click("历史记录");
     await expect(panel.locator(".job")).toHaveCount(20);
@@ -153,11 +196,17 @@ test("大批次按需加载、历史筛选和移动端补传分页", async ({ pa
     await click("仅看提示");
     await expect(panel.locator(".job")).toHaveCount(1);
     await page.setViewportSize({ width: 320, height: 620 });
-    await panel
-      .locator(".task-tabs button")
-      .filter({ hasText: "待补传" })
-      .click();
+    const pendingTab = tabs.getByRole("button", { name: /待补传/ });
+    await pendingTab.click();
     await expect(panel.locator(".resume")).toHaveCount(20);
+    await expect(pendingTab).toHaveAttribute("aria-pressed", "true");
+    await expect(pendingTab.locator("b")).toHaveText("1");
+    expect(
+      await pendingTab.evaluate((el) => getComputedStyle(el, "::after").height),
+    ).toBe("2px");
+    await expect(tabs.getByRole("button", { name: "刷新" })).toBeInViewport({
+      ratio: 1,
+    });
     await expect(panel.locator(".task-pages")).toBeInViewport();
     expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
       true,
@@ -166,8 +215,15 @@ test("大批次按需加载、历史筛选和移动端补传分页", async ({ pa
     await click("下一页");
     await expect(panel.locator(".resume")).toHaveCount(1);
     await click("放弃该批次");
-    await click("取消");
+    await expect(review).toContainText("已上传的临时文件");
+    await expect(review).toContainText("41 项");
+    await cancel.click();
+    await expect(panel.locator(".resume")).toHaveCount(1);
     expect((await a("imports?offset=0")).total).toBe(1);
+    await click("放弃该批次");
+    await review.getByRole("button", { name: "放弃该批次" }).click();
+    await expect(panel.getByText("没有待补传的文件")).toBeVisible();
+    expect((await a("imports?offset=0")).total).toBe(0);
   } finally {
     await s.close();
   }

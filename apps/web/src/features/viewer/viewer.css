@@ -70,12 +70,15 @@ html:has(.viewer[open]),
   object-fit: contain;
   pointer-events: none;
 }
-.viewer-error {
+.viewer .toast-stack {
+  bottom: calc(84px + env(safe-area-inset-bottom));
+}
+.viewer .viewer-error {
   position: absolute;
-  bottom: 16px;
-  padding: 6px 12px;
-  border-radius: 8px;
-  background: #111c;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  max-width: calc(100% - 32px);
+  background: var(--surface-dialog);
+  border: 1px solid var(--glass-edge);
 }
 @media (prefers-reduced-motion: no-preference) {
   .frame img {
