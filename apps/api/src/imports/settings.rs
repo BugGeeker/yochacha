@@ -16,6 +16,15 @@ pub(crate) struct ImageSettings {
     pub format: ImageFormat,
     pub max_width: Option<u32>,
     pub quality: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avif_mode: Option<AvifMode>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum AvifMode {
+    Efficient,
+    Detail,
 }
 #[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, ToSchema, PartialEq)]
 #[serde(rename_all = "lowercase")]

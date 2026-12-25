@@ -158,6 +158,13 @@
         ],
         "type": "object"
       },
+      "AvifMode": {
+        "enum": [
+          "efficient",
+          "detail"
+        ],
+        "type": "string"
+      },
       "Backups": {
         "properties": {
           "archives": {
@@ -2237,6 +2244,16 @@
       "ImageSettings": {
         "additionalProperties": false,
         "properties": {
+          "avifMode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AvifMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "format": {
             "$ref": "#/components/schemas/ImageFormat"
           },
@@ -4781,7 +4798,7 @@
   "info": {
     "description": "私人画廊 · 本地接口文档。使用当前浏览器的登录会话。写入接口需要 X-Yochacha 请求头。",
     "title": "Yochacha API",
-    "version": "1.0.1"
+    "version": "1.0.2"
   },
   "openapi": "3.1.0",
   "paths": {

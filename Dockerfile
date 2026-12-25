@@ -9,6 +9,8 @@ RUN corepack enable && pnpm install --frozen-lockfile && pnpm --filter @yochacha
 
 FROM rust:1.96-bookworm AS api
 ARG TARGETARCH
+# rav1e selects SIMD routines at runtime. NASM is only a build dependency.
+RUN if [ "$TARGETARCH" = amd64 ]; then apt-get update && apt-get install -y --no-install-recommends nasm && rm -rf /var/lib/apt/lists/*; fi
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
@@ -17,7 +19,7 @@ COPY apps/web/src/messages.json apps/web/src/messages.json
 # 外部缓存可能已有时间戳更晚的产物，源码更新后重新编译工作区。
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,id=yochacha-target-$TARGETARCH,target=/src/target \
     find apps/api/src apps/api/migrations crates -type f \( -name "*.rs" -o -name "*.sql" \) -exec touch {} + && \
-    cargo build --release --locked -j 3 --bins && cp target/release/yochacha target/release/yo-origin /bin/
+    cargo build --release --locked -j 3 --bins --features yo-media/avif-asm && cp target/release/yochacha target/release/yo-origin /bin/
 
 FROM scratch AS binaries
 COPY --from=api /bin/yochacha /bin/yo-origin /

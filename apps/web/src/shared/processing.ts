@@ -15,6 +15,11 @@ export function processingSummary({ image, video }: Processing) {
         t(imageFormats[image.format]),
         image.maxWidth ? image.maxWidth + " px" : null,
         image.quality ? t("画质") + " " + image.quality : null,
+        image.avifMode
+          ? image.avifMode === "detail"
+            ? t("色彩优先 · 4:4:4")
+            : t("速度优先 · 4:2:0")
+          : null,
       ]
         .filter(Boolean)
         .join(" · "),

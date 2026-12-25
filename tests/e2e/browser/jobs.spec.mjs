@@ -241,6 +241,14 @@ test("手机设置并发上限，任务概览只计算可执行项目", async ({
       data: await loginBody(s.base, login),
     });
     await page.setViewportSize({ width: 320, height: 680 });
+    await page.route("**/api/admin/resources", async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      await route.fulfill({
+        response,
+        json: { ...json, waitingResources: 4, encoding: 4, pressure: false },
+      });
+    });
     await page.goto(s.base + "/settings");
     const mode = page.getByLabel("转码性能", { exact: true });
     await expect(mode).toContainText("自动");
@@ -248,6 +256,10 @@ test("手机设置并发上限，任务概览只计算可执行项目", async ({
     await expect(resources).toContainText("已预留 / 转码预算");
     await expect(resources).toContainText("已占名额 / 当前上限");
     await expect(resources).toContainText("主进程常驻内存");
+    await expect(
+      resources.locator("div").filter({ hasText: "等待资源" }).locator("dd"),
+    ).toHaveText("4");
+    await expect(resources).not.toContainText("正在等待内存额度");
     await mode.click();
     await page.getByRole("option", { name: "高性能", exact: true }).click();
     await expect(resources).toContainText("80%");

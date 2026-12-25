@@ -14,3 +14,6 @@ webp = { version = "0.3", default-features = false }
 moxcms = "0.8.2"
 rav1e = { version = "0.8.1", default-features = false, features = ["threading"] }
 avif-serialize = "0.8.9"
+
+[features]
+avif-asm = ["rav1e/asm"]

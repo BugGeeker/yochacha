@@ -36,7 +36,8 @@ pub struct Picture {
 pub enum Output {
     Original,
     Avif,
-    CompactAvif,
+    CompactAvif(usize),
+    DetailAvif(usize),
     Webp,
 }
 
@@ -430,6 +431,7 @@ pub fn thumbnail_with_budget(input: &[u8], budget: u64) -> Result<(i64, i64, Vec
     ))
 }
 
+#[cfg(test)]
 fn encode(
     img: &DynamicImage,
     fmt: ImageFormat,
@@ -437,12 +439,23 @@ fn encode(
     profile: Option<&[u8]>,
     stage: &impl Fn(PictureStage),
 ) -> Result<(Vec<u8>, &'static str)> {
+    encode_with_threads(img, fmt, q, profile, stage, 2)
+}
+
+fn encode_with_threads(
+    img: &DynamicImage,
+    fmt: ImageFormat,
+    q: Option<u8>,
+    profile: Option<&[u8]>,
+    stage: &impl Fn(PictureStage),
+    threads: usize,
+) -> Result<(Vec<u8>, &'static str)> {
     stage(PictureStage::Encoding);
     let mut bytes = Vec::new();
     let mime = match fmt {
         ImageFormat::Avif => {
             let avif = AvifEncoder::new_with_speed_quality(&mut bytes, 8, q.unwrap_or(80))
-                .with_num_threads(Some(2));
+                .with_num_threads(Some(threads.clamp(1, 4)));
             if img.color().has_alpha() {
                 avif.write_image(
                     &rgba(img),
@@ -664,7 +677,7 @@ pub fn picture_observed(
         Some(Space::Wide) => icc.as_deref(),
         _ => None,
     };
-    if output == Output::CompactAvif {
+    if let Output::CompactAvif(threads) = output {
         // Only the scheduler can select this path, for an opaque baseline
         // JPEG. Never drop alpha or allocate a full-size conversion on mismatch.
         if format != Some(ImageFormat::Jpeg) || img.as_rgb8().is_none() || limit != img.width() {
@@ -676,7 +689,8 @@ pub fn picture_observed(
             None
         };
         stage(PictureStage::Encoding);
-        let mut data = crate::compact_avif::encode(img.into_rgb8(), quality.unwrap_or(80))?;
+        let mut data =
+            crate::compact_avif::encode(img.into_rgb8(), quality.unwrap_or(80), threads)?;
         if let Some(icc) = profile {
             crate::iso::attach_icc(&mut data, icc).ok_or(Failure::Verify)?;
         }
@@ -688,7 +702,7 @@ pub fn picture_observed(
     }
     let target = match output {
         Output::Original => format.ok_or(Failure::Probe)?,
-        Output::Avif | Output::CompactAvif => ImageFormat::Avif,
+        Output::Avif | Output::CompactAvif(_) | Output::DetailAvif(_) => ImageFormat::Avif,
         Output::Webp => ImageFormat::WebP,
     };
     let resized = if limit < img.width() {
@@ -696,7 +710,11 @@ pub fn picture_observed(
     } else {
         img
     };
-    match encode(&resized, target, quality, profile, &stage) {
+    let threads = match output {
+        Output::DetailAvif(n) => n,
+        _ => 2,
+    };
+    match encode_with_threads(&resized, target, quality, profile, &stage, threads) {
         Ok(data) => {
             result.width = resized.width() as i64;
             result.height = resized.height() as i64;
@@ -721,7 +739,7 @@ mod tests {
         let src = DynamicImage::new_rgb8(257, 193);
         let (input, _) =
             encode(&src, ImageFormat::Jpeg, Some(88), Some(&profile), &|_| {}).unwrap();
-        let result = picture(input, Output::CompactAvif, None, Some(80), false).unwrap();
+        let result = picture(input, Output::CompactAvif(2), None, Some(80), false).unwrap();
         assert_eq!((result.width, result.height), (257, 193));
         assert!(!result.resized);
         assert!(!result.thumb.is_empty());
@@ -729,7 +747,7 @@ mod tests {
         assert_eq!(mime, "image/avif");
         assert_eq!(crate::iso_media(&data), Some(("image", "image/avif")));
         assert!(data.windows(profile.len()).any(|s| s == profile));
-        assert!(picture(png(), Output::CompactAvif, None, None, false).is_err());
+        assert!(picture(png(), Output::CompactAvif(2), None, None, false).is_err());
     }
 
     #[test]

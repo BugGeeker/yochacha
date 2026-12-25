@@ -1642,6 +1642,8 @@ export interface components {
             };
             private: string[];
         };
+        /** @enum {string} */
+        AvifMode: "efficient" | "detail";
         Backups: {
             archives: components["schemas"]["ArchiveFile"][];
             items: components["schemas"]["Task"][];
@@ -2134,6 +2136,7 @@ export interface components {
         /** @enum {string} */
         ImageFormat: "original" | "avif" | "webp";
         ImageSettings: {
+            avifMode?: components["schemas"]["AvifMode"] | null;
             format: components["schemas"]["ImageFormat"];
             /** Format: int32 */
             maxWidth?: number | null;

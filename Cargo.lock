@@ -1440,6 +1440,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nasm-rs"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "706bf8a5e8c8ddb99128c3291d31bd21f4bcde17f0f4c20ec678d85c74faa149"
+dependencies = [
+ "jobserver",
+ "log",
+]
+
+[[package]]
 name = "new_debug_unreachable"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1792,6 +1802,7 @@ dependencies = [
  "av1-grain",
  "bitstream-io",
  "built",
+ "cc",
  "cfg-if",
  "interpolate_name",
  "itertools",
@@ -1799,6 +1810,7 @@ dependencies = [
  "libfuzzer-sys",
  "log",
  "maybe-rayon",
+ "nasm-rs",
  "new_debug_unreachable",
  "noop_proc_macro",
  "num-derive",
@@ -3035,7 +3047,7 @@ checksum = "7a5a4b21e1a62b67a2970e6831bc091d7b87e119e7f9791aef9702e3bef04448"
 
 [[package]]
 name = "yo-crypto"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "argon2",
  "base64",
@@ -3047,7 +3059,7 @@ dependencies = [
 
 [[package]]
 name = "yo-domain"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "serde",
  "thiserror",
@@ -3055,7 +3067,7 @@ dependencies = [
 
 [[package]]
 name = "yo-media"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "avif-serialize",
  "image",
@@ -3071,7 +3083,7 @@ dependencies = [
 
 [[package]]
 name = "yo-storage"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "rustix",
  "sha2 0.10.9",
@@ -3086,7 +3098,7 @@ dependencies = [
 
 [[package]]
 name = "yochacha"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "async-stream",
  "axum",

@@ -10,6 +10,7 @@ use std::{
 use tokio::sync::Notify;
 
 mod av1;
+mod avif;
 
 pub(super) const LOW_MEMORY: Error = Error(
     axum::http::StatusCode::CONFLICT,
@@ -57,6 +58,7 @@ struct State {
     sampled_rgb: u64,
     sample_id: u64,
     holders: usize,
+    avif_threads: usize,
     exclusive: bool,
 }
 impl State {
@@ -133,7 +135,7 @@ impl State {
         Some(Allocation {
             amount,
             rgb_bytes: rgb.map(|plan| plan.decoded),
-            compact_pixels: None,
+            avif: None,
             clipped: cost.estimate.is_none() && amount < budget.min(cost.ceiling),
         })
     }
@@ -142,7 +144,7 @@ struct Allocation {
     amount: u64,
     rgb_bytes: Option<u64>,
     clipped: bool,
-    compact_pixels: Option<u64>,
+    avif: Option<avif::Plan>,
 }
 pub(crate) struct Reservation {
     ledger: Arc<Ledger>,
@@ -166,8 +168,8 @@ impl Drop for LiveFrame<'_> {
     }
 }
 impl Reservation {
-    pub(super) fn compact_avif(&self) -> bool {
-        self.allocation.compact_pixels.is_some()
+    pub(super) fn avif_output(&self) -> Option<yo_media::Output> {
+        self.allocation.avif.map(|p| p.output())
     }
 
     pub(super) fn decoded_frame(&self) -> Option<LiveFrame<'_>> {
@@ -193,6 +195,9 @@ impl Drop for Reservation {
     fn drop(&mut self) {
         let mut state = self.ledger.state.lock().unwrap();
         state.holders -= 1;
+        if let Some(plan) = self.allocation.avif {
+            state.avif_threads -= plan.threads;
+        }
         state.used -= self.allocation.amount;
         if state.used == 0 {
             state.exclusive = false;
@@ -294,8 +299,8 @@ impl Resources {
 
     pub(crate) fn decode_budget(permit: &Reservation, bytes: u64) -> u64 {
         let allocation = &permit.allocation;
-        if let Some(pixels) = allocation.compact_pixels {
-            return pixels * 3;
+        if let Some(plan) = allocation.avif {
+            return plan.pixels * 3;
         }
         let room = (allocation.amount << 20).saturating_sub(bytes.saturating_mul(2));
         // This path reserves at least four RGB frames. Never give a decoder
@@ -337,23 +342,7 @@ impl Resources {
         {
             cost.rgb = None;
         }
-        // The low-memory encoder releases RGB before encoding 4:2:0.
-        // Measured peak on 102 MP baseline JPEGs is ~11.8 B/px. Include
-        // headroom, input copies and the fixed cost of the worker/codec.
-        let compact = hint
-            .pixels
-            .filter(|&n| {
-                hint.baseline
-                    && settings.format == crate::imports::settings::ImageFormat::Avif
-                    && settings.max_width.is_none()
-                    && (16_000_000..=yo_media::MAX_IMAGE_BYTES / 3).contains(&n)
-            })
-            .map(|n| {
-                (
-                    n,
-                    128 + bytes.div_ceil(1 << 19) + (13 * n).div_ceil(1 << 20),
-                )
-            });
+        let avif = avif::Picture::new(hint, bytes, settings);
         loop {
             let mut temporary = false;
             let result = self
@@ -363,8 +352,8 @@ impl Resources {
                         .memory
                         .free
                         .map_or(budget, |m| (m * 9 / 10).min(budget));
-                    let plan = compact.filter(|_| cost.minimum() > available);
-                    let required = plan.map_or_else(
+
+                    let required = avif.map_or_else(
                         || {
                             cost.rgb
                                 .filter(|rgb| {
@@ -374,7 +363,7 @@ impl Resources {
                                 })
                                 .map_or(cost.minimum().min(budget), |rgb| rgb.amount)
                         },
-                        |(_, amount)| amount,
+                        |picture| picture.amount,
                     );
                     temporary = required <= budget && required > available;
                     if let Some(trace) = trace {
@@ -385,16 +374,8 @@ impl Resources {
                             },
                         ));
                     }
-                    let allocation = if let Some((pixels, amount)) = plan {
-                        // Fixed costs normally clip at the budget. Never shrink a
-                        // known encoder footprint, even when this is the only job.
-                        if state.holders != 0 || amount > available {
-                            return None;
-                        }
-                        let mut a = state.acquire(Cost::fixed(amount))?;
-                        state.exclusive = true;
-                        a.compact_pixels = Some(pixels);
-                        a
+                    let allocation = if let Some(picture) = avif {
+                        state.acquire_avif(picture, available)?
                     } else {
                         state.acquire(cost)?
                     };
@@ -684,7 +665,10 @@ mod tests {
         assert!(job.as_mut().now_or_never().is_none());
         drop(other);
         let permit = job.await.unwrap();
-        assert!(permit.compact_avif());
+        assert!(matches!(
+            permit.avif_output(),
+            Some(yo_media::Output::CompactAvif(_))
+        ));
         assert_eq!(Resources::decode_budget(&permit, size), pixels * 3);
         assert!(permit.allocation.amount <= 1602);
         assert!(r.claim(Cost::fixed(1)).now_or_never().is_none());
@@ -695,7 +679,10 @@ mod tests {
             .reserve_picture(hint, size, &settings, None)
             .await
             .unwrap();
-        assert!(!full.compact_avif());
+        assert!(matches!(
+            full.avif_output(),
+            Some(yo_media::Output::CompactAvif(_))
+        ));
         let tiny = test_resources(2, 2048);
         assert!(matches!(
             tiny.reserve_picture(hint, size, &settings, None).await,
@@ -748,6 +735,7 @@ mod tests {
                 format,
                 max_width: width,
                 quality,
+                ..Default::default()
             };
             hint.baseline = baseline;
             let p = r

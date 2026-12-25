@@ -108,9 +108,6 @@ onUnmounted(() => {
       <Notice v-if="data.pressure" tone="warning">{{
         $t("内存紧张，已降低并发。")
       }}</Notice>
-      <Notice v-else-if="data.waitingResources" tone="warning">{{
-        $t("部分任务正在等待内存额度。")
-      }}</Notice>
       <small v-else-if="data.capacity < data.configured">{{
         $t("资源受限，当前上限低于已保存的设置。")
       }}</small>

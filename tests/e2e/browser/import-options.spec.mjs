@@ -40,6 +40,17 @@ test("混合导入按内容识别、移动端参数校验和偏好回填", async
     await sections.first().locator("summary").click();
     const choose = (scope, name) =>
       scope.getByRole("combobox", { name, exact: true }).click();
+    await button("AVIF").click();
+    await expect(sections.first().getByText(/速度优先 · 4:2:0/)).toBeVisible();
+    await choose(sections.first(), "大图编码");
+    await page.getByRole("option", { name: "色彩优先 · 4:4:4" }).click();
+    await expect(
+      sections.first().locator("small").filter({ hasText: "色彩优先" }),
+    ).toBeVisible();
+    await button("WebP").click();
+    await expect(
+      sections.first().getByRole("combobox", { name: "大图编码" }),
+    ).toHaveCount(0);
     await choose(sections.first(), "最大宽度");
     await page.getByRole("option", { name: "自定义", exact: true }).click();
     const width = page.getByLabel("自定义宽度");

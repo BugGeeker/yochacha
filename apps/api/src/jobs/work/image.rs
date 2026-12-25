@@ -211,8 +211,8 @@ impl Task<'_> {
                 None => Bytes::from(self.image_bytes().await?),
             }
         };
-        if memory.compact_avif() {
-            output = Output::CompactAvif;
+        if let Some(plan) = memory.avif_output() {
+            output = plan;
         }
         if direct.is_none() {
             self.progress(15).await?;

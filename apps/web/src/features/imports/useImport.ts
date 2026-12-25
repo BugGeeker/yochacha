@@ -278,7 +278,15 @@ export function useImport(creator = "", collection = "", studio = "") {
     );
   });
   const processing = computed(() => ({
-    image: images.value ? image.value : undefined,
+    image: images.value
+      ? {
+          ...image.value,
+          avifMode:
+            image.value.format === "avif" && image.value.maxWidth == null
+              ? image.value.avifMode
+              : undefined,
+        }
+      : undefined,
     video: videos.value
       ? video.value.format === "original"
         ? { format: "original" as const }

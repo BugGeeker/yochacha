@@ -4,6 +4,7 @@ export type Account = components["schemas"]["Account"];
 export type Activity = components["schemas"]["Activity"];
 export type ArchiveFile = components["schemas"]["ArchiveFile"];
 export type AudienceReview = components["schemas"]["AudienceReview"];
+export type AvifMode = components["schemas"]["AvifMode"];
 export type Backups = components["schemas"]["Backups"];
 export type Batch = components["schemas"]["Batch"];
 export type BatchSummary = components["schemas"]["BatchSummary"];

@@ -44,6 +44,18 @@ const widthOptions = computed(() => [
   ...widths.map((w) => ({ value: String(w), label: `${w} px` })),
   { value: "custom", label: t("自定义") },
 ]);
+const largeAvif = computed(
+  () => image.value.format === "avif" && image.value.maxWidth == null,
+);
+const avifOptions = computed(() => [
+  { value: emptyValue, label: t("自动") },
+  { value: "efficient", label: t("速度优先 · 4:2:0") },
+  { value: "detail", label: t("色彩优先 · 4:4:4") },
+]);
+function setAvifMode(value: string) {
+  image.value.avifMode =
+    value === "detail" || value === "efficient" ? value : null;
+}
 const resolutionOptions = computed(() => [
   { value: emptyValue, label: t("原分辨率") },
   ...resolutions.map((r) => ({ value: String(r), label: `${r}p` })),
@@ -135,11 +147,29 @@ const unchanged = computed(
           </div>
           <small v-else>{{ unchanged ? $t("保持原样") : $t("自动") }}</small>
         </div>
+        <div v-if="largeAvif" class="field-stack">
+          <span>{{ $t("大图编码") }}</span>
+          <SelectField
+            :label="$t('大图编码')"
+            :options="avifOptions"
+            :model-value="image.avifMode ?? emptyValue"
+            @update:model-value="setAvifMode"
+          />
+        </div>
       </div>
       <small>{{
         $t("只缩小，不放大。原图调整后保持原格式，PNG 仅调整无损压缩。")
       }}</small>
     </details>
+    <small v-if="largeAvif">
+      {{ $t("1600 万像素及以上的基线 JPEG") }} ·
+      {{
+        (image.avifMode ?? (image.quality == null ? "efficient" : "detail")) ===
+        "detail"
+          ? $t("色彩优先 · 4:4:4")
+          : $t("速度优先 · 4:2:0")
+      }}
+    </small>
     <small
       v-if="
         image.format !== 'original' &&

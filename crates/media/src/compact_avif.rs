@@ -4,7 +4,7 @@ use rav1e::prelude::*;
 
 // Use the same 8-bit quality scale as ravif. A single still needs no
 // lookahead. Limit the number of simultaneous tiles to bound scratch space.
-pub(crate) fn encode(img: RgbImage, quality: u8) -> Result<Vec<u8>> {
+pub(crate) fn encode(img: RgbImage, quality: u8, threads: usize) -> Result<Vec<u8>> {
     let (w, h) = img.dimensions();
     let q = f32::from(quality) / 100.;
     let quantizer = (255.0
@@ -35,11 +35,7 @@ pub(crate) fn encode(img: RgbImage, quality: u8) -> Result<Vec<u8>> {
     enc.speed_settings.lrf = false;
     let mut ctx: Context<u8> = Config::new()
         .with_encoder_config(enc)
-        .with_threads(
-            std::thread::available_parallelism()
-                .map_or(1, usize::from)
-                .min(3),
-        )
+        .with_threads(threads.clamp(1, 3))
         .new_context()
         .map_err(|_| Failure::Encode)?;
     let mut frame = ctx.new_frame();

@@ -1,4 +1,28 @@
 {
+  "大图编码": [
+    "大圖編碼",
+    "Large image encoding",
+    "大画像のエンコード",
+    "대형 이미지 인코딩"
+  ],
+  "速度优先 · 4:2:0": [
+    "速度優先 · 4:2:0",
+    "Speed · 4:2:0",
+    "速度優先 · 4:2:0",
+    "속도 우선 · 4:2:0"
+  ],
+  "色彩优先 · 4:4:4": [
+    "色彩優先 · 4:4:4",
+    "Color detail · 4:4:4",
+    "色優先 · 4:4:4",
+    "색상 우선 · 4:4:4"
+  ],
+  "1600 万像素及以上的基线 JPEG": [
+    "1600 萬像素及以上的基線 JPEG",
+    "Baseline JPEGs of 16 MP or more",
+    "1600 万画素以上のベースライン JPEG",
+    "1600만 화소 이상 베이스라인 JPEG"
+  ],
   "等待内存，预计需要 {required} MiB，当前可分配 {available} MiB。": [
     "等待記憶體，預計需要 {required} MiB，目前可分配 {available} MiB。",
     "Waiting for memory. Estimated need is {required} MiB, with {available} MiB available for allocation.",
