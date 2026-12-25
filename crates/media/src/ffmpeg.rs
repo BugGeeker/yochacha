@@ -162,6 +162,7 @@ impl Source {
         before: &[&str],
         after: &[&str],
         at_ms: Option<u64>,
+        stdout: Stdio,
     ) -> Result<Child> {
         let mut cmd = crate::tools::ff_command(tool);
         // 清单仅使用服务端生成的回环端口和随机凭据，不拼接客户端输入。
@@ -210,7 +211,7 @@ impl Source {
         }
         cmd.args(after)
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
+            .stdout(stdout)
             .stderr(Stdio::null())
             .kill_on_drop(true);
         let mut p = cmd.spawn()?;
@@ -247,7 +248,9 @@ impl Source {
         after: &[&str],
         at_ms: Option<u64>,
     ) -> Result<Vec<u8>> {
-        let mut p = self.spawn(tool, before, after, at_ms).await?;
+        let mut p = self
+            .spawn(tool, before, after, at_ms, Stdio::piped())
+            .await?;
         let mut data = Vec::new();
         let max = 16 * 1024 * 1024;
         p.stdout
@@ -376,6 +379,7 @@ impl Source {
                     "pipe:1",
                 ],
                 None,
+                Stdio::piped(),
             )
             .await?;
         let mut data = Vec::new();
@@ -529,13 +533,48 @@ impl Source {
                 "high",
             ])
         }
-        args.extend([
-            "-c:a",
-            "aac",
-            "-b:a",
-            "128k",
-            "-ac",
+        args.extend(["-c:a", "aac", "-b:a", "128k", "-ac", "2"]);
+        let before = [
+            "-xerror",
+            "-threads",
+            encoder.decode_threads(),
+            "-filter_threads",
             "2",
+        ];
+        // A standalone MP4 needs a populated sample table at the front.
+        // Let the muxer reopen the same, unpublished inode for its second pass.
+        // No filesystem path from the library or the client reaches FFmpeg.
+        #[cfg(target_os = "linux")]
+        if let Some(output) = writer.plain_output()? {
+            args.extend([
+                "-movflags",
+                "+faststart",
+                "-f",
+                "mp4",
+                "-y",
+                "/proc/self/fd/1",
+            ]);
+            let mut child = self
+                .spawn("ffmpeg", &before, &args, None, output.into())
+                .await?;
+            let mut poll = tokio::time::interval(std::time::Duration::from_millis(250));
+            let status = loop {
+                tokio::select! {
+                    status = child.wait() => break status?,
+                    _ = poll.tick() => writer.check_output_space()?,
+                }
+            };
+            if !status.success() {
+                return Err(Failure::Encode);
+            }
+            writer.hash_output().await?;
+            // Verification must decode the finished, relocated file.
+            return Ok(VideoCheck {
+                encoder,
+                decoded: None,
+            });
+        }
+        args.extend([
             "-movflags",
             "+frag_keyframe+empty_moov+default_base_moof",
             "-f",
@@ -543,18 +582,7 @@ impl Source {
             "pipe:1",
         ]);
         let mut p = self
-            .spawn(
-                "ffmpeg",
-                &[
-                    "-xerror",
-                    "-threads",
-                    encoder.decode_threads(),
-                    "-filter_threads",
-                    "2",
-                ],
-                &args,
-                None,
-            )
+            .spawn("ffmpeg", &before, &args, None, Stdio::piped())
             .await?;
         let mut stdout = p.stdout.take().ok_or(Failure::Encode)?;
         let mut check = match encoder {

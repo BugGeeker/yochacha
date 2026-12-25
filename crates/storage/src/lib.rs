@@ -1,5 +1,7 @@
 //! 不可变文件。每个完整块独立认证，末尾是认证后的格式、块长和明文总长度。
 mod layout;
+#[cfg(target_os = "linux")]
+mod seekable;
 pub use layout::{Migration, PREFIX_DIRS, SnapshotReader, open_object};
 use sha2::{Digest, Sha256};
 use std::{
@@ -42,6 +44,8 @@ impl Store {
             pending,
             #[cfg(unix)]
             reserve: 0,
+            #[cfg(target_os = "linux")]
+            seekable: false,
             id: id.to_owned(),
             key,
             hash: Sha256::new(),
@@ -122,6 +126,8 @@ pub struct Writer {
     pending: layout::Pending,
     #[cfg(unix)]
     reserve: u64,
+    #[cfg(target_os = "linux")]
+    seekable: bool,
     key: Option<Key>,
     id: String,
     hash: Sha256,
@@ -136,6 +142,10 @@ impl Writer {
     }
 
     pub async fn push(&mut self, mut data: &[u8]) -> Result<()> {
+        #[cfg(target_os = "linux")]
+        if self.seekable {
+            return Err(Error::Invalid);
+        }
         self.hash.update(data);
         while !data.is_empty() {
             let n = (BLOCK - self.buf.len()).min(data.len());
@@ -147,20 +157,25 @@ impl Writer {
         }
         Ok(())
     }
+    #[cfg(unix)]
+    fn check_space(&self, bytes: usize) -> Result<()> {
+        if self.reserve != 0 {
+            // Check the open file, including the last block and encryption footer.
+            let stat = rustix::fs::fstatvfs(&self.file).map_err(io::Error::from)?;
+            let free = (stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64);
+            let need = (bytes + OVERHEAD + FOOTER) as u64;
+            if free < self.reserve.saturating_add(need) {
+                return Err(io::Error::from(io::ErrorKind::StorageFull).into());
+            }
+        }
+        Ok(())
+    }
     async fn chunk(&mut self) -> Result<()> {
         if self.buf.is_empty() {
             return Ok(());
         }
         #[cfg(unix)]
-        if self.reserve != 0 {
-            // Check the open file, including the last block and encryption footer.
-            let stat = rustix::fs::fstatvfs(&self.file).map_err(io::Error::from)?;
-            let free = (stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64);
-            let need = (self.buf.len() + OVERHEAD + FOOTER) as u64;
-            if free < self.reserve.saturating_add(need) {
-                return Err(io::Error::from(io::ErrorKind::StorageFull).into());
-            }
-        }
+        self.check_space(self.buf.len())?;
         if let Some(k) = self.key.as_ref() {
             let encrypted = seal(
                 k,
