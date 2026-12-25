@@ -3047,7 +3047,7 @@ checksum = "7a5a4b21e1a62b67a2970e6831bc091d7b87e119e7f9791aef9702e3bef04448"
 
 [[package]]
 name = "yo-crypto"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "argon2",
  "base64",
@@ -3059,7 +3059,7 @@ dependencies = [
 
 [[package]]
 name = "yo-domain"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "serde",
  "thiserror",
@@ -3067,7 +3067,7 @@ dependencies = [
 
 [[package]]
 name = "yo-media"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "avif-serialize",
  "image",
@@ -3083,7 +3083,7 @@ dependencies = [
 
 [[package]]
 name = "yo-storage"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "rustix",
  "sha2 0.10.9",
@@ -3098,7 +3098,7 @@ dependencies = [
 
 [[package]]
 name = "yochacha"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "async-stream",
  "axum",
