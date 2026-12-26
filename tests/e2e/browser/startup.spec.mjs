@@ -146,11 +146,14 @@ test("保护脚本失效、可选能力缺失或后端离线不阻止应用接�
     Object.defineProperty(navigator, "serviceWorker", { value: undefined }),
   );
   await page.goto(service.base);
-  await expect(page.locator("#app main")).toContainText("连接暂时中断");
+  const offline = page.getByRole("alertdialog", { name: "连接暂时中断" });
+  await expect(offline).toBeVisible();
+  await expect(page.locator("#app main")).toBeVisible();
   await expect(page.locator("#startup")).toHaveCount(0);
   await page.unroute(guard);
   await page.reload();
-  await expect(page.locator("#app main")).toContainText("连接暂时中断");
+  await expect(offline).toBeVisible();
+  await expect(page.locator("#app main")).toBeVisible();
   await expect(page.locator("#startup")).toHaveCount(0);
 });
 

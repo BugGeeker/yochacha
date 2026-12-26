@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { defineAsyncComponent, watch } from "vue";
+import { computed, defineAsyncComponent, watch } from "vue";
 import { distributionNotice } from "./features/media/distribution";
 import { progress } from "./features/backup/progress";
 import { Notice, Meter, Button, EyeOff, LockKeyhole, Mark } from "@yochacha/ui";
 import { RouterView } from "vue-router";
 import { provideImageVisibility } from "./shared/imageVisibility";
 import { useSession } from "./app/session/useSession";
+import OfflineDialog from "./app/session/OfflineDialog.vue";
 import "./style.css";
 const LogoutDialog = defineAsyncComponent(
   () => import("./app/session/LogoutDialog.vue"),
@@ -16,11 +17,11 @@ const Access = defineAsyncComponent(
 const {
   connected,
   retry,
+  offline,
   status,
   renamed,
   masked,
   checking,
-  reconnecting,
   leaving,
   failure,
   pulse,
@@ -35,6 +36,11 @@ const {
   leave,
 } = useSession();
 provideImageVisibility(status);
+const offlineTitle = computed(() =>
+  failure.value && connected.value && status.value
+    ? "请检查操作结果"
+    : "连接暂时中断",
+);
 // Keep the page and its scroll position mounted during a brief check. Cover
 // teleported dialogs too, and only reveal the DOM after Vue applies the result.
 watch(
@@ -82,30 +88,11 @@ watch(
       :value="Math.floor((100 * task.done) / task.total)"
     />
   </main>
-  <main v-else-if="connected === false || failure" class="center stack">
-    <Mark />
-    <h1>
-      {{ connected && status ? $t("请检查操作结果") : $t("连接暂时中断") }}
-    </h1>
-    <Notice tone="error">{{
-      $t(failure || "请检查画廊服务是否在线。")
-    }}</Notice>
-    <Button
-      @click="
-        retry();
-        refresh();
-      "
-      >{{ $t("重新连接") }}</Button
-    >
-  </main>
-  <!-- After a disconnect, wait for status before mounting any account data.
-       Shared views must also reload their grant on an ordinary return. -->
+  <!-- Wait for the initial status before mounting account data. Shared
+       views must also reload their grant on an ordinary return. -->
   <main
     v-else-if="
-      !status ||
-      leaving ||
-      reconnecting ||
-      (checking && !masked && $route.name === 'shared')
+      !status || leaving || (checking && !masked && $route.name === 'shared')
     "
     class="center"
   >
@@ -155,6 +142,15 @@ watch(
     v-if="confirmLogout"
     v-model:open="confirmLogout"
     @confirm="leave(false)"
+  />
+  <OfflineDialog
+    v-if="offline"
+    :title="$t(offlineTitle)"
+    :message="$t(failure || '请检查画廊服务是否在线。')"
+    @retry="
+      retry();
+      refresh();
+    "
   />
 </template>
 

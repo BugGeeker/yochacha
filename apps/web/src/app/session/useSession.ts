@@ -43,6 +43,9 @@ export function useSession() {
   const { connected, retry } = useHealth(() => {
     if (statusFailed) void refresh();
   });
+  const offline = computed(
+    () => connected.value === false || reconnecting.value || !!failure.value,
+  );
   const { maintenance, restoring, task } = useMaintenance(
     status,
     failure,
@@ -127,7 +130,7 @@ export function useSession() {
       if (ticket !== seq) return;
       statusFailed = true;
       failure.value = message(e);
-      automatic();
+      checking.value = false;
     }
   }
   // Refresh the release tag and storage eligibility on settings navigation. A failed optional
@@ -151,12 +154,17 @@ export function useSession() {
       }
     },
   );
+  function reconnect() {
+    checking.value = false;
+    if (connected.value === false) void retry();
+    else void refresh();
+  }
   watch(connected, (ok) => {
-    if (ok) recheck();
+    if (ok) reconnect();
     else {
       seq++;
       reconnecting.value = true;
-      automatic();
+      checking.value = false;
     }
   });
   function end() {
@@ -263,11 +271,11 @@ export function useSession() {
           favorites: () => window.dispatchEvent(new Event("favorites-changed")),
           disconnected() {
             if (restoring.value) return;
-            automatic();
+            reconnecting.value = true;
             void refresh();
           },
           reconnected: () => {
-            recheck();
+            reconnect();
             window.dispatchEvent(new Event("favorites-changed"));
           },
         }),
@@ -277,11 +285,11 @@ export function useSession() {
   return {
     connected,
     retry,
+    offline,
     status,
     renamed,
     masked,
     checking,
-    reconnecting,
     leaving: computed(() => mask.value === "leaving"),
     failure,
     pulse,

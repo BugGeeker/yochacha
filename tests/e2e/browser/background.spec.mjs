@@ -119,7 +119,7 @@ test("后台隐藏开关独立保存，返回缓存保留位置，手动隐藏�
   }
 });
 
-test("事件流重连先校验，迟到的响应不能解除主动隐藏或跨设备锁定", async ({
+test("事件流重连不打断当前页面，迟到的响应不能解除主动隐藏或跨设备锁定", async ({
   page,
   browser,
 }) => {
@@ -150,9 +150,8 @@ test("事件流重连先校验，迟到的响应不能解除主动隐藏或跨�
     const initialCheck = page.waitForResponse(status);
     await stream("open");
     await initialCheck;
-    await expect(resume).toBeVisible();
-    await resume.click();
     await expect(view).toBeVisible();
+    await expect(resume).toHaveCount(0);
     await api(
       "admin/settings",
       { hours: 24, encrypted: false, autoHideGallery: false },
@@ -167,8 +166,10 @@ test("事件流重连先校验，迟到的响应不能解除主动隐藏或跨�
     );
     await stream("error");
     await expect(button(page, "重新连接")).toBeVisible();
+    await expect(view).toBeVisible();
     await stream("open");
     await expect(view).toBeVisible();
+    await expect(button(page, "重新连接")).toHaveCount(0);
     await expect(resume).toHaveCount(0);
     const pending = page.waitForRequest(status);
     await page.route(
@@ -182,7 +183,8 @@ test("事件流重连先校验，迟到的响应不能解除主动隐藏或跨�
     );
     await stream("error");
     await pending;
-    await expect(view).toBeHidden();
+    await expect(view).toBeVisible();
+    await expect(button(page, "重新连接")).toBeVisible();
     await page.keyboard.press("Shift+Escape");
     const finished = page.waitForResponse(status);
     release.resolve();
@@ -210,7 +212,7 @@ test("事件流重连先校验，迟到的响应不能解除主动隐藏或跨�
   }
 });
 
-test("后台健康检查中断，恢复时须等待会话校验，不能沿用已失效的登录", async ({
+test("后台健康检查中断仅弹窗提醒，恢复不打断当前页面且不能沿用已失效的登录", async ({
   page,
 }) => {
   const s = await server(0);
@@ -230,6 +232,9 @@ test("后台健康检查中断，恢复时须等待会话校验，不能沿用�
     await page.route("**/api/health", (r) => r.abort(), { times: 1 });
     await page.clock.fastForward(16000);
     await expect(button(page, "重新连接")).toBeVisible();
+    // An offline probe must keep the current page mounted behind the popup.
+    await expect(view).toBeVisible();
+    await expect(page.locator(".sidebar")).toHaveCount(1);
     await page.route(status, async (r) => {
       await release.promise;
       await r.continue();
@@ -237,12 +242,14 @@ test("后台健康检查中断，恢复时须等待会话校验，不能沿用�
     const pending = page.waitForRequest(status);
     await pageEvent(page, "pageshow");
     await pending;
-    // A successful health probe must not remount the old account's gallery.
-    await expect(page.locator(".sidebar")).toHaveCount(0, { timeout: 1200 });
-    await expect(view).toBeHidden();
+    // Revalidation keeps the current page mounted until the response arrives.
+    await expect(page.locator(".sidebar")).toHaveCount(1);
+    await expect(view).toBeVisible();
+    await expect(button(page, "重新连接")).toBeVisible();
     await expect(button(page, "继续浏览")).toHaveCount(0);
     release.resolve();
     await expect(view).toBeVisible();
+    await expect(button(page, "重新连接")).toHaveCount(0);
     await pageEvent(page, "pagehide");
     await page.context().clearCookies();
     await pageEvent(page, "pageshow");
