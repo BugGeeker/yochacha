@@ -4,13 +4,15 @@ use yo_crypto::Key;
 
 pub(crate) async fn queue_repair(app: &App, id: &str) -> Result<()> {
     // A concurrent rebuild may already have replaced this id.
+    let mut tx = app.transaction().await?;
     sqlx::query(
         "INSERT OR IGNORE INTO preview_repairs(asset)
         SELECT asset FROM variants WHERE id=? AND purpose='thumb'",
     )
     .bind(id)
-    .execute(&app.db)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(())
 }
 

@@ -1,6 +1,5 @@
 use super::cursor::Key;
 use crate::http::error::Result;
-use crate::state::Tx;
 
 pub(super) struct Order<'a> {
     pub cid: &'a str,
@@ -29,7 +28,7 @@ impl Order<'_> {
 
     pub async fn walk(
         &self,
-        tx: &mut Tx<'_>,
+        tx: &mut sqlx::SqliteConnection,
         from: Option<&Key>,
         reverse: bool,
         limit: i64,
@@ -63,7 +62,7 @@ impl Order<'_> {
             if let Some(key) = boundary.take() {
                 query = query.bind(key.position).bind(&key.id);
             }
-            let rows = query.fetch_all(&mut **tx).await?;
+            let rows = query.fetch_all(&mut *tx).await?;
             keys.extend(rows.into_iter().map(|(position, id)| Key {
                 group,
                 position,
@@ -78,7 +77,7 @@ impl Order<'_> {
 
     pub async fn around(
         &self,
-        tx: &mut Tx<'_>,
+        tx: &mut sqlx::SqliteConnection,
         id: &str,
         total: i64,
         limit: i64,
@@ -86,7 +85,7 @@ impl Order<'_> {
         let (index, column, class) = self.columns();
         let Some((position,media)) = sqlx::query_as::<_,(i64,i64)>(sqlx::AssertSqlSafe(format!(
             "SELECT {column},media_class FROM collection_items WHERE collection=? AND asset=? AND media_class>=0"
-        ))).bind(self.cid).bind(id).fetch_optional(&mut **tx).await? else {
+        ))).bind(self.cid).bind(id).fetch_optional(&mut *tx).await? else {
             // A removed anchor must not disclose whether the asset exists elsewhere.
             return Ok((0,self.walk(tx,None,false,limit).await?));
         };
@@ -105,7 +104,7 @@ impl Order<'_> {
         .bind(group)
         .bind(position)
         .bind(id)
-        .fetch_one(&mut **tx)
+        .fetch_one(&mut *tx)
         .await?;
         if group != groups[0] {
             rank += sqlx::query_scalar::<_, i64>(
@@ -113,7 +112,7 @@ impl Order<'_> {
             )
             .bind(self.cid)
             .bind(groups[0])
-            .fetch_one(&mut **tx)
+            .fetch_one(&mut *tx)
             .await?;
         }
         let start = (rank - limit / 2).clamp(0, (total - limit).max(0));

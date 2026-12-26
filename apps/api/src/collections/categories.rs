@@ -2,7 +2,7 @@ use crate::{
     auth::User,
     gallery::title,
     http::error::{Reply, Result, Success, bad, missing, ok},
-    state::{App, Tx, id},
+    state::{App, id},
 };
 use axum::{
     Json,
@@ -26,7 +26,11 @@ fn preset(value: &str) -> bool {
     matches!(value, "photo" | "comic" | "book" | "periodical")
 }
 
-pub(crate) async fn validate(tx: &mut Tx<'_>, owner: &str, category: Option<&str>) -> Result<()> {
+pub(crate) async fn validate(
+    tx: &mut sqlx::SqliteConnection,
+    owner: &str,
+    category: Option<&str>,
+) -> Result<()> {
     if let Some(value) = category
         && !value.is_empty()
         && !preset(value)
@@ -34,7 +38,7 @@ pub(crate) async fn validate(tx: &mut Tx<'_>, owner: &str, category: Option<&str
         sqlx::query("SELECT 1 FROM library_categories WHERE owner=? AND id=?")
             .bind(owner)
             .bind(value)
-            .fetch_one(&mut **tx)
+            .fetch_one(&mut *tx)
             .await?;
     }
     Ok(())

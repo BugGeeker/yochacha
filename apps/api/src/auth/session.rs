@@ -221,10 +221,12 @@ pub(super) fn remember(
 pub(super) async fn logout(State(app): State<App>, h: HeaderMap) -> Result<Response> {
     let _gate = app.gate.lock().await;
     if let Some(t) = cookie(&h, app.secure) {
+        let mut tx = app.transaction().await?;
         sqlx::query("DELETE FROM login_sessions WHERE token=?")
             .bind(&t)
-            .execute(&app.db)
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
         if let Some(u) = app.sessions.write().await.remove(&t) {
             u.cancel.cancel()
         }
@@ -307,7 +309,15 @@ pub async fn revoke(app: &App, uid: &str) {
         }
     });
     drop(grants);
-    if sqlx::query("UPDATE jobs SET state='waiting' WHERE state IN ('running','pending') AND asset IN (SELECT id FROM assets WHERE owner=?)").bind(uid).execute(&app.db).await.is_err(){tracing::warn!("等待授权状态将在下次调度时修正")}
+    let written = async {
+        let mut tx = app.transaction().await?;
+        sqlx::query("UPDATE jobs SET state='waiting' WHERE state IN ('running','pending') AND asset IN (SELECT id FROM assets WHERE owner=?)").bind(uid).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok::<_, crate::http::error::Error>(())
+    }.await;
+    if written.is_err() {
+        tracing::warn!("等待授权状态将在下次调度时修正")
+    }
 }
 
 #[utoipa::path(
@@ -319,10 +329,12 @@ pub async fn revoke(app: &App, uid: &str) {
 pub(super) async fn lock(State(app): State<App>, Session(u): Session) -> Reply {
     let _gate = app.gate.lock().await;
     u.check()?;
+    let mut tx = app.transaction().await?;
     sqlx::query("UPDATE users SET epoch=epoch+1 WHERE id=?")
         .bind(&u.id)
-        .execute(&app.db)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     revoke(&app, &u.id).await;
     ok()
 }
@@ -358,12 +370,17 @@ pub async fn reap(app: App) {
             }
         });
         drop(gate);
-        if sqlx::query("DELETE FROM login_sessions WHERE expires<=?")
-            .bind(now())
-            .execute(&app.db)
-            .await
-            .is_err()
-        {
+        let cleaned = async {
+            let mut tx = app.transaction().await?;
+            sqlx::query("DELETE FROM login_sessions WHERE expires<=?")
+                .bind(now())
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            Ok::<_, crate::http::error::Error>(())
+        }
+        .await;
+        if cleaned.is_err() {
             tracing::warn!("登录会话清理失败");
         }
         app.fnos.reap();
@@ -372,21 +389,22 @@ pub async fn reap(app: App) {
         jobs::expire(&app).await;
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
         app.media_activity.maintain(&app).await;
-        if sqlx::query("DELETE FROM zip_downloads WHERE expires<=?")
-            .bind(now())
-            .execute(&app.db)
-            .await
-            .is_err()
-        {
-            tracing::warn!("下载清单清理失败");
+        let cleaned = async {
+            let mut tx = app.transaction().await?;
+            sqlx::query("DELETE FROM zip_downloads WHERE expires<=?")
+                .bind(now())
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM organize_receipts WHERE expires<=?")
+                .bind(now())
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            Ok::<_, crate::http::error::Error>(())
         }
-        if sqlx::query("DELETE FROM organize_receipts WHERE expires<=?")
-            .bind(now())
-            .execute(&app.db)
-            .await
-            .is_err()
-        {
-            tracing::warn!("整理回执清理失败");
+        .await;
+        if cleaned.is_err() {
+            tracing::warn!("下载清单或整理回执清理失败");
         }
         let mut attempts = app.attempts.lock().await;
         prune_attempts(&mut attempts, Instant::now());

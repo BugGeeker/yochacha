@@ -70,10 +70,12 @@ pub(in crate::jobs) async fn repair(
         return Err(crate::jobs::resources::LOW_MEMORY);
     }
     if result.is_err() {
+        let mut tx = app.transaction().await?;
         sqlx::query("UPDATE preview_repairs SET failed=1 WHERE asset=?")
             .bind(a)
-            .execute(&app.db)
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
     } else if let Some(id) = old {
         retired.push(id.to_owned());
     }

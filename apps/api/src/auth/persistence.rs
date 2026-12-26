@@ -2,7 +2,7 @@
 //! All writes and cache misses serialize with account changes under App::gate.
 use super::{Step, User, digest};
 use crate::http::error::{Result, expired};
-use crate::state::{App, Tx, now};
+use crate::state::{App, WriteTx, now};
 use ring::hmac;
 use sqlx::Row;
 use tokio_util::sync::CancellationToken;
@@ -33,7 +33,7 @@ pub(super) async fn issue(
     app: &App,
     user: &mut User,
     previous: Option<String>,
-    mut tx: Tx<'_>,
+    mut tx: WriteTx,
 ) -> Result<String> {
     let raw = crypto::encode(&crypto::random());
     let token = digest(&raw);

@@ -227,15 +227,15 @@ pub async fn run(app: &App, a: &str, g: &Grant) -> Result<()> {
     }
     Ok(())
 }
-async fn retire(tx: &mut crate::state::Tx<'_>, asset: &str, id: &str) -> Result<()> {
+async fn retire(tx: &mut sqlx::SqliteConnection, asset: &str, id: &str) -> Result<()> {
     sqlx::query("DELETE FROM variants WHERE id=? AND asset=? RETURNING id")
         .bind(id)
         .bind(asset)
-        .fetch_one(&mut **tx)
+        .fetch_one(&mut *tx)
         .await?;
     sqlx::query("INSERT OR IGNORE INTO staging VALUES(?)")
         .bind(id)
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
     Ok(())
 }
@@ -289,10 +289,12 @@ pub(super) async fn resample(
         };
         if analysis.quality < quality + cover::IMPROVEMENT {
             g.check()?;
+            let mut tx = app.transaction().await?;
             sqlx::query("UPDATE cover_analysis SET phase='ready' WHERE thumb=?")
                 .bind(old)
-                .execute(&app.db)
+                .execute(&mut *tx)
                 .await?;
+            tx.commit().await?;
             return Ok(false);
         }
         t.save("thumb", "image/webp", &thumb, Some(old)).await?;

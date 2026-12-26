@@ -2,7 +2,7 @@ use super::{Card, item, title};
 use crate::{
     auth::User,
     http::error::{Id, Reply, Result, Success, bad, missing, ok},
-    state::{App, Tx, id},
+    state::{App, WriteTx, id},
 };
 use axum::{
     Json,
@@ -31,7 +31,7 @@ struct FavoriteName {
     name: String,
 }
 
-async fn commit(app: &App, u: &User, mut tx: Tx<'_>) -> Result<()> {
+async fn commit(app: &App, u: &User, mut tx: WriteTx) -> Result<()> {
     sqlx::query("UPDATE favorite_folders SET revision=revision+1 WHERE id=? AND owner=?")
         .bind(&u.id)
         .bind(&u.id)

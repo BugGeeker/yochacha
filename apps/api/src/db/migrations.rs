@@ -1,20 +1,19 @@
-use crate::state::Tx;
 #[cfg(test)]
 use sqlx::{Row, SqlitePool};
 
 pub(crate) const SCHEMA: i64 = 30;
 pub(crate) async fn migrate(
-    tx: &mut Tx<'_>,
+    tx: &mut sqlx::SqliteConnection,
 ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
     migrate_to(tx, SCHEMA).await
 }
 
 pub(crate) async fn migrate_to(
-    tx: &mut Tx<'_>,
+    tx: &mut sqlx::SqliteConnection,
     target: i64,
 ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let version = sqlx::query_scalar::<_, i64>("PRAGMA user_version")
-        .fetch_one(&mut **tx)
+        .fetch_one(&mut *tx)
         .await?;
     let migrations = [
         include_str!("../../migrations/001_initial.sql"),
@@ -52,7 +51,7 @@ pub(crate) async fn migrate_to(
         return Err("数据库版本较新".into());
     }
     for &sql in &migrations[version as usize..target as usize] {
-        sqlx::raw_sql(sql).execute(&mut **tx).await?;
+        sqlx::raw_sql(sql).execute(&mut *tx).await?;
     }
     Ok(())
 }

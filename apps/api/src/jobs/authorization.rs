@@ -54,14 +54,19 @@ pub async fn expire(app: &App) {
         }
     });
     for a in expired {
-        if sqlx::query(
-            "UPDATE jobs SET state='waiting' WHERE asset=? AND state IN ('pending','running')",
-        )
-        .bind(a)
-        .execute(&app.db)
-        .await
-        .is_err()
-        {
+        let written = async {
+            let mut tx = app.transaction().await?;
+            sqlx::query(
+                "UPDATE jobs SET state='waiting' WHERE asset=? AND state IN ('pending','running')",
+            )
+            .bind(&a)
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            Ok::<_, crate::http::error::Error>(())
+        }
+        .await;
+        if written.is_err() {
             tracing::warn!("任务授权已结束，写入等待状态失败")
         }
     }

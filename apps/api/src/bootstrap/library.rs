@@ -63,6 +63,7 @@ pub(crate) async fn open_library(
         sessions: Default::default(),
         grants: Default::default(),
         gate: Mutex::new(()),
+        write_lock: Arc::new(Mutex::new(())),
         resources,
         zip_backfill: Default::default(),
         reading_skips: Default::default(),

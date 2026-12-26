@@ -5,7 +5,7 @@ mod keys;
 use super::{Card, item};
 use crate::auth::User;
 use crate::http::error::{Result, bad, conflict};
-use crate::state::{App, Tx};
+use crate::state::App;
 use axum::{
     Json,
     extract::{Path, Query, State},
@@ -134,7 +134,7 @@ pub(super) async fn read(
     }))
 }
 
-async fn header(tx: &mut Tx<'_>, cid: &str, grant: Option<&str>) -> Result<Card> {
+async fn header(tx: &mut sqlx::SqliteConnection, cid: &str, grant: Option<&str>) -> Result<Card> {
     let row=sqlx::query("WITH card AS MATERIALIZED (SELECT * FROM collection_cards WHERE id=?1)
         SELECT c.id,c.category,c.title,'collection' kind,NULL creator,c.issue,c.studio,s.name studio_name,NULL author,c.effective cover,
           (SELECT count(*) FROM collection_items WHERE collection=c.id AND media_class>=0) n,
@@ -142,7 +142,7 @@ async fn header(tx: &mut Tx<'_>, cid: &str, grant: Option<&str>) -> Result<Card>
           v.id thumbnail,f.x fx,f.y fy,NULL width,NULL height,NULL duration,NULL filename
         FROM card c LEFT JOIN studios s ON s.id=c.studio AND s.owner=c.owner
         LEFT JOIN variants v ON v.asset=c.effective AND v.purpose='thumb'
-        LEFT JOIN cover_analysis f ON f.thumb=v.id").bind(cid).fetch_one(&mut **tx).await?;
+        LEFT JOIN cover_analysis f ON f.thumb=v.id").bind(cid).fetch_one(&mut *tx).await?;
     let mut card = item(&row, grant);
     if grant.is_none() {
         let creators = crate::collections::credits::read(tx, cid).await?;
@@ -154,7 +154,11 @@ async fn header(tx: &mut Tx<'_>, cid: &str, grant: Option<&str>) -> Result<Card>
     Ok(card)
 }
 
-async fn cards(tx: &mut Tx<'_>, keys: &[Key], grant: Option<&str>) -> Result<Vec<Card>> {
+async fn cards(
+    tx: &mut sqlx::SqliteConnection,
+    keys: &[Key],
+    grant: Option<&str>,
+) -> Result<Vec<Card>> {
     let ids: Vec<_> = keys.iter().map(|k| &k.id).collect();
     let rows=sqlx::query(
         "SELECT a.id,a.name filename,a.title,a.kind,a.category,a.pdf_pages,a.publication_year,a.edition,a.author,a.width,a.height,a.duration,a.id cover,1 n,
@@ -165,6 +169,6 @@ async fn cards(tx: &mut Tx<'_>, keys: &[Key], grant: Option<&str>) -> Result<Vec
          LEFT JOIN variants v ON v.asset=a.id AND v.purpose='thumb'
          LEFT JOIN cover_analysis f ON f.thumb=v.id
          WHERE a.visible=1 ORDER BY page.key"
-    ).bind(serde_json::to_string(&ids).unwrap()).fetch_all(&mut **tx).await?;
+    ).bind(serde_json::to_string(&ids).unwrap()).fetch_all(&mut *tx).await?;
     Ok(rows.iter().map(|r| item(r, grant)).collect())
 }

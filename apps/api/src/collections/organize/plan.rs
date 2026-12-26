@@ -4,7 +4,6 @@ use crate::{
     collections::credits::{self, CreditInput},
     gallery::title,
     http::error::{Result, bad, conflict},
-    state::Tx,
     studios,
 };
 use base64::Engine;
@@ -59,13 +58,13 @@ pub(super) struct Plan {
 
 // Read members in the same effective order as downloads and gallery detail.
 // A pending append may exist before any collection_items row is reserved.
-async fn read(tx: &mut Tx<'_>, owner: &str, id: &str) -> Result<Album> {
+async fn read(tx: &mut sqlx::SqliteConnection, owner: &str, id: &str) -> Result<Album> {
     let row=sqlx::query("SELECT c.title,c.cover,c.issue,c.studio,c.category,c.revision,s.name studio_name,
         CASE WHEN c.order_mode='global' AND l.presentation IN ('comic','periodical') THEN 'series'
              WHEN c.order_mode='global' THEN (SELECT video_position FROM settings) ELSE c.order_mode END ordering
         FROM collections c JOIN collection_layout l ON l.id=c.id
         LEFT JOIN studios s ON s.id=c.studio AND s.owner=c.owner WHERE c.id=? AND c.owner=?")
-        .bind(id).bind(owner).fetch_one(&mut **tx).await?;
+        .bind(id).bind(owner).fetch_one(&mut *tx).await?;
     let order: String = row.get("ordering");
     let pending: bool = sqlx::query_scalar(
         "SELECT EXISTS(
@@ -77,7 +76,7 @@ async fn read(tx: &mut Tx<'_>, owner: &str, id: &str) -> Result<Album> {
     )
     .bind(id)
     .bind(owner)
-    .fetch_one(&mut **tx)
+    .fetch_one(&mut *tx)
     .await?;
     if pending {
         return Err(conflict(
@@ -88,17 +87,17 @@ async fn read(tx: &mut Tx<'_>, owner: &str, id: &str) -> Result<Album> {
         WHERE i.collection=?1 AND a.owner=?2 AND a.visible=1 ORDER BY
         CASE WHEN ?3 IN ('first','last') THEN (a.kind='video')=(?3='last') ELSE 0 END,
         CASE WHEN ?3='manual' THEN i.position WHEN ?3='series' THEN i.series_position ELSE i.original_position END,i.asset")
-        .bind(id).bind(owner).bind(&order).fetch_all(&mut **tx).await?;
+        .bind(id).bind(owner).bind(&order).fetch_all(&mut *tx).await?;
     let tags = sqlx::query_scalar(
         "SELECT name FROM tags WHERE kind='collection' AND owner=? AND target=? ORDER BY name",
     )
     .bind(owner)
     .bind(id)
-    .fetch_all(&mut **tx)
+    .fetch_all(&mut *tx)
     .await?;
     let grants = sqlx::query_as("SELECT s.id,s.recipient,u.username FROM shares s JOIN users u ON u.id=s.recipient WHERE s.collection=? ORDER BY s.id")
         .bind(id)
-        .fetch_all(&mut **tx)
+        .fetch_all(&mut *tx)
         .await?;
     let (creator_ids, creators) = credits::read(tx, id)
         .await?
@@ -127,7 +126,7 @@ async fn read(tx: &mut Tx<'_>, owner: &str, id: &str) -> Result<Album> {
 }
 
 async fn edit(
-    tx: &mut Tx<'_>,
+    tx: &mut sqlx::SqliteConnection,
     owner: &str,
     info: &mut OrganizeInfo,
     m: &OrganizeMetadata,
@@ -146,7 +145,7 @@ async fn edit(
                 sqlx::query_scalar("SELECT name FROM studios WHERE owner=? AND id=?")
                     .bind(owner)
                     .bind(id)
-                    .fetch_one(&mut **tx)
+                    .fetch_one(&mut *tx)
                     .await?,
             ),
             None => None,
@@ -158,7 +157,7 @@ async fn edit(
                 sqlx::query_scalar("SELECT name FROM studios WHERE owner=? AND name=?")
                     .bind(owner)
                     .bind(name.trim())
-                    .fetch_optional(&mut **tx)
+                    .fetch_optional(&mut *tx)
                     .await?
                     .unwrap_or_else(|| name.trim().to_owned()),
             ),
@@ -173,7 +172,7 @@ async fn edit(
                 sqlx::query_scalar("SELECT name FROM creators WHERE owner=? AND id=?")
                     .bind(owner)
                     .bind(id)
-                    .fetch_one(&mut **tx)
+                    .fetch_one(&mut *tx)
                     .await?
             }
             CreditInput::Name(n) => n,
@@ -223,7 +222,11 @@ impl<'a> Membership<'a> {
     }
 }
 
-pub(super) async fn build(tx: &mut Tx<'_>, u: &User, req: &OrganizeRequest) -> Result<Plan> {
+pub(super) async fn build(
+    tx: &mut sqlx::SqliteConnection,
+    u: &User,
+    req: &OrganizeRequest,
+) -> Result<Plan> {
     use OrganizeRequest::*;
     let (ids, target, selected, keep) = match req {
         Merge {

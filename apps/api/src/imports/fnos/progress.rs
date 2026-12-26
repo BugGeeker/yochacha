@@ -1,6 +1,6 @@
 use crate::{
     http::error::{BUSY, DATABASE, FULL, Result},
-    state::{App, Tx},
+    state::App,
 };
 use serde::Serialize;
 use sqlx::Row;
@@ -91,7 +91,7 @@ fn cause(state: &str, message: Option<&str>) -> Option<FnosCause> {
 
 pub(super) async fn page(
     app: &App,
-    tx: &mut Tx<'_>,
+    tx: &mut sqlx::SqliteConnection,
     owner: &str,
     history: Option<bool>,
     offset: u32,
@@ -109,7 +109,7 @@ pub(super) async fn page(
     .bind(0_i64)
     .bind(history)
     .bind(offset)
-    .fetch_all(&mut **tx)
+    .fetch_all(&mut *tx)
     .await?;
     let active = serde_json::json!(app.fnos.active_inputs(owner)).to_string();
     let mut tasks = Vec::new();
@@ -144,7 +144,7 @@ pub(super) async fn page(
             )
             .bind(&id)
             .bind(owner)
-            .fetch_all(&mut **tx)
+            .fetch_all(&mut *tx)
             .await?
         } else {
             sqlx::query(
@@ -174,7 +174,7 @@ pub(super) async fn page(
             .bind(&id)
             .bind(&active)
             .bind(owner)
-            .fetch_all(&mut **tx)
+            .fetch_all(&mut *tx)
             .await?
         };
         let mut accounted = 0;
@@ -216,7 +216,7 @@ pub(super) async fn page(
             WHERE f.task=?1 AND a.owner=?2 AND f.submitted=0 AND f.reason IS NULL AND a.kind='image'
             AND (a.id IN (SELECT value FROM json_each(?3)) OR EXISTS(SELECT 1 FROM fnos_ready WHERE asset=a.id))
             ORDER BY ready,f.ordinal LIMIT 32")
-            .bind(&id).bind(owner).bind(&active).fetch_all(&mut **tx).await?;
+            .bind(&id).bind(owner).bind(&active).fetch_all(&mut *tx).await?;
             for (asset, title, ready) in items {
                 if let Some(stage) = if ready {
                     Some(crate::jobs::JobStage::Ready)

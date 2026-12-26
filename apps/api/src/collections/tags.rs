@@ -1,7 +1,7 @@
 use crate::auth::User;
 use crate::gallery::title;
 use crate::http::error::{Reply, Result, Success, bad, ok};
-use crate::state::{App, Tx};
+use crate::state::App;
 use axum::Json;
 use axum::extract::{Path, State};
 use serde::Deserialize;
@@ -64,7 +64,7 @@ pub(super) async fn tags(app: &App, u: &User, target: &str, kind: &str, t: Tags)
 }
 
 pub(super) async fn write_tags(
-    tx: &mut Tx<'_>,
+    tx: &mut sqlx::SqliteConnection,
     owner: &str,
     target: &str,
     kind: &str,
@@ -77,7 +77,7 @@ pub(super) async fn write_tags(
         .bind(owner)
         .bind(target)
         .bind(kind)
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
     for name in names {
         if name.contains(',') || name.len() > 128 {
@@ -88,7 +88,7 @@ pub(super) async fn write_tags(
             .bind(target)
             .bind(kind)
             .bind(title(&name)?)
-            .execute(&mut **tx)
+            .execute(&mut *tx)
             .await?;
     }
     Ok(())

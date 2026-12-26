@@ -2,7 +2,7 @@ use crate::auth::User;
 use crate::gallery::title;
 use crate::http::error::{Id, Reply, Result, Success, bad, ok};
 use crate::profiles::{BODY_LIMIT, Directory, Profile, ProfileEdit, Removal};
-use crate::state::{App, Tx, id};
+use crate::state::{App, id};
 use axum::{
     Json,
     extract::{Path, Query, State},
@@ -74,7 +74,7 @@ async fn remove(
 
 // Validate owner even for identifiers read from pending imports.
 pub async fn validate(
-    tx: &mut Tx<'_>,
+    tx: &mut sqlx::SqliteConnection,
     owner: &str,
     sid: Option<&str>,
     name: Option<&str>,
@@ -86,7 +86,7 @@ pub async fn validate(
         sqlx::query("SELECT id FROM studios WHERE owner=? AND id=?")
             .bind(owner)
             .bind(sid)
-            .fetch_one(&mut **tx)
+            .fetch_one(&mut *tx)
             .await?;
     } else if let Some(name) = name {
         title(name)?;
@@ -95,7 +95,7 @@ pub async fn validate(
 }
 
 pub async fn resolve(
-    tx: &mut Tx<'_>,
+    tx: &mut sqlx::SqliteConnection,
     owner: &str,
     sid: Option<&str>,
     name: Option<&str>,
@@ -111,7 +111,7 @@ pub async fn resolve(
     .bind(id())
     .bind(owner)
     .bind(name.trim())
-    .fetch_one(&mut **tx)
+    .fetch_one(&mut *tx)
     .await?;
     Ok(Some(studio))
 }

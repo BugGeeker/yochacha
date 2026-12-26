@@ -2,7 +2,6 @@ use crate::{
     creators,
     http::error::{Result, bad, conflict},
     profiles::Photo,
-    state::Tx,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
@@ -24,7 +23,7 @@ impl CreditInput {
     }
 
     // Resolve existing entries without creating anything until the import commits.
-    pub(crate) async fn pin(&self, tx: &mut Tx<'_>, owner: &str) -> Result<Self> {
+    pub(crate) async fn pin(&self, tx: &mut sqlx::SqliteConnection, owner: &str) -> Result<Self> {
         match self {
             Self::Existing { id } => {
                 check_creator(tx, owner, id).await?;
@@ -36,7 +35,7 @@ impl CreditInput {
                     sqlx::query_scalar("SELECT id FROM creators WHERE owner=? AND name=?")
                         .bind(owner)
                         .bind(name)
-                        .fetch_optional(&mut **tx)
+                        .fetch_optional(&mut *tx)
                         .await?;
                 Ok(match existing {
                     Some(id) => Self::Existing { id },
@@ -47,11 +46,11 @@ impl CreditInput {
     }
 }
 
-async fn check_creator(tx: &mut Tx<'_>, owner: &str, id: &str) -> Result<()> {
+async fn check_creator(tx: &mut sqlx::SqliteConnection, owner: &str, id: &str) -> Result<()> {
     sqlx::query("SELECT 1 FROM creators WHERE owner=? AND id=?")
         .bind(owner)
         .bind(id)
-        .fetch_one(&mut **tx)
+        .fetch_one(&mut *tx)
         .await?;
     Ok(())
 }
@@ -63,7 +62,7 @@ pub(crate) struct Credit {
     pub avatar: Option<Photo>,
 }
 
-pub(crate) async fn read(tx: &mut Tx<'_>, cid: &str) -> Result<Vec<Credit>> {
+pub(crate) async fn read(tx: &mut sqlx::SqliteConnection, cid: &str) -> Result<Vec<Credit>> {
     let rows = sqlx::query(
         "SELECT p.id,p.name,a.id aid,a.x,a.y,a.zoom
         FROM collection_creators cc JOIN collections c ON c.id=cc.collection
@@ -72,7 +71,7 @@ pub(crate) async fn read(tx: &mut Tx<'_>, cid: &str) -> Result<Vec<Credit>> {
         WHERE cc.collection=? ORDER BY cc.position",
     )
     .bind(cid)
-    .fetch_all(&mut **tx)
+    .fetch_all(&mut *tx)
     .await?;
     Ok(rows
         .iter()
@@ -99,7 +98,7 @@ pub(crate) fn names(creator: &str) -> Vec<CreditInput> {
 
 // Only called after verifying collection ownership and revision in the same write transaction.
 pub(super) async fn replace(
-    tx: &mut Tx<'_>,
+    tx: &mut sqlx::SqliteConnection,
     owner: &str,
     cid: &str,
     inputs: &[CreditInput],
@@ -107,7 +106,7 @@ pub(super) async fn replace(
     let mut seen = std::collections::HashSet::new();
     sqlx::query("DELETE FROM collection_creators WHERE collection=?")
         .bind(cid)
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
     for (position, input) in inputs.iter().enumerate() {
         let id = match input {
@@ -124,14 +123,14 @@ pub(super) async fn replace(
             .bind(cid)
             .bind(position as i64)
             .bind(id)
-            .execute(&mut **tx)
+            .execute(&mut *tx)
             .await?;
     }
     Ok(())
 }
 
 pub(super) async fn edit(
-    tx: &mut Tx<'_>,
+    tx: &mut sqlx::SqliteConnection,
     owner: &str,
     cid: &str,
     legacy: Option<String>,

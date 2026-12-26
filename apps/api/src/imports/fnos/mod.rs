@@ -8,7 +8,7 @@ mod worker;
 use crate::{
     auth::User,
     http::error::{Reply, Result, Success, denied, expired, missing, ok},
-    state::{App, Tx, now},
+    state::{App, now},
 };
 use axum::{
     Json,
@@ -240,11 +240,11 @@ async fn permission(
 // The same gate serializes the permission update and the final batch commit.
 // Never infer that a committed item is disposable just because it is not yet visible.
 pub(crate) async fn cleanup(
-    tx: &mut Tx<'_>,
+    tx: &mut sqlx::SqliteConnection,
     owner: &str,
     task: Option<&str>,
 ) -> Result<Vec<String>> {
-    let objects=sqlx::query_scalar::<_,String>("INSERT OR IGNORE INTO staging SELECT v.id FROM variants v JOIN assets a ON a.id=v.asset JOIN imports i ON i.id=a.batch WHERE i.owner=?1 AND a.owner=?1 AND i.state='open' AND i.fnos_task IS NOT NULL AND (?2 IS NULL OR i.fnos_task=?2) RETURNING id").bind(owner).bind(task).fetch_all(&mut **tx).await?;
+    let objects=sqlx::query_scalar::<_,String>("INSERT OR IGNORE INTO staging SELECT v.id FROM variants v JOIN assets a ON a.id=v.asset JOIN imports i ON i.id=a.batch WHERE i.owner=?1 AND a.owner=?1 AND i.state='open' AND i.fnos_task IS NOT NULL AND (?2 IS NULL OR i.fnos_task=?2) RETURNING id").bind(owner).bind(task).fetch_all(&mut *tx).await?;
     for stmt in [
         "DELETE FROM assets WHERE owner=?1 AND batch IN (SELECT id FROM imports WHERE owner=?1 AND state='open' AND fnos_task IS NOT NULL AND (?2 IS NULL OR fnos_task=?2))",
         "DELETE FROM imports WHERE owner=?1 AND state='open' AND fnos_task IS NOT NULL AND (?2 IS NULL OR fnos_task=?2)",
@@ -254,25 +254,29 @@ pub(crate) async fn cleanup(
         sqlx::query(stmt)
             .bind(owner)
             .bind(task)
-            .execute(&mut **tx)
+            .execute(&mut *tx)
             .await?;
     }
     Ok(objects)
 }
 
-pub(super) async fn split_failed(tx: &mut Tx<'_>, task: &str, batch: &str) -> Result<()> {
-    let failed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM assets a JOIN fnos_items f ON f.asset=a.id WHERE a.batch=? AND f.task=? AND reason IS NOT NULL)").bind(batch).bind(task).fetch_one(&mut **tx).await?;
+pub(super) async fn split_failed(
+    tx: &mut sqlx::SqliteConnection,
+    task: &str,
+    batch: &str,
+) -> Result<()> {
+    let failed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM assets a JOIN fnos_items f ON f.asset=a.id WHERE a.batch=? AND f.task=? AND reason IS NOT NULL)").bind(batch).bind(task).fetch_one(&mut *tx).await?;
     if failed {
         // Move only unfilled placeholders to a retry batch. Keep their original keys,
         // destination, and preference revision. Local upload completeness stays strict.
         let new = crate::state::id();
-        sqlx::query("INSERT INTO imports(id,owner,request,created,processing,revision,fnos_task,title) SELECT ?1,owner,?1,created,processing,revision,fnos_task,title FROM imports WHERE id=?2 AND fnos_task=?3").bind(&new).bind(batch).bind(task).execute(&mut **tx).await?;
-        sqlx::query("UPDATE assets SET batch=? WHERE batch=? AND original_size IS NULL AND id IN (SELECT asset FROM fnos_items WHERE task=? AND reason IS NOT NULL)").bind(&new).bind(batch).bind(task).execute(&mut **tx).await?;
+        sqlx::query("INSERT INTO imports(id,owner,request,created,processing,revision,fnos_task,title) SELECT ?1,owner,?1,created,processing,revision,fnos_task,title FROM imports WHERE id=?2 AND fnos_task=?3").bind(&new).bind(batch).bind(task).execute(&mut *tx).await?;
+        sqlx::query("UPDATE assets SET batch=? WHERE batch=? AND original_size IS NULL AND id IN (SELECT asset FROM fnos_items WHERE task=? AND reason IS NOT NULL)").bind(&new).bind(batch).bind(task).execute(&mut *tx).await?;
     }
     Ok(())
 }
 pub(super) async fn restore_order(
-    tx: &mut Tx<'_>,
+    tx: &mut sqlx::SqliteConnection,
     task: &str,
     asset: &str,
     cid: &str,
@@ -281,12 +285,12 @@ pub(super) async fn restore_order(
         sqlx::query_scalar("SELECT ordinal FROM fnos_items WHERE asset=? AND task=? AND retried=1")
             .bind(asset)
             .bind(task)
-            .fetch_optional(&mut **tx)
+            .fetch_optional(&mut *tx)
             .await?;
     let Some(ordinal) = row else { return Ok(()) };
-    let next:Option<i64>=sqlx::query_scalar("SELECT i.original_position FROM fnos_items f JOIN collection_items i ON i.asset=f.asset WHERE f.task=? AND f.ordinal>? AND i.collection=? ORDER BY f.ordinal LIMIT 1").bind(task).bind(ordinal).bind(cid).fetch_optional(&mut **tx).await?;
+    let next:Option<i64>=sqlx::query_scalar("SELECT i.original_position FROM fnos_items f JOIN collection_items i ON i.asset=f.asset WHERE f.task=? AND f.ordinal>? AND i.collection=? ORDER BY f.ordinal LIMIT 1").bind(task).bind(ordinal).bind(cid).fetch_optional(&mut *tx).await?;
     if let Some(pos) = next {
-        sqlx::query("UPDATE collection_items SET original_position=CASE WHEN asset=? THEN ? ELSE original_position+1 END WHERE collection=? AND original_position>=?").bind(asset).bind(pos).bind(cid).bind(pos).execute(&mut **tx).await?;
+        sqlx::query("UPDATE collection_items SET original_position=CASE WHEN asset=? THEN ? ELSE original_position+1 END WHERE collection=? AND original_position>=?").bind(asset).bind(pos).bind(cid).bind(pos).execute(&mut *tx).await?;
     }
     Ok(())
 }

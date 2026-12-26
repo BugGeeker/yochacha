@@ -6,7 +6,7 @@ use super::{Permit, access, browse, paths, progress::FnosTask, worker};
 use crate::{
     auth::User,
     http::error::{Id, Reply, Result, Success, bad, conflict, missing, ok},
-    state::{App, Tx, id, now},
+    state::{App, id, now},
 };
 use axum::{
     Json,
@@ -40,13 +40,19 @@ pub(super) struct FnosImport {
     order: Vec<usize>,
 }
 
-async fn permit(app: &App, tx: &mut Tx<'_>, u: &User, task: String, epoch: i64) -> Result<Permit> {
+async fn permit(
+    app: &App,
+    tx: &mut sqlx::SqliteConnection,
+    u: &User,
+    task: String,
+    epoch: i64,
+) -> Result<Permit> {
     let hours: i64 = sqlx::query_scalar("SELECT hours FROM settings")
-        .fetch_one(&mut **tx)
+        .fetch_one(&mut *tx)
         .await?;
     let end = yo_domain::deadline(now(), hours).ok_or_else(missing)?;
     let rows=sqlx::query("SELECT a.id,a.wrapped FROM assets a JOIN imports i ON a.batch=i.id WHERE i.fnos_task=? AND i.state='open' AND a.owner=? AND i.owner=a.owner")
-        .bind(&task).bind(&u.id).fetch_all(&mut **tx).await?;
+        .bind(&task).bind(&u.id).fetch_all(&mut *tx).await?;
     let mut keys = HashMap::new();
     for r in rows {
         let a: String = r.get("id");
@@ -59,7 +65,7 @@ async fn permit(app: &App, tx: &mut Tx<'_>, u: &User, task: String, epoch: i64) 
     .bind(end)
     .bind(&task)
     .bind(&u.id)
-    .execute(&mut **tx)
+    .execute(&mut *tx)
     .await?;
     u.check()?;
     Ok(Permit {

@@ -43,11 +43,14 @@ pub(super) async fn inspect(
     if expected.as_ref().is_some_and(|d| d != &digest) {
         return Err(yo_storage::Error::Invalid.into());
     }
+    let crc = i64::from(crc.finalize());
+    let mut tx = app.transaction().await?;
     sqlx::query("INSERT OR IGNORE INTO zip_crc(version,crc) VALUES (?,?)")
         .bind(&obj.v)
-        .bind(i64::from(crc.finalize()))
-        .execute(&app.db)
+        .bind(crc)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     Ok((digest, pixels))
 }
 

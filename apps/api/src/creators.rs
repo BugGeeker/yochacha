@@ -3,7 +3,7 @@ use crate::gallery;
 use crate::http::error::{Id, Success};
 use crate::http::error::{Reply, Result, ok};
 use crate::profiles::{BODY_LIMIT, Directory, Profile, ProfileEdit, Removal};
-use crate::state::{App, Tx, id};
+use crate::state::{App, id};
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use serde::Deserialize;
@@ -112,7 +112,7 @@ async fn remove(
 }
 
 // 在作品集的写事务内解析名称。空署名由调用方传入空数组。
-pub async fn resolve(tx: &mut Tx<'_>, owner: &str, name: &str) -> Result<String> {
+pub async fn resolve(tx: &mut sqlx::SqliteConnection, owner: &str, name: &str) -> Result<String> {
     let name = gallery::title(name)?;
     let pid = sqlx::query_scalar(
         "INSERT INTO creators(id,owner,name) VALUES(?,?,?)
@@ -121,7 +121,7 @@ pub async fn resolve(tx: &mut Tx<'_>, owner: &str, name: &str) -> Result<String>
     .bind(id())
     .bind(owner)
     .bind(name)
-    .fetch_one(&mut **tx)
+    .fetch_one(&mut *tx)
     .await?;
     Ok(pid)
 }

@@ -1,5 +1,5 @@
 use crate::http::error::Result;
-use crate::state::{App, Tx};
+use crate::state::App;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 use yo_crypto::Key;
@@ -148,10 +148,12 @@ pub(crate) async fn discard(app: &App, v: &str) -> Result<()> {
 }
 
 async fn forget(app: &App, v: &str) -> Result<()> {
+    let mut tx = app.transaction().await?;
     sqlx::query("DELETE FROM staging WHERE id=?")
         .bind(v)
-        .execute(&app.db)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -159,6 +161,7 @@ async fn forget_batch(app: &App, ids: &[&str]) -> Result<()> {
     if ids.is_empty() {
         return Ok(());
     }
+    let mut tx = app.transaction().await?;
     let mut query = sqlx::QueryBuilder::new("DELETE FROM staging WHERE id IN (");
     {
         let mut separated = query.separated(",");
@@ -167,7 +170,8 @@ async fn forget_batch(app: &App, ids: &[&str]) -> Result<()> {
         }
     }
     query.push(")");
-    query.build().execute(&app.db).await?;
+    query.build().execute(&mut *tx).await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -180,17 +184,19 @@ pub async fn stage(app: &App, v: &str, key: Option<Key>) -> Result<yo_storage::W
     } else {
         writer
     };
+    let mut tx = app.transaction().await?;
     sqlx::query("INSERT INTO staging VALUES(?)")
         .bind(v)
-        .execute(&app.db)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     Ok(writer)
 }
 
-pub async fn published(tx: &mut Tx<'_>, v: &str) -> Result<()> {
+pub async fn published(tx: &mut sqlx::SqliteConnection, v: &str) -> Result<()> {
     sqlx::query("DELETE FROM staging WHERE id=? RETURNING id")
         .bind(v)
-        .fetch_one(&mut **tx)
+        .fetch_one(&mut *tx)
         .await?;
     Ok(())
 }

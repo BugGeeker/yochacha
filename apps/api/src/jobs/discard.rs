@@ -1,6 +1,6 @@
 use crate::auth::User;
 use crate::http::error::{Reply, Result, Success, conflict, ok};
-use crate::state::{App, Tx};
+use crate::state::App;
 use axum::{
     Json,
     extract::{Path, Query, State},
@@ -152,13 +152,17 @@ async fn apply(app: App, u: User, batch: String, plan: Option<DiscardPlan>) -> R
 }
 
 // One revision per affected collection, even for batches spanning many pages.
-pub(super) async fn remove(tx: &mut Tx<'_>, u: &User, assets: &[String]) -> Result<Vec<String>> {
+pub(super) async fn remove(
+    tx: &mut sqlx::SqliteConnection,
+    u: &User,
+    assets: &[String],
+) -> Result<Vec<String>> {
     let selected = serde_json::json!(assets).to_string();
     let ids=sqlx::query_scalar::<_,String>("INSERT INTO staging SELECT id FROM variants WHERE asset IN (SELECT value FROM json_each(?)) RETURNING id")
-        .bind(&selected).fetch_all(&mut **tx).await?;
+        .bind(&selected).fetch_all(&mut *tx).await?;
     sqlx::query("UPDATE collections SET revision=revision+1, cover=CASE WHEN cover IN (SELECT value FROM json_each(?1)) THEN NULL ELSE cover END
        WHERE owner=?2 AND id IN (SELECT collection FROM collection_items WHERE asset IN (SELECT value FROM json_each(?1)))")
-        .bind(&selected).bind(&u.id).execute(&mut **tx).await?;
+        .bind(&selected).bind(&u.id).execute(&mut *tx).await?;
     sqlx::query(
         "INSERT OR REPLACE INTO cover_queue(collection)
        SELECT DISTINCT i.collection FROM collection_items i JOIN collections c ON c.id=i.collection
@@ -166,16 +170,16 @@ pub(super) async fn remove(tx: &mut Tx<'_>, u: &User, assets: &[String]) -> Resu
     )
     .bind(&selected)
     .bind(&u.id)
-    .execute(&mut **tx)
+    .execute(&mut *tx)
     .await?;
     sqlx::query("DELETE FROM tags WHERE owner=? AND target IN (SELECT value FROM json_each(?)) AND kind='asset'")
-        .bind(&u.id).bind(&selected).execute(&mut **tx).await?;
+        .bind(&u.id).bind(&selected).execute(&mut *tx).await?;
     let deleted = sqlx::query(
         "DELETE FROM assets WHERE id IN (SELECT value FROM json_each(?)) AND owner=? AND visible=0",
     )
     .bind(&selected)
     .bind(&u.id)
-    .execute(&mut **tx)
+    .execute(&mut *tx)
     .await?;
     if deleted.rows_affected() != assets.len() as u64 {
         return Err(conflict("任务范围已变更，请重新确认"));

@@ -60,6 +60,18 @@ try {
   for (const id of batch.items)
     await a("imports/" + batch.id + "/items/" + id, media, "PUT");
   await a("imports/" + batch.id + "/commit", {});
+  // Directory writes must queue behind import processing instead of surfacing
+  // SQLite busy errors or failing the active batch.
+  await Promise.all(
+    Array.from({ length: 12 }, async (_, i) => {
+      const creator = await a("creators", { name: "Concurrent creator " + i });
+      const studio = await a("studios", { name: "Concurrent studio " + i });
+      await Promise.all([
+        a("creators/" + creator.id, undefined, "DELETE"),
+        a("studios/" + studio.id, undefined, "DELETE"),
+      ]);
+    }),
+  );
   const wait = async (check) => {
     const end = Date.now() + 120000;
     do {

@@ -1,6 +1,6 @@
 //! Retention is scoped to one installed library. Each transaction sees the
 //! boundary and the rows it evicts in the same snapshot, even after a restart.
-use crate::state::{App, Tx};
+use crate::state::App;
 use sqlx::SqlitePool;
 use std::time::Duration;
 use tokio::time::sleep;
@@ -9,11 +9,11 @@ pub(crate) const FILES: i64 = 50_000;
 pub(crate) const IMPORTS: i64 = 500;
 const BATCH: i64 = 512;
 
-pub(super) async fn upgrading(tx: &mut Tx<'_>) -> sqlx::Result<bool> {
+pub(super) async fn upgrading(tx: &mut sqlx::SqliteConnection) -> sqlx::Result<bool> {
     sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM jobs WHERE state='done' AND history_owner IS NULL)",
     )
-    .fetch_one(&mut **tx)
+    .fetch_one(&mut *tx)
     .await
 }
 
@@ -29,7 +29,7 @@ async fn backfill(db: &SqlitePool) -> sqlx::Result<bool> {
     Ok(true)
 }
 
-async fn files(tx: &mut Tx<'_>, owner: &str, cap: i64) -> sqlx::Result<bool> {
+async fn files(tx: &mut sqlx::SqliteConnection, owner: &str, cap: i64) -> sqlx::Result<bool> {
     // Start from the oldest end, skipping rows that may still get a legacy notice.
     let ids = sqlx::query_scalar::<_, String>(
         "SELECT asset FROM jobs WHERE state='done' AND history_owner=?1
@@ -41,7 +41,7 @@ async fn files(tx: &mut Tx<'_>, owner: &str, cap: i64) -> sqlx::Result<bool> {
     .bind(owner)
     .bind(cap)
     .bind(BATCH)
-    .fetch_all(&mut **tx)
+    .fetch_all(&mut *tx)
     .await?;
     if ids.is_empty() {
         return Ok(false);
@@ -50,7 +50,7 @@ async fn files(tx: &mut Tx<'_>, owner: &str, cap: i64) -> sqlx::Result<bool> {
     // owner predicate here can make SQLite scan all done jobs for each batch.
     sqlx::query("DELETE FROM jobs WHERE asset IN (SELECT value FROM json_each(?))")
         .bind(serde_json::json!(ids).to_string())
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
     Ok(true)
 }
@@ -59,7 +59,7 @@ async fn files(tx: &mut Tx<'_>, owner: &str, cap: i64) -> sqlx::Result<bool> {
 // original ordinal minus the position within a batch stays constant even when
 // failed items are split into a retry batch. Fall back to the receipts if the
 // data does not support this invariant.
-async fn summarize(tx: &mut Tx<'_>, owner: &str, cap: i64) -> sqlx::Result<bool> {
+async fn summarize(tx: &mut sqlx::SqliteConnection, owner: &str, cap: i64) -> sqlx::Result<bool> {
     let tasks = sqlx::query_scalar::<_, String>(concat!(
         include_str!("fnos_history.sql"),
         "
@@ -70,7 +70,7 @@ async fn summarize(tx: &mut Tx<'_>, owner: &str, cap: i64) -> sqlx::Result<bool>
     .bind(owner)
     .bind(cap)
     .bind(0)
-    .fetch_all(&mut **tx)
+    .fetch_all(&mut *tx)
     .await?;
     // One legacy batch with inconsistent ordinals must not block other tasks.
     for task in tasks {
@@ -81,7 +81,7 @@ async fn summarize(tx: &mut Tx<'_>, owner: &str, cap: i64) -> sqlx::Result<bool>
     Ok(false)
 }
 
-async fn summarize_one(tx: &mut Tx<'_>, task: &str) -> sqlx::Result<bool> {
+async fn summarize_one(tx: &mut sqlx::SqliteConnection, task: &str) -> sqlx::Result<bool> {
     let rows = sqlx::query_as::<_, (Option<String>, i64, Option<i64>, Option<i64>, i64)>(
         "SELECT a.batch,count(*),min(f.ordinal-a.position),max(f.ordinal-a.position),
           sum(f.submitted=1 AND (a.id IS NULL OR (a.visible=1 AND (f.processed=1 OR coalesce(j.state='done',0)))))
@@ -89,7 +89,7 @@ async fn summarize_one(tx: &mut Tx<'_>, task: &str) -> sqlx::Result<bool> {
          WHERE f.task=? GROUP BY a.batch",
     )
     .bind(task)
-    .fetch_all(&mut **tx)
+    .fetch_all(&mut *tx)
     .await?;
     let mut offsets = std::collections::BTreeMap::new();
     let mut submitted = 0;
@@ -107,19 +107,19 @@ async fn summarize_one(tx: &mut Tx<'_>, task: &str) -> sqlx::Result<bool> {
         .bind(task)
         .bind(submitted)
         .bind(serde_json::json!(offsets).to_string())
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
     Ok(true)
 }
 
-async fn imports(tx: &mut Tx<'_>, owner: &str, cap: i64) -> sqlx::Result<bool> {
+async fn imports(tx: &mut sqlx::SqliteConnection, owner: &str, cap: i64) -> sqlx::Result<bool> {
     let draining = sqlx::query_as::<_, (String, bool)>(
         "SELECT id,1 FROM fnos_tasks WHERE retired=1 AND owner=?1
         UNION ALL SELECT s.task,0 FROM fnos_summary s CROSS JOIN fnos_tasks t ON t.id=s.task
           WHERE s.draining=1 AND t.owner=?1 LIMIT 1",
     )
     .bind(owner)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(&mut *tx)
     .await?;
     if let Some((id, retired)) = draining {
         for sql in [
@@ -129,7 +129,7 @@ async fn imports(tx: &mut Tx<'_>, owner: &str, cap: i64) -> sqlx::Result<bool> {
             if sqlx::query(sql)
                 .bind(&id)
                 .bind(BATCH)
-                .execute(&mut **tx)
+                .execute(&mut *tx)
                 .await?
                 .rows_affected()
                 >= BATCH as u64
@@ -140,20 +140,20 @@ async fn imports(tx: &mut Tx<'_>, owner: &str, cap: i64) -> sqlx::Result<bool> {
         if !retired {
             sqlx::query("UPDATE fnos_summary SET draining=0 WHERE task=?")
                 .bind(id)
-                .execute(&mut **tx)
+                .execute(&mut *tx)
                 .await?;
             return Ok(true);
         }
         sqlx::query("DELETE FROM fnos_summary WHERE task=?")
             .bind(&id)
-            .execute(&mut **tx)
+            .execute(&mut *tx)
             .await?;
         // imports.fnos_task and retries of the original request still need the ID.
         sqlx::query(
             "UPDATE fnos_tasks SET retired=2,error=NULL,total=0,expires=0,created=0 WHERE id=?",
         )
         .bind(id)
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
         return Ok(true);
     }
@@ -164,14 +164,14 @@ async fn imports(tx: &mut Tx<'_>, owner: &str, cap: i64) -> sqlx::Result<bool> {
     .bind(owner)
     .bind(64_i64)
     .bind(cap)
-    .fetch_all(&mut **tx)
+    .fetch_all(&mut *tx)
     .await?;
     if ids.is_empty() {
         return summarize(tx, owner, cap).await;
     }
     sqlx::query("UPDATE fnos_tasks SET retired=1 WHERE id IN (SELECT value FROM json_each(?))")
         .bind(serde_json::json!(ids).to_string())
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
     Ok(true)
 }
@@ -185,6 +185,7 @@ async fn cycle(app: &App, changed: Option<Vec<String>>) -> sqlx::Result<bool> {
             if app.backup.paused() || app.db.is_closed() {
                 return Ok(false);
             }
+            let _write = app.write_lock.lock().await;
             if !backfill(&app.db).await? {
                 break;
             }
@@ -209,6 +210,7 @@ async fn cycle(app: &App, changed: Option<Vec<String>>) -> sqlx::Result<bool> {
                 if app.backup.paused() || app.db.is_closed() {
                     return Ok(false);
                 }
+                let _write = app.write_lock.lock().await;
                 let mut tx = app.db.begin().await?;
                 let more = if fnos {
                     imports(&mut tx, &owner, IMPORTS).await?

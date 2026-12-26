@@ -38,14 +38,19 @@ pub(super) fn launch(app: App, p: Permit) {
                 ("blocked", Some(e.1))
             }
         };
-        if let Err(err) =
+        let saved = async {
+            let mut tx = app.transaction().await?;
             sqlx::query("UPDATE fnos_tasks SET state=?,error=? WHERE id=? AND state='running'")
                 .bind(state)
                 .bind(reason)
                 .bind(&p.task)
-                .execute(&app.db)
-                .await
-        {
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            Ok::<_, crate::http::error::Error>(())
+        }
+        .await;
+        if let Err(err) = saved {
             let error = crate::http::error::Error::from(err);
             app.fnos
                 .unsaved
@@ -207,12 +212,14 @@ async fn process(
             } else {
                 e.1
             };
+            let mut tx = app.transaction().await?;
             sqlx::query("UPDATE fnos_items SET reason=? WHERE task=? AND asset=? AND submitted=0")
                 .bind(reason)
                 .bind(&p.task)
                 .bind(a)
-                .execute(&app.db)
+                .execute(&mut *tx)
                 .await?;
+            tx.commit().await?;
             Ok(None)
         }
         Err(e) => {

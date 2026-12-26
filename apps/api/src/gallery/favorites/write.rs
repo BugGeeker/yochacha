@@ -10,11 +10,11 @@ pub(super) struct FavoriteChange {
     remove: Vec<String>,
 }
 
-async fn owned(tx: &mut Tx<'_>, owner: &str, folder: &str) -> Result<()> {
+async fn owned(tx: &mut sqlx::SqliteConnection, owner: &str, folder: &str) -> Result<()> {
     sqlx::query("SELECT id FROM favorite_folders WHERE id=? AND owner=?")
         .bind(folder)
         .bind(owner)
-        .fetch_one(&mut **tx)
+        .fetch_one(&mut *tx)
         .await?;
     Ok(())
 }

@@ -34,12 +34,14 @@ pub(super) async fn create(State(app): State<App>, u: User, Json(req): Json<Cred
     validate(&req)?;
     let hash = hashed(&app, req.password).await?;
     u.check()?;
+    let mut tx = app.transaction().await?;
     sqlx::query("INSERT INTO users(id,username,hash,admin,first_login) VALUES(?,?,?,0,1)")
         .bind(id())
         .bind(req.username)
         .bind(hash)
-        .execute(&app.db)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     ok()
 }
 
@@ -191,7 +193,7 @@ pub(crate) async fn member_tx(
     app: &App,
     id: &str,
     username: &str,
-) -> Result<crate::state::Tx<'static>> {
+) -> Result<crate::state::WriteTx> {
     let mut tx = app.transaction().await?;
     let valid: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND username=? COLLATE BINARY AND admin=0)",

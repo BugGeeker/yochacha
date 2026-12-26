@@ -47,11 +47,13 @@ pub(super) async fn change(
         .await?;
     let _gate = app.gate.lock().await;
     u.check()?;
+    let mut tx = app.transaction().await?;
     sqlx::query("UPDATE users SET hash=?,first_login=0,epoch=epoch+1 WHERE id=? AND first_login=1")
         .bind(new)
         .bind(&u.id)
-        .execute(&app.db)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     revoke(&app, &u.id).await;
     ok()
 }
@@ -93,13 +95,15 @@ pub(super) async fn init(
     let _gate = app.gate.lock().await;
     u.check()?;
     let uid = &u.id;
+    let mut tx = app.transaction().await?;
     let count=sqlx::query("UPDATE users SET salt=?,wrapped=?,recovery=?,public_key=?,private_key=?,epoch=epoch+1 WHERE id=? AND verified=0")
  .bind(salt.as_slice()).bind(crypto::seal(&k,&format!("password/{uid}"),&*m)?)
  .bind(crypto::seal(&recovery,&format!("recovery/{uid}"),&*m)?)
- .bind(crypto::public(&secret).to_vec()).bind(crypto::seal(&m,&format!("private/{uid}"),&*secret)?).bind(uid).execute(&app.db).await?.rows_affected();
+ .bind(crypto::public(&secret).to_vec()).bind(crypto::seal(&m,&format!("private/{uid}"),&*secret)?).bind(uid).execute(&mut *tx).await?.rows_affected();
     if count != 1 {
         return Err(conflict("密钥已经初始化"));
     }
+    tx.commit().await?;
     app.login_limits.forget(uid);
     let mut sessions = app.sessions.write().await;
     sessions.retain(|token, s| {
@@ -224,6 +228,7 @@ pub(super) async fn recover(State(app): State<App>, Json(req): Json<Reset>) -> R
         })
         .await?;
     let _gate = app.gate.lock().await;
+    let mut tx = app.transaction().await?;
     let n = sqlx::query(
         "UPDATE users SET hash=?,salt=?,wrapped=?,epoch=epoch+1 WHERE id=? AND epoch=?",
     )
@@ -232,12 +237,13 @@ pub(super) async fn recover(State(app): State<App>, Json(req): Json<Reset>) -> R
     .bind(crypto::seal(&k, &format!("password/{uid}"), &*m)?)
     .bind(&uid)
     .bind(r.get::<i64, _>("epoch"))
-    .execute(&app.db)
+    .execute(&mut *tx)
     .await?
     .rows_affected();
     if n == 0 {
         return Err(expired());
     }
+    tx.commit().await?;
     revoke(&app, &uid).await;
     ok()
 }

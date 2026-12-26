@@ -300,8 +300,10 @@ pub(super) async fn list(
 pub(super) async fn pause(State(app): State<App>, u: User, Path(asset): Path<String>) -> Reply {
     let _gate = app.gate.lock().await;
     u.check()?;
+    let mut tx = app.transaction().await?;
     sqlx::query("UPDATE jobs SET state='waiting' WHERE asset=? AND asset IN (SELECT id FROM assets WHERE owner=?) AND state IN ('pending','running') RETURNING asset")
-    .bind(&asset).bind(&u.id).fetch_one(&app.db).await?;
+    .bind(&asset).bind(&u.id).fetch_one(&mut *tx).await?;
+    tx.commit().await?;
     if let Some(g) = app.grants.write().await.remove(&asset) {
         g.cancel.cancel()
     }
@@ -329,7 +331,9 @@ pub(super) async fn retry(State(app): State<App>, u: User, Path(asset): Path<Str
         end,
         objects::asset_key(&u, &asset, row.get("wrapped"))?,
     );
-    sqlx::query("UPDATE jobs SET state='pending',progress=0,error=NULL WHERE asset=? AND state='failed' RETURNING asset").bind(&asset).fetch_one(&app.db).await?;
+    let mut tx = app.transaction().await?;
+    sqlx::query("UPDATE jobs SET state='pending',progress=0,error=NULL WHERE asset=? AND state='failed' RETURNING asset").bind(&asset).fetch_one(&mut *tx).await?;
+    tx.commit().await?;
     app.grants.write().await.insert(asset, grant);
     super::events::changed(&app, &u.id);
     ok()

@@ -1,5 +1,4 @@
 use crate::http::error::{Result, bad};
-use crate::state::Tx;
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use utoipa::ToSchema;
@@ -102,11 +101,11 @@ impl Processing {
             video: parse(r.get("video_settings"))?,
         })
     }
-    pub async fn remember(tx: &mut Tx<'_>, batch: &str, owner: &str) -> Result<()> {
+    pub async fn remember(tx: &mut sqlx::SqliteConnection, batch: &str, owner: &str) -> Result<()> {
         // The revision survives deletion and VACUUM. An older resumed import must not
         // overwrite a newer selection for the same media type.
-        sqlx::query("UPDATE users SET image_settings=json_extract(i.processing,'$.image'),image_revision=i.revision FROM imports i WHERE users.id=? AND i.id=? AND i.owner=users.id AND i.revision>image_revision AND json_type(i.processing,'$.image')='object'").bind(owner).bind(batch).execute(&mut **tx).await?;
-        sqlx::query("UPDATE users SET video_settings=json_extract(i.processing,'$.video'),video_revision=i.revision FROM imports i WHERE users.id=? AND i.id=? AND i.owner=users.id AND i.revision>video_revision AND json_type(i.processing,'$.video')='object'").bind(owner).bind(batch).execute(&mut **tx).await?;
+        sqlx::query("UPDATE users SET image_settings=json_extract(i.processing,'$.image'),image_revision=i.revision FROM imports i WHERE users.id=? AND i.id=? AND i.owner=users.id AND i.revision>image_revision AND json_type(i.processing,'$.image')='object'").bind(owner).bind(batch).execute(&mut *tx).await?;
+        sqlx::query("UPDATE users SET video_settings=json_extract(i.processing,'$.video'),video_revision=i.revision FROM imports i WHERE users.id=? AND i.id=? AND i.owner=users.id AND i.revision>video_revision AND json_type(i.processing,'$.video')='object'").bind(owner).bind(batch).execute(&mut *tx).await?;
         Ok(())
     }
 }

@@ -130,7 +130,7 @@ pub(super) async fn begin(State(app): State<App>, u: User, Json(req): Json<Begin
     Ok(Json(batch))
 }
 pub(super) async fn prepare(
-    tx: &mut crate::state::Tx<'_>,
+    tx: &mut sqlx::SqliteConnection,
     u: &User,
     req: Begin,
     task: Option<&str>,
@@ -157,7 +157,7 @@ pub(super) async fn prepare(
     )
     .bind(&u.id)
     .bind(&req.request)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(&mut *tx)
     .await?;
     if let Some(r) = existing {
         let batch: &str = r.get("id");
@@ -165,7 +165,7 @@ pub(super) async fn prepare(
             "SELECT id FROM assets WHERE batch=? ORDER BY position",
         )
         .bind(batch)
-        .fetch_all(&mut **tx)
+        .fetch_all(&mut *tx)
         .await?;
         return Ok(Batch {
             id: batch.to_owned(),
@@ -176,7 +176,7 @@ pub(super) async fn prepare(
     let batch = id();
     let title = batch_title(req.title.as_deref());
     sqlx::query("UPDATE import_clock SET revision=revision+1")
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
     sqlx::query("INSERT INTO imports(id,owner,request,created,processing,fnos_task,revision,title) SELECT ?,?,?,?,?,?,revision,? FROM import_clock")
         .bind(&batch)
@@ -186,7 +186,7 @@ pub(super) async fn prepare(
         .bind(settings.encode()?)
         .bind(task)
         .bind(title)
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
     let mut items = Vec::new();
     let mut studios = std::collections::HashMap::new();
@@ -201,7 +201,7 @@ pub(super) async fn prepare(
             sqlx::query("SELECT id FROM collections WHERE owner=? AND id=?")
                 .bind(&u.id)
                 .bind(cid)
-                .fetch_optional(&mut **tx)
+                .fetch_optional(&mut *tx)
                 .await?
                 .ok_or_else(|| super::unavailable("所选作品集不可用，请重新选择"))?;
         } else if !item.group.is_empty() {
@@ -278,7 +278,7 @@ pub(super) async fn prepare(
                 sqlx::query_scalar::<_, String>("SELECT id FROM studios WHERE owner=? AND name=?")
                     .bind(&u.id)
                     .bind(name)
-                    .fetch_optional(&mut **tx)
+                    .fetch_optional(&mut *tx)
                     .await?
             } else {
                 item.studio_id.clone()
@@ -317,7 +317,7 @@ pub(super) async fn prepare(
         .bind(meta.category).bind(meta.album_category).bind(meta.key).bind(meta.cover.unwrap_or(false)).bind(meta.audience)
         .bind(meta.author.unwrap_or_default().trim()).bind(meta.edition).bind(meta.publication_year).bind(meta.manual.unwrap_or(false))
         .bind(asset_path(item.path.as_deref(), name))
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
         items.push(a)
     }

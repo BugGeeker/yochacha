@@ -137,10 +137,12 @@ impl Worker {
                     Ok(true) => self.retired.push(v.to_owned()),
                     Ok(false) => (),
                     Err(_) if u.check().is_ok() => {
+                        let mut tx = app.transaction().await?;
                         sqlx::query("UPDATE cover_analysis SET phase='failed' WHERE thumb=?")
                             .bind(v)
-                            .execute(&app.db)
+                            .execute(&mut *tx)
                             .await?;
+                        tx.commit().await?;
                     }
                     Err(_) => (),
                 }
@@ -186,7 +188,9 @@ impl Worker {
             Ok(false) => self.batch = Some(b),
             Ok(true) => pulse(app, u),
             Err(_) if u.check().is_ok() => {
-                sqlx::query("UPDATE cover_queue SET failed=1 WHERE collection=?1 AND EXISTS (SELECT 1 FROM collections WHERE id=?1 AND revision=?2 AND owner=?3)").bind(&b.collection).bind(b.revision).bind(&u.id).execute(&app.db).await?;
+                let mut tx = app.transaction().await?;
+                sqlx::query("UPDATE cover_queue SET failed=1 WHERE collection=?1 AND EXISTS (SELECT 1 FROM collections WHERE id=?1 AND revision=?2 AND owner=?3)").bind(&b.collection).bind(b.revision).bind(&u.id).execute(&mut *tx).await?;
+                tx.commit().await?;
                 pulse(app, u)
             }
             Err(_) => (),

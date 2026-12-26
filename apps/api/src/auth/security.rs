@@ -52,11 +52,12 @@ pub(super) async fn rename(State(app): State<App>, u: User, Json(req): Json<Rena
     // 登录和恢复也在 gate 内核对 epoch，避免旧凭据在改名后创建会话。
     let _gate = app.gate.lock().await;
     u.check()?;
+    let mut tx = app.transaction().await?;
     let updated = sqlx::query("UPDATE users SET username=?,epoch=epoch+1 WHERE id=? AND epoch=?")
         .bind(&req.username)
         .bind(&u.id)
         .bind(epoch)
-        .execute(&app.db)
+        .execute(&mut *tx)
         .await
         .map_err(|err| {
             if err
@@ -71,6 +72,7 @@ pub(super) async fn rename(State(app): State<App>, u: User, Json(req): Json<Rena
     if updated.rows_affected() != 1 {
         return Err(expired());
     }
+    tx.commit().await?;
     revoke(&app, &u.id).await;
     ok()
 }
@@ -215,6 +217,7 @@ async fn apply(
     change: &Change,
     _gate: tokio::sync::MutexGuard<'_, ()>,
 ) -> Result<()> {
+    let mut tx = app.transaction().await?;
     let n = sqlx::query(
         "UPDATE users SET hash=?,salt=?,wrapped=?,recovery=coalesce(?,recovery),epoch=epoch+1
         WHERE id=? AND epoch=?",
@@ -225,11 +228,12 @@ async fn apply(
     .bind(&change.recovery)
     .bind(&u.id)
     .bind(change.epoch)
-    .execute(&app.db)
+    .execute(&mut *tx)
     .await?;
     if n.rows_affected() != 1 {
         return Err(expired());
     }
+    tx.commit().await?;
     revoke(app, &u.id).await;
     Ok(())
 }

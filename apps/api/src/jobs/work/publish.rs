@@ -159,23 +159,27 @@ impl Task<'_> {
         }))
     }
     pub(super) async fn meta(&self, w: i64, h: i64, dur: f64) -> Result<()> {
+        let mut tx = self.app.transaction().await?;
         sqlx::query("UPDATE assets SET width=?,height=?,duration=? WHERE id=?")
             .bind(w)
             .bind(h)
             .bind(dur)
             .bind(self.a)
-            .execute(&self.app.db)
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
         Ok(())
     }
     pub(super) async fn progress(&self, n: i32) -> Result<()> {
         self.g.check()?;
+        let mut tx = self.app.transaction().await?;
         sqlx::query("UPDATE jobs SET progress=?,updated=? WHERE asset=? AND state='running'")
             .bind(n)
             .bind(now())
             .bind(self.a)
-            .execute(&self.app.db)
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
         Ok(())
     }
 }

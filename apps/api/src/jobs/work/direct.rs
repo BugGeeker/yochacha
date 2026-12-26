@@ -7,7 +7,6 @@ use crate::{
     imports::settings::ImageSettings,
     jobs::covers,
     objects,
-    state::Tx,
 };
 use axum::body::Bytes;
 use sha2::{Digest, Sha256};
@@ -210,18 +209,18 @@ pub(crate) async fn recheck(app: &App, g: &Grant, a: &str) -> Result<()> {
     Ok(())
 }
 
-pub(crate) async fn publish(tx: &mut Tx<'_>, a: &str) -> Result<()> {
-    sqlx::query("UPDATE variants SET purpose='main' WHERE asset=? AND purpose='candidate' AND verified=1 RETURNING id").bind(a).fetch_one(&mut **tx).await?;
+pub(crate) async fn publish(tx: &mut sqlx::SqliteConnection, a: &str) -> Result<()> {
+    sqlx::query("UPDATE variants SET purpose='main' WHERE asset=? AND purpose='candidate' AND verified=1 RETURNING id").bind(a).fetch_one(&mut *tx).await?;
     sqlx::query("UPDATE assets SET visible=1 WHERE id=? AND visible=0 RETURNING id")
         .bind(a)
-        .fetch_one(&mut **tx)
+        .fetch_one(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO jobs(asset,state,progress,attempt,updated,notice,outcome) SELECT asset,'done',100,1,?,notice,outcome FROM fnos_ready WHERE asset=? RETURNING asset").bind(crate::state::now()).bind(a).fetch_one(&mut **tx).await?;
+    sqlx::query("INSERT INTO jobs(asset,state,progress,attempt,updated,notice,outcome) SELECT asset,'done',100,1,?,notice,outcome FROM fnos_ready WHERE asset=? RETURNING asset").bind(crate::state::now()).bind(a).fetch_one(&mut *tx).await?;
     sqlx::query("DELETE FROM fnos_ready WHERE asset=?")
         .bind(a)
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT OR REPLACE INTO cover_queue(collection) SELECT i.collection FROM collection_items i JOIN collections c ON c.id=i.collection WHERE i.asset=? AND c.cover IS NULL").bind(a).execute(&mut **tx).await?;
+    sqlx::query("INSERT OR REPLACE INTO cover_queue(collection) SELECT i.collection FROM collection_items i JOIN collections c ON c.id=i.collection WHERE i.asset=? AND c.cover IS NULL").bind(a).execute(&mut *tx).await?;
     Ok(())
 }
 

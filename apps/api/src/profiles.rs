@@ -3,7 +3,7 @@ use crate::{
     auth::User,
     gallery::title,
     http::error::{Result, bad, conflict, missing},
-    state::{App, Tx, id},
+    state::{App, id},
 };
 use axum::{
     extract::{Path, Query, State},
@@ -309,7 +309,7 @@ fn context(column: &str, entity: &str, slot: &str, id: &str, thumb: bool) -> Str
 impl Change {
     async fn apply(
         self,
-        tx: &mut Tx<'_>,
+        tx: &mut sqlx::SqliteConnection,
         u: &User,
         column: &str,
         entity: &str,
@@ -325,7 +325,7 @@ impl Change {
                 .bind(zoom)
                 .bind(entity)
                 .bind(slot)
-                .fetch_one(&mut **tx)
+                .fetch_one(&mut *tx)
                 .await?;
             return Ok(());
         }
@@ -333,7 +333,7 @@ impl Change {
         sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(entity)
             .bind(slot)
-            .execute(&mut **tx)
+            .execute(&mut *tx)
             .await?;
         if let Self::Replace {
             x,
@@ -366,7 +366,7 @@ impl Change {
                 .bind(zoom)
                 .bind(encode(image, false)?)
                 .bind(preview.map(|p| encode(p, true)).transpose()?)
-                .execute(&mut **tx)
+                .execute(&mut *tx)
                 .await?;
         }
         Ok(())

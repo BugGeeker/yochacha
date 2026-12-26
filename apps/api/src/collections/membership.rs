@@ -1,7 +1,7 @@
 use crate::auth::User;
 use crate::gallery::{Collection, detail};
 use crate::http::error::{Reply, Result, bad, conflict};
-use crate::state::{App, Tx};
+use crate::state::App;
 use axum::Json;
 use axum::extract::{Path, State};
 use serde::Deserialize;
@@ -189,17 +189,17 @@ pub(super) async fn membership(
     }))
 }
 
-pub(super) async fn queue_cover(tx: &mut Tx<'_>, cid: &str) -> Result<()> {
+pub(super) async fn queue_cover(tx: &mut sqlx::SqliteConnection, cid: &str) -> Result<()> {
     sqlx::query("DELETE FROM cover_queue WHERE collection=?")
         .bind(cid)
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO cover_queue(collection) SELECT id FROM collections WHERE id=? AND cover IS NULL").bind(cid).execute(&mut **tx).await?;
+    sqlx::query("INSERT INTO cover_queue(collection) SELECT id FROM collections WHERE id=? AND cover IS NULL").bind(cid).execute(&mut *tx).await?;
     Ok(())
 }
 
 pub async fn attach(
-    tx: &mut Tx<'_>,
+    tx: &mut sqlx::SqliteConnection,
     owner: &str,
     key: Option<&yo_crypto::Key>,
     cid: &str,
@@ -216,17 +216,17 @@ pub async fn attach(
     .bind(a)
     .bind(cid)
     .bind(committing)
-    .fetch_one(&mut **tx)
+    .fetch_one(&mut *tx)
     .await?;
     sqlx::query("INSERT INTO collection_items(collection,asset,position,original_position) SELECT ?1,?2,?3,coalesce(max(original_position),-1)+1 FROM collection_items WHERE collection=?1")
         .bind(cid)
         .bind(a)
         .bind(pos)
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
     queue_cover(tx, cid).await?;
     if let Some(key) = key {
-        let grants=sqlx::query("SELECT s.id,u.public_key FROM shares s JOIN users u ON s.recipient=u.id WHERE s.collection=?").bind(cid).fetch_all(&mut **tx).await?;
+        let grants=sqlx::query("SELECT s.id,u.public_key FROM shares s JOIN users u ON s.recipient=u.id WHERE s.collection=?").bind(cid).fetch_all(&mut *tx).await?;
         for g in grants {
             super::shares::wrap_key(tx, key, g.get("id"), g.get("public_key"), a).await?
         }

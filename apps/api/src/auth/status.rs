@@ -77,11 +77,13 @@ pub(super) async fn skin_tone(
     Json(req): Json<SkinTonePreference>,
 ) -> crate::http::error::Reply {
     u.check()?;
+    let mut tx = app.transaction().await?;
     sqlx::query("UPDATE users SET skin_tone=? WHERE id=?")
         .bind(req.skin_tone)
         .bind(&u.id)
-        .execute(&app.db)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     crate::http::error::ok()
 }
 
@@ -265,11 +267,13 @@ pub(super) async fn language(
 ) -> crate::http::error::Reply {
     validate_locale(&req.locale)?;
     u.check()?;
+    let mut tx = app.transaction().await?;
     sqlx::query("UPDATE users SET locale=? WHERE id=?")
         .bind(&req.locale)
         .bind(&u.id)
-        .execute(&app.db)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     for user in app
         .sessions
         .write()

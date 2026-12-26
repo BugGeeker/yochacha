@@ -4,7 +4,7 @@ use crate::auth::User;
 use crate::gallery::title;
 use crate::http::error::{Reply, Result, Success, conflict, missing, ok};
 use crate::objects::discard;
-use crate::state::{App, Tx, id, now};
+use crate::state::{App, id, now};
 use crate::studios;
 use axum::Json;
 use axum::extract::{Path, Query, State};
@@ -102,7 +102,7 @@ pub(super) async fn create(
 }
 
 pub async fn new_collection(
-    tx: &mut Tx<'_>,
+    tx: &mut sqlx::SqliteConnection,
     owner: &str,
     name: &str,
     creators: &[CreditInput],
@@ -117,7 +117,7 @@ pub async fn new_collection(
         .bind(now())
         .bind(issue)
         .bind(studio)
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
     credits::replace(tx, owner, &cid, creators).await?;
     Ok(cid)

@@ -4,7 +4,7 @@ mod zip;
 
 use crate::auth::User;
 use crate::http::error::{Reply, Result, bad, conflict, missing};
-use crate::state::{App, Tx, id, now};
+use crate::state::{App, id, now};
 use axum::{
     Json,
     extract::{Path, State},
@@ -146,7 +146,7 @@ fn changed() -> crate::http::error::Error {
 
 // Keep membership, effective order, filenames, and sizes in one read snapshot.
 async fn snapshot(
-    tx: &mut Tx<'_>,
+    tx: &mut sqlx::SqliteConnection,
     u: &User,
     cid: &str,
     selection: &DownloadSelection,
@@ -158,7 +158,7 @@ async fn snapshot(
     let (title,mode):(String,String)=sqlx::query_as(
         "SELECT title,CASE WHEN order_mode='global' AND (SELECT presentation FROM collection_layout WHERE id=?1) IN ('comic','periodical') THEN 'series' ELSE order_mode END FROM collections c WHERE id=?1 AND
         ((owner=?2 AND ?3 IS NULL) OR EXISTS(SELECT 1 FROM shares WHERE collection=c.id AND recipient=?2 AND id=?3))")
-        .bind(cid).bind(&u.id).bind(&selection.grant).fetch_one(&mut **tx).await?;
+        .bind(cid).bind(&u.id).bind(&selection.grant).fetch_one(&mut *tx).await?;
     let rows=sqlx::query(
         "SELECT a.id, CASE WHEN ?3 IS NULL THEN a.name ELSE a.title END name,
             v.id version,v.mime,v.size FROM collection_items ci
@@ -167,7 +167,7 @@ async fn snapshot(
          WHERE ci.collection=?1 ORDER BY
          CASE WHEN ?2='global' THEN (a.kind='video')=((SELECT video_position FROM settings)='last') ELSE 0 END,
          CASE WHEN ?2='series' THEN ci.series_position WHEN ?2='manual' THEN ci.position ELSE ci.original_position END,ci.asset")
-        .bind(cid).bind(mode).bind(&selection.grant).fetch_all(&mut **tx).await?;
+        .bind(cid).bind(mode).bind(&selection.grant).fetch_all(&mut *tx).await?;
     let rows = if selection.all {
         rows
     } else {

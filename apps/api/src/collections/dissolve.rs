@@ -1,7 +1,7 @@
 use crate::auth::User;
 use crate::http::error::{Reply, Result, Success, conflict, ok};
 use crate::objects::discard;
-use crate::state::{App, Tx};
+use crate::state::App;
 use axum::extract::{Path, Query, State};
 use serde::Deserialize;
 
@@ -70,7 +70,11 @@ pub(super) async fn remove_collection(
     ok()
 }
 
-async fn remove_exclusive(tx: &mut Tx<'_>, cid: &str, owner: &str) -> Result<Vec<String>> {
+async fn remove_exclusive(
+    tx: &mut sqlx::SqliteConnection,
+    cid: &str,
+    owner: &str,
+) -> Result<Vec<String>> {
     // 在同一个写事务内冻结本次范围，不能波及其他未归类的媒体。
     let ids = sqlx::query_scalar::<_, String>(
         "SELECT a.id FROM collection_items i CROSS JOIN assets a ON a.id=i.asset
@@ -80,7 +84,7 @@ async fn remove_exclusive(tx: &mut Tx<'_>, cid: &str, owner: &str) -> Result<Vec
     )
     .bind(cid)
     .bind(owner)
-    .fetch_all(&mut **tx)
+    .fetch_all(&mut *tx)
     .await?;
     if ids.is_empty() {
         return Ok(Vec::new());
@@ -88,7 +92,7 @@ async fn remove_exclusive(tx: &mut Tx<'_>, cid: &str, owner: &str) -> Result<Vec
     let ids = serde_json::json!(ids).to_string();
     sqlx::query("UPDATE collections SET cover=NULL WHERE id=?")
         .bind(cid)
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
     let objects = sqlx::query_scalar::<_, String>(
         "INSERT INTO staging(id)
@@ -96,16 +100,16 @@ async fn remove_exclusive(tx: &mut Tx<'_>, cid: &str, owner: &str) -> Result<Vec
          RETURNING id",
     )
     .bind(&ids)
-    .fetch_all(&mut **tx)
+    .fetch_all(&mut *tx)
     .await?;
     sqlx::query("DELETE FROM tags WHERE owner=?1 AND kind='asset' AND target IN (SELECT value FROM json_each(?2))")
         .bind(owner)
         .bind(&ids)
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
     sqlx::query("DELETE FROM assets WHERE id IN (SELECT value FROM json_each(?))")
         .bind(&ids)
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
     Ok(objects)
 }

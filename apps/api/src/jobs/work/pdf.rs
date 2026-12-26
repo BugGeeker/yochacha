@@ -123,13 +123,15 @@ impl Task<'_> {
             let (w, h, thumb) =
                 tokio::task::spawn_blocking(move || yo_media::thumbnail(&data)).await??;
             self.g.check()?;
+            let mut tx = self.app.transaction().await?;
             sqlx::query("UPDATE assets SET width=?,height=?,pdf_pages=? WHERE id=?")
                 .bind(w)
                 .bind(h)
                 .bind(pages)
                 .bind(self.a)
-                .execute(&self.app.db)
+                .execute(&mut *tx)
                 .await?;
+            tx.commit().await?;
             Ok(thumb)
         })
         .await

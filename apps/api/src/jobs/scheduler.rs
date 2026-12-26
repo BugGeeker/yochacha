@@ -55,21 +55,25 @@ impl Pool {
         };
         let grant = app.grants.read().await.get(&a).cloned();
         let Some(g) = grant.filter(|x| x.check().is_ok()) else {
+            let mut tx = app.transaction().await?;
             sqlx::query("UPDATE jobs SET state='waiting' WHERE asset=? AND state='pending'")
                 .bind(&a)
-                .execute(&app.db)
+                .execute(&mut *tx)
                 .await?;
+            tx.commit().await?;
             app.grants.write().await.remove(&a);
             return Ok(true);
         };
+        let mut tx = app.transaction().await?;
         sqlx::query(
             "UPDATE jobs SET state='running',attempt=attempt+1,updated=?
              WHERE asset=? AND state='pending' RETURNING asset",
         )
         .bind(now())
         .bind(&a)
-        .fetch_one(&app.db)
+        .fetch_one(&mut *tx)
         .await?;
+        tx.commit().await?;
         super::events::changed(app, &g.owner);
         let task = app.clone();
         let asset = a.clone();
@@ -98,13 +102,22 @@ impl Pool {
         {
             tracing::error!("后台任务中断");
             let _gate = app.gate.lock().await;
-            if let Ok(row) = sqlx::query(
-                "UPDATE jobs SET state='failed',error='后台任务中断',updated=? WHERE state='running' AND asset=?",
-            )
-            .bind(now())
-            .bind(&asset)
-            .execute(&app.db)
-            .await && row.rows_affected() > 0 && let Some(g) = app.grants.write().await.remove(&asset) {
+            let updated: Result<bool> = async {
+                let mut tx = app.transaction().await?;
+                let row = sqlx::query(
+                    "UPDATE jobs SET state='failed',error='后台任务中断',updated=? WHERE state='running' AND asset=?",
+                )
+                .bind(now())
+                .bind(&asset)
+                .execute(&mut *tx)
+                .await?;
+                tx.commit().await?;
+                Ok(row.rows_affected() > 0)
+            }
+            .await;
+            if let Ok(true) = updated
+                && let Some(g) = app.grants.write().await.remove(&asset)
+            {
                 super::events::changed(app, &g.owner);
             }
         }
@@ -114,7 +127,9 @@ impl Pool {
 async fn execute(app: &App, a: &str, g: Grant) -> Result<()> {
     let result = tokio::select! {
         _=app.backup.wait_for_pause()=>{
-            sqlx::query("UPDATE jobs SET state='pending' WHERE asset=? AND state='running'").bind(a).execute(&app.db).await?;
+            let mut tx = app.transaction().await?;
+            sqlx::query("UPDATE jobs SET state='pending' WHERE asset=? AND state='running'").bind(a).execute(&mut *tx).await?;
+            tx.commit().await?;
             return Ok(())
         },
         _=g.cancel.cancelled()=>Err(expired()),
@@ -137,13 +152,15 @@ async fn execute(app: &App, a: &str, g: Grant) -> Result<()> {
         } else {
             "failed"
         };
+        let mut tx = app.transaction().await?;
         sqlx::query("UPDATE jobs SET state=?,error=?,updated=? WHERE asset=? AND state='running'")
             .bind(state)
             .bind(e.1)
             .bind(now())
             .bind(a)
-            .execute(&app.db)
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
         super::events::changed(app, &g.owner);
     }
     app.grants.write().await.remove(a);

@@ -11,6 +11,42 @@ use uuid::Uuid;
 use yo_storage::Store;
 
 pub(crate) type Tx<'a> = sqlx::Transaction<'a, sqlx::Sqlite>;
+
+// Every writer in this process enters SQLite through one async mutex. SQLite
+// already allows only one writer; waiting here avoids pool busy timeouts and
+// lets reads continue in WAL mode without being queued behind writes.
+pub(crate) struct WriteTx {
+    tx: Option<Tx<'static>>,
+    _guard: tokio::sync::OwnedMutexGuard<()>,
+}
+impl std::ops::Deref for WriteTx {
+    type Target = sqlx::SqliteConnection;
+    fn deref(&self) -> &Self::Target {
+        &**self.tx.as_ref().expect("transaction already finished")
+    }
+}
+impl std::ops::DerefMut for WriteTx {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut **self.tx.as_mut().expect("transaction already finished")
+    }
+}
+impl WriteTx {
+    pub(crate) async fn commit(mut self) -> sqlx::Result<()> {
+        self.tx
+            .take()
+            .expect("transaction already finished")
+            .commit()
+            .await
+    }
+    #[allow(dead_code)]
+    pub(crate) async fn rollback(mut self) -> sqlx::Result<()> {
+        self.tx
+            .take()
+            .expect("transaction already finished")
+            .rollback()
+            .await
+    }
+}
 pub(crate) fn id() -> String {
     Uuid::new_v4().to_string()
 }
@@ -34,6 +70,7 @@ pub(crate) struct Inner {
     pub(crate) sessions: RwLock<HashMap<String, User>>,
     pub(crate) grants: RwLock<HashMap<String, jobs::Grant>>,
     pub(crate) gate: Mutex<()>,
+    pub(crate) write_lock: Arc<Mutex<()>>,
     pub(crate) resources: jobs::Resources,
     pub(crate) zip_backfill: crate::media::Backfill,
     // try_lock limits lazy encodes to one. Only rejected immutable versions are kept.
@@ -62,26 +99,35 @@ impl App {
         &self,
         task: Option<&str>,
         phase: &'static str,
-    ) -> Result<Tx<'static>> {
-        let Some(task) = task else {
-            return self.transaction().await;
-        };
+    ) -> Result<WriteTx> {
+        self.begin_write(task, phase).await
+    }
+    async fn begin_write(&self, task: Option<&str>, phase: &'static str) -> Result<WriteTx> {
+        let mut guard = Some(self.write_lock.clone().lock_owned().await);
         let start = Instant::now();
         for delay in [100, 400, 0] {
-            let result = self.transaction().await;
+            let failure = match self.db.begin_with("BEGIN IMMEDIATE").await {
+                Ok(tx) => {
+                    return Ok(WriteTx {
+                        tx: Some(tx),
+                        _guard: guard.take().expect("write lock"),
+                    });
+                }
+                Err(e) => crate::http::error::Error::from(e),
+            };
             let wait_ms = start.elapsed().as_millis() as u64;
-            if wait_ms >= 500 || result.is_err() {
+            if let Some(task) = task {
                 tracing::warn!(task, phase, wait_ms, "fnOS write transaction wait");
             }
-            if delay == 0 || wait_ms >= 15000 || !matches!(result, Err(crate::http::error::BUSY)) {
-                return result;
+            if delay == 0 || wait_ms >= 15000 || failure != crate::http::error::BUSY {
+                return Err(failure);
             }
             tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
         }
         unreachable!()
     }
-    pub(crate) async fn transaction(&self) -> Result<Tx<'static>> {
-        Ok(self.db.begin_with("BEGIN IMMEDIATE").await?)
+    pub(crate) async fn transaction(&self) -> Result<WriteTx> {
+        self.begin_write(None, "write").await
     }
 }
 
@@ -104,7 +150,8 @@ async fn fnos_retries_busy_begin_but_never_replays_writes() {
         connections.push(c);
     }
     drop(connections);
-    let lock = app.transaction().await.unwrap();
+    // Simulate a writer outside this process without taking the app's queue.
+    let lock = app.db.begin_with("BEGIN IMMEDIATE").await.unwrap();
     let started = Instant::now();
     assert!(matches!(
         app.import_transaction(Some("task"), "test").await,

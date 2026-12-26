@@ -184,11 +184,14 @@ pub(super) async fn prepare(
         if digest.is_some_and(|d| d != h.sha.finish().as_ref()) {
             return Err(yo_storage::Error::Invalid.into());
         }
+        let crc = i64::from(h.crc.finalize());
+        let mut tx = app.transaction().await?;
         sqlx::query("INSERT OR IGNORE INTO zip_crc(version,crc) VALUES(?,?)")
             .bind(v)
-            .bind(i64::from(h.crc.finalize()))
-            .execute(&app.db)
+            .bind(crc)
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
         prepared += size;
     }
     // Preflight once, after all checksum work, not on every continuation.

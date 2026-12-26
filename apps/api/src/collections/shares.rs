@@ -1,6 +1,6 @@
 use crate::auth::User;
 use crate::http::error::{Id, Reply, Result, Success, bad, conflict, ok};
-use crate::state::{App, Tx, id};
+use crate::state::{App, id};
 use axum::Json;
 use axum::extract::{Path, State};
 use serde::Deserialize;
@@ -18,12 +18,16 @@ struct Share {
     username: String,
 }
 
-pub(crate) async fn check_audience(tx: &mut Tx<'_>, cid: &str, seen: &str) -> Result<()> {
+pub(crate) async fn check_audience(
+    tx: &mut sqlx::SqliteConnection,
+    cid: &str,
+    seen: &str,
+) -> Result<()> {
     let current: Option<String> = sqlx::query_scalar(
         "SELECT group_concat(id,',' ORDER BY id) FROM shares WHERE collection=?",
     )
     .bind(cid)
-    .fetch_one(&mut **tx)
+    .fetch_one(&mut *tx)
     .await?;
     if current
         .as_deref()
@@ -37,7 +41,7 @@ pub(crate) async fn check_audience(tx: &mut Tx<'_>, cid: &str, seen: &str) -> Re
 }
 
 pub(super) async fn wrap(
-    tx: &mut Tx<'_>,
+    tx: &mut sqlx::SqliteConnection,
     u: &User,
     grant: &str,
     public: &[u8],
@@ -48,7 +52,7 @@ pub(super) async fn wrap(
     wrap_key(tx, &k, grant, public, a).await
 }
 pub(super) async fn wrap_key(
-    tx: &mut Tx<'_>,
+    tx: &mut sqlx::SqliteConnection,
     k: &yo_crypto::Key,
     grant: &str,
     public: &[u8],
@@ -59,7 +63,7 @@ pub(super) async fn wrap_key(
         .bind(grant)
         .bind(a)
         .bind(claim)
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
     Ok(())
 }

@@ -3,7 +3,7 @@ use crate::http::error::{Result, expired};
 use crate::jobs::covers::{Analysis, Candidate, VERSION, cover};
 use crate::jobs::{Grant, work};
 use crate::objects;
-use crate::state::{App, Tx};
+use crate::state::App;
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 
@@ -12,13 +12,13 @@ pub(in crate::jobs) async fn analyze(bytes: Vec<u8>) -> Result<Analysis> {
 }
 
 pub(in crate::jobs) async fn record(
-    tx: &mut Tx<'_>,
+    tx: &mut sqlx::SqliteConnection,
     thumb: &str,
     a: Analysis,
     phase: &str,
 ) -> Result<()> {
     sqlx::query("INSERT OR REPLACE INTO cover_analysis(thumb,phase,x,y,quality,algorithm) VALUES(?,?,?,?,?,?)")
-    .bind(thumb).bind(phase).bind(a.focus[0]).bind(a.focus[1]).bind(a.quality).bind(VERSION).execute(&mut **tx).await?;
+    .bind(thumb).bind(phase).bind(a.focus[0]).bind(a.focus[1]).bind(a.quality).bind(VERSION).execute(&mut *tx).await?;
     Ok(())
 }
 

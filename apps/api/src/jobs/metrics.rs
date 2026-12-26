@@ -1,4 +1,4 @@
-use crate::{http::error::Result, state::Tx};
+use crate::http::error::Result;
 
 #[derive(serde::Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -13,7 +13,7 @@ pub(super) struct Activity {
 }
 
 pub(super) async fn snapshot(
-    tx: &mut Tx<'_>,
+    tx: &mut sqlx::SqliteConnection,
     owner: &str,
     active: &[String],
     tasks: &[String],
@@ -26,7 +26,7 @@ pub(super) async fn snapshot(
          WHERE j.state!='done' AND j.state IN ('running','pending') AND a.owner=?",
     )
     .bind(owner)
-    .fetch_one(&mut **tx)
+    .fetch_one(&mut *tx)
     .await?;
     // Open fnOS images are not ordinary jobs. Count each once until its
     // transaction atomically replaces it with a completed job. Require a
@@ -41,7 +41,7 @@ pub(super) async fn snapshot(
         AND t.id IN (SELECT value FROM json_each(?3)) AND f.submitted=0 AND f.reason IS NULL",
     )
     .bind(serde_json::json!(active).to_string()).bind(owner).bind(serde_json::json!(tasks).to_string())
-    .fetch_one(&mut **tx)
+    .fetch_one(&mut *tx)
     .await?;
     let stages = resources.stages.member(owner);
     let running = running + processing;
